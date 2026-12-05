@@ -103,14 +103,22 @@ class OverlayService : Service() {
             val payoutCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(7), dp(3), dp(7), dp(3))
+                setPadding(dp(8), dp(5), dp(8), dp(5))
                 background = rounded(Color.rgb(32, 49, 72), dp(10))
-                addView(text("PAYOUT", 10, CYAN))
-                addView(text(payout, 16, Color.WHITE))
+                addView(text("PAYOUT", 9, CYAN).apply {
+                    includeFontPadding = false
+                    maxLines = 1
+                    setPadding(0, 0, 0, dp(2))
+                })
+                addView(text(payout, 15, Color.WHITE).apply {
+                    includeFontPadding = false
+                    maxLines = 1
+                    setPadding(0, 0, 0, 0)
+                })
             }
-            marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(100), dp(48)))
+            marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(108), dp(56)))
             marketCard.addView(marketInfoRow)
-            addWeightedCard(body, marketCard, 0.72f)
+            addWeightedCard(body, marketCard, 1.00f)
             addWeightedCard(body, card("STATUS").apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(text(status, 12, Color.WHITE).apply {
