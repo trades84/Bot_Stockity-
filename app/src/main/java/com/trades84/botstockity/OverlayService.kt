@@ -120,12 +120,9 @@ class OverlayService : Service() {
                 addView(metrics)
             })
 
-            body.addView(factorCard("TREND", "Belum dipindai"))
-            body.addView(factorCard("PRICE ACTION", "Belum dipindai"))
-            body.addView(factorCard("SUPPORT / RESISTANCE", "Belum dipindai"))
-            body.addView(factorCard("MOMENTUM", "Belum dipindai"))
-            body.addView(factorCard("CANDLESTICK", "Belum dipindai"))
-            body.addView(factorCard("BOLLINGER + EMA", "Belum dipindai"))
+            body.addView(factorGridRow("TREND", "PRICE ACTION"))
+            body.addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
+            body.addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             body.addView(card("MARKET FILTER").apply {
@@ -177,6 +174,19 @@ class OverlayService : Service() {
 
     private fun factorCard(name: String, value: String) = card(name).apply {
         addView(text(value, 14, MUTED))
+    }
+
+    private fun factorGridRow(left: String, right: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val leftCard = factorCard(left, "Belum dipindai")
+        val rightCard = factorCard(right, "Belum dipindai")
+        addView(leftCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginEnd = dp(5)
+        })
+        addView(rightCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(5)
+        })
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
     }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String) {
