@@ -128,8 +128,23 @@ class OverlayService : Service() {
             }, 0.90f)
 
             addWeightedCard(body, card("SIGNAL ANALYSIS").apply {
-                addView(text("WAIT", 23, Color.WHITE))
-                addView(text("SCORE     --          EXPIRY     1 menit", 13, MUTED))
+                val signalRow = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                signalRow.addView(text("WAIT", 23, Color.WHITE),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                val scoreExpiry = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    addView(text("SCORE   --", 12, MUTED).apply { gravity = Gravity.END })
+                    addView(text("EXPIRY   1 menit", 12, MUTED).apply {
+                        gravity = Gravity.END
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                signalRow.addView(scoreExpiry, LinearLayout.LayoutParams(-2, -2))
+                addView(signalRow)
             }, 0.80f)
 
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
