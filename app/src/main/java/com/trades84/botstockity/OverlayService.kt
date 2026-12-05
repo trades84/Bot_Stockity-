@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.util.Log
 import android.content.res.ColorStateList
 import android.graphics.drawable.RippleDrawable
@@ -22,6 +23,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ImageView
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -38,6 +40,9 @@ class OverlayService : Service() {
     private var marketTextView: TextView? = null
     private var payoutTextView: TextView? = null
     private var timingTextView: TextView? = null
+    private var comparisonTextView: TextView? = null
+    private var comparisonThumbnail: ImageView? = null
+    private var comparisonRunning = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -308,6 +313,19 @@ class OverlayService : Service() {
                 }
             }
             body.addView(scanButton)
+            val testCard = card("UJI MODE TANGKAPAN").apply {
+                comparisonTextView = text("Belum diuji di perangkat ini", 10, MUTED)
+                addView(comparisonTextView)
+                comparisonThumbnail = ImageView(this@OverlayService).apply {
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    visibility = View.GONE
+                }
+                addView(comparisonThumbnail, LinearLayout.LayoutParams(-1, dp(86)))
+                addView(headerControl("UJI MODE", "Jalankan perbandingan A, B, C") {
+                    if (!comparisonRunning) runCaptureComparison()
+                }, LinearLayout.LayoutParams(-1, dp(38)))
+            }
+            addWeightedCard(body, testCard, 1.0f)
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
@@ -367,6 +385,65 @@ class OverlayService : Service() {
         wm.addView(root, params)
     }
 
+    private data class Trial(val mode: String, val delay: Int, val attempt: Int)
+    private fun runCaptureComparison() {
+        val service = StockityAccessibilityService.instance
+        val view = panel
+        if (service == null || view == null) { comparisonTextView?.text = "Uji gagal: layanan aksesibilitas tidak aktif"; return }
+        comparisonRunning = true
+        comparisonTextView?.text = "Uji berjalan; jangan pindah aplikasi"
+        val trials = mutableListOf<Trial>()
+        for (mode in listOf("A", "B")) for (delay in listOf(0, 50, 100, 150, 300)) for (n in 1..5) trials.add(Trial(mode, delay, n))
+        for (n in 1..5) trials.add(Trial("C", 0, n))
+        val clean = mutableMapOf<String, Int>()
+        val total = mutableMapOf<String, Long>()
+        var index = 0
+        val handler = Handler(mainLooper)
+        fun next() {
+            if (index >= trials.size) {
+                val rows = mutableListOf("MODE | JEDA | BERSIH/5 | TOTAL")
+                for (mode in listOf("A", "B")) for (delay in listOf(0, 50, 100, 150, 300)) { val key = mode + "-" + delay; rows.add(mode + " | " + delay + "ms | " + (clean[key] ?: 0) + "/5 | " + (total[key] ?: 0) + "ms") }
+                rows.add("C | tanpa jeda | " + (clean["C-0"] ?: 0) + "/5 | " + (total["C-0"] ?: 0) + "ms")
+                val chosen = if ((clean["C-0"] ?: 0) == 5) "C" else if ((0..4).any { (clean["B-" + it] ?: 0) == 5 }) "B" else if ((0..4).any { (clean["A-" + it] ?: 0) == 5 }) "A" else "Tidak ada mode lolos 5/5"
+                rows.add("Pilihan berdasarkan aturan: " + chosen)
+                comparisonTextView?.text = rows.joinToString("\n")
+                comparisonRunning = false
+                return
+            }
+            val trial = trials[index++]
+            val key = if (trial.mode == "C") "C-0" else trial.mode + "-" + trial.delay
+            val start = System.currentTimeMillis()
+            val params = view.layoutParams as? WindowManager.LayoutParams
+            val oldAlpha = view.alpha; val oldEnabled = view.isEnabled; val oldFlags = params?.flags
+            var removed = false
+            when (trial.mode) {
+                "A" -> if (params != null) try { wm.removeView(view); removed = true } catch (_: Exception) {}
+                "B" -> if (params != null) { view.alpha = 0f; view.isEnabled = false; params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; try { wm.updateViewLayout(view, params) } catch (_: Exception) {} }
+            }
+            handler.postDelayed({
+                service.captureDisplay { bitmap, failure ->
+                    val passed = bitmap != null && !bitmap.isRecycled && !containsPanelHeaderPixels(bitmap)
+                    if (passed) clean[key] = (clean[key] ?: 0) + 1
+                    when (trial.mode) {
+                        "A" -> if (removed && params != null) try { wm.addView(view, params) } catch (_: Exception) {}
+                        "B" -> if (params != null) { view.alpha = oldAlpha; view.isEnabled = oldEnabled; params.flags = oldFlags ?: params.flags; try { wm.updateViewLayout(view, params) } catch (_: Exception) {} }
+                    }
+                    total[key] = (total[key] ?: 0L) + (System.currentTimeMillis() - start)
+                    if (trial.attempt == 1 && bitmap != null && !bitmap.isRecycled && comparisonThumbnail?.drawable == null) { val h = (160f * bitmap.height / bitmap.width).toInt().coerceAtLeast(1); comparisonThumbnail?.setImageBitmap(Bitmap.createScaledBitmap(bitmap, 160, h, true)); comparisonThumbnail?.visibility = View.VISIBLE }
+                    if (failure != null) Log.w("BotStockityCaptureTest", key + " : " + failure)
+                    bitmap?.recycle()
+                    handler.postDelayed({ next() }, 1100L)
+                }
+            }, trial.delay.toLong())
+        }
+        next()
+    }
+    private fun containsPanelHeaderPixels(bitmap: Bitmap): Boolean {
+        val right = (bitmap.width * 0.48f).toInt().coerceAtLeast(1); val top = (bitmap.height * 0.025f).toInt(); val bottom = (bitmap.height * 0.16f).toInt().coerceAtLeast(top + 1)
+        var count = 0; val sx = (right / 160).coerceAtLeast(1); val sy = ((bottom - top) / 80).coerceAtLeast(1); var y = top
+        while (y < bottom) { var x = 0; while (x < right) { val p = bitmap.getPixel(x, y); if (Color.green(p) > 145 && Color.blue(p) > 145 && Color.green(p) > Color.red(p) * 1.25) count++; x += sx }; y += sy }
+        return count >= 3
+    }
     private fun parseTimerSeconds(value: String): Int? {
         val parts = value.split(":")
         if (parts.size != 2) return null
