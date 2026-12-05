@@ -118,15 +118,19 @@ class OverlayService : Service() {
             }
             marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(112), -2))
             marketCard.addView(marketInfoRow)
-            addWeightedCard(body, marketCard, 0.85f)
+            addWeightedCard(body, marketCard, 0.80f)
             addWeightedCard(body, card("STATUS").apply {
-                addView(text(status, 14, Color.WHITE))
-            }, 0.60f)
+                gravity = Gravity.CENTER_VERTICAL
+                addView(text(status, 12, Color.WHITE).apply {
+                    maxLines = 2
+                    setPadding(0, dp(2), 0, dp(2))
+                })
+            }, 0.90f)
 
             addWeightedCard(body, card("SIGNAL ANALYSIS").apply {
                 addView(text("WAIT", 23, Color.WHITE))
                 addView(text("SCORE     --          EXPIRY     1 menit", 13, MUTED))
-            }, 0.85f)
+            }, 0.80f)
 
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
@@ -137,19 +141,19 @@ class OverlayService : Service() {
                 metrics.addView(metric("DIFFERENCE", "--", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
                 metrics.addView(metric("SELL", "--", RED), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(metrics)
-            }, 0.80f)
+            }, 0.75f)
 
             addWeightedCard(body, card("FACTOR STATUS").apply {
                 addView(factorGridRow("TREND", "PRICE ACTION"))
                 addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
                 addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
-            }, 2.80f)
+            }, 2.70f)
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             addWeightedCard(body, card("MARKET FILTER").apply {
                 addFactor(this, "Status", "Belum dipindai")
                 addFactor(this, "Umur candle", "$age detik (jam perangkat)")
-            }, 1.25f)
+            }, 1.15f)
 
             body.addView(actionButton("SCAN") {
                 status = "Pindai dimulai"
@@ -159,7 +163,7 @@ class OverlayService : Service() {
                     render()
                 }, 900)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.55f).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.50f).apply {
                     topMargin = dp(4)
                 }
             })
