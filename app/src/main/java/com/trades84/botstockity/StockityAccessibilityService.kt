@@ -42,7 +42,7 @@ class StockityAccessibilityService : AccessibilityService() {
         // di belakangnya agar status foreground tidak salah dianggap aktif.
         var root: AccessibilityNodeInfo? = rootInActiveWindow
         if (root?.packageName?.toString() == packageName) {
-            root.recycle()
+            root?.recycle()
             root = windows.firstOrNull { window ->
                 window.isActive && window.root?.packageName?.toString() != packageName
             }?.root
