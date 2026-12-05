@@ -72,25 +72,17 @@ class OverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(text("BOT STOCKITY", 16, CYAN),
-            LinearLayout.LayoutParams(0, dp(40), 1f))
+        header.addView(text("BOT STOCKITY", 14, CYAN).apply { includeFontPadding = false; maxLines = 1 },
+            LinearLayout.LayoutParams(0, dp(34), 1f))
         header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
-        header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false })
-        header.addView(Button(this).apply {
-            text = if (expanded) "—" else "□"
-            textSize = 16f
-            minWidth = 0
-            minHeight = 0
-            contentDescription = if (expanded) "Minimalkan panel" else "Perbesar panel"
-            setOnClickListener { expanded = !expanded; render() }
-        }, LinearLayout.LayoutParams(dp(32), dp(29)))
-        if (expanded) header.addView(Button(this).apply {
-            text = "×"; textSize = 16f
-            minWidth = 0
-            minHeight = 0
-            contentDescription = "Tutup panel"
-            setOnClickListener { stopSelf() }
-        }, LinearLayout.LayoutParams(dp(30), dp(29)))
+        header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(2), 0, dp(5), 0) })
+        header.addView(headerControl(if (expanded) "−" else "□", if (expanded) "Minimalkan panel" else "Perbesar panel") {
+            expanded = !expanded
+            render()
+        }, LinearLayout.LayoutParams(dp(34), dp(30)).apply { marginStart = dp(4) })
+        if (expanded) header.addView(headerControl("×", "Tutup panel") {
+            stopSelf()
+        }, LinearLayout.LayoutParams(dp(34), dp(30)).apply { marginStart = dp(4) })
         root.addView(header)
 
         if (expanded) {
@@ -222,8 +214,8 @@ class OverlayService : Service() {
                     render()
                 }, 900)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.42f).apply {
-                    topMargin = dp(4)
+                layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
+                    topMargin = dp(3)
                 }
             })
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -308,15 +300,28 @@ class OverlayService : Service() {
         addView(text(name, 11, MUTED))
     }
 
-    private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
+    private fun headerControl(symbol: String, description: String, action: () -> Unit) =
+        TextView(this).apply {
+            text = symbol
+            textSize = if (symbol == "×") 21f else 19f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Color.rgb(225, 239, 247))
+            contentDescription = description
+            background = rounded(Color.rgb(34, 52, 76), dp(9))
+            setOnClickListener { action() }
+        }
+
+    private fun actionButton(title: String, action: () -> Unit) = TextView(this).apply {
         text = title
         textSize = 15f
+        gravity = Gravity.CENTER
+        includeFontPadding = false
         setTextColor(Color.WHITE)
         background = rounded(Color.rgb(0, 135, 170), dp(12))
+        contentDescription = title
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply {
-            topMargin = dp(8)
-        }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(48))
     }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
