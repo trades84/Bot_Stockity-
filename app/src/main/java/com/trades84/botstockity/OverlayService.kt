@@ -73,20 +73,24 @@ class OverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(text("BOT STOCKITY", 20, CYAN),
-            LinearLayout.LayoutParams(0, dp(52), 1f))
-        header.addView(text("LIVE PANEL", 10, MUTED).apply { gravity = Gravity.CENTER })
+        header.addView(text("BOT STOCKITY", 16, CYAN),
+            LinearLayout.LayoutParams(0, dp(40), 1f))
+        header.addView(text("LIVE PANEL", 8, MUTED).apply { gravity = Gravity.CENTER })
         header.addView(Button(this).apply {
             text = if (expanded) "—" else "□"
-            textSize = 20f
+            textSize = 16f
+            minWidth = 0
+            minHeight = 0
             contentDescription = if (expanded) "Minimalkan panel" else "Perbesar panel"
             setOnClickListener { expanded = !expanded; render() }
-        }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        }, LinearLayout.LayoutParams(dp(38), dp(34)))
         if (expanded) header.addView(Button(this).apply {
-            text = "×"; textSize = 20f
+            text = "×"; textSize = 16f
+            minWidth = 0
+            minHeight = 0
             contentDescription = "Tutup panel"
             setOnClickListener { stopSelf() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(36), dp(34)))
         root.addView(header)
 
         if (expanded) {
