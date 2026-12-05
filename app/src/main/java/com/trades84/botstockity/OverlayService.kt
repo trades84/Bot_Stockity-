@@ -168,13 +168,39 @@ class OverlayService : Service() {
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-                metrics.addView(metric("BUY", "--", GREEN), LinearLayout.LayoutParams(0, -2, 1f))
-                metrics.addView(metric("DIFFERENCE", "--", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
-                metrics.addView(metric("SELL", "--", RED), LinearLayout.LayoutParams(0, -2, 1f))
+
+                fun metricInfoCard(label: String, value: String, color: Int) =
+                    LinearLayout(this@OverlayService).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(4), dp(5), dp(4), dp(5))
+                        background = rounded(Color.rgb(34, 52, 76), dp(12))
+                        addView(text(label, 10, CYAN).apply {
+                            gravity = Gravity.CENTER
+                            letterSpacing = 0.01f
+                            maxLines = 1
+                        })
+                        addView(text(value, 18, color).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(3), 0, 0)
+                            maxLines = 1
+                            includeFontPadding = false
+                        })
+                    }
+
+                metrics.addView(metricInfoCard("BUY", "--", GREEN),
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginEnd = dp(5) })
+                metrics.addView(metricInfoCard("DIFFERENCE", "--", Color.WHITE),
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                        marginStart = dp(2)
+                        marginEnd = dp(2)
+                    })
+                metrics.addView(metricInfoCard("SELL", "--", RED),
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(5) })
                 addView(metrics)
-            }, 0.75f)
+            }, 0.90f)
 
             addWeightedCard(body, card("FACTOR STATUS").apply {
                 addView(factorGridRow("TREND", "PRICE ACTION"))
