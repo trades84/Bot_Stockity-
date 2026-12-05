@@ -140,9 +140,11 @@ class OverlayService : Service() {
                 addView(metrics)
             })
 
-            body.addView(factorGridRow("TREND", "PRICE ACTION"))
-            body.addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
-            body.addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
+            body.addView(card("FACTOR STATUS").apply {
+                addView(factorGridRow("TREND", "PRICE ACTION"))
+                addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
+                addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
+            })
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             body.addView(card("MARKET FILTER").apply {
