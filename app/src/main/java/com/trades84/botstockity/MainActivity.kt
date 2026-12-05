@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.widget.FrameLayout
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -75,7 +76,51 @@ class MainActivity : Activity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
         )
         scroll.addView(body)
-        setContentView(scroll)
+        val root = FrameLayout(this)
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(bg)
+        }
+        val mark = TextView(this).apply {
+            text = "BS"
+            textSize = 42f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(0, 170, 195), Color.rgb(22, 75, 112))
+            ).apply { cornerRadius = dp(28).toFloat() }
+            elevation = dp(12).toFloat()
+        }
+        splash.addView(mark, LinearLayout.LayoutParams(dp(112), dp(112)))
+        splash.addView(TextView(this).apply {
+            text = "BOT STOCKITY"
+            textSize = 23f
+            letterSpacing = 0.08f
+            setTextColor(cyan)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(20), 0, dp(4))
+        })
+        splash.addView(TextView(this).apply {
+            text = "PEMBACA MARKET"
+            textSize = 11f
+            letterSpacing = 0.18f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+        })
+        root.addView(splash, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+        splash.alpha = 0f
+        splash.scaleX = 0.94f
+        splash.scaleY = 0.94f
+        splash.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(380).withEndAction {
+            splash.postDelayed({
+                splash.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f)
+                    .setDuration(320).withEndAction { root.removeView(splash) }.start()
+            }, 650)
+        }.start()
     }
 
     override fun onStart() {
