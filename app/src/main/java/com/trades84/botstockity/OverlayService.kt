@@ -132,14 +132,40 @@ class OverlayService : Service() {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                signalRow.addView(text("WAIT", 23, Color.WHITE),
-                    LinearLayout.LayoutParams(0, -2, 1f))
-                val scoreExpiry = text("SCORE   --\nEXPIRY   1 menit", 12, MUTED).apply {
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                    setLineSpacing(dp(3).toFloat(), 1f)
-                    maxLines = 2
+
+                val signalColumn = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    addView(text("WAIT", 21, Color.WHITE).apply {
+                        gravity = Gravity.CENTER
+                    })
                 }
-                signalRow.addView(scoreExpiry, LinearLayout.LayoutParams(-2, -2))
+                val scoreColumn = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    addView(text("SCORE", 11, MUTED).apply {
+                        gravity = Gravity.CENTER
+                    })
+                    addView(text("--", 16, Color.WHITE).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(3), 0, 0)
+                    })
+                }
+                val expiryColumn = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    addView(text("EXPIRY", 11, MUTED).apply {
+                        gravity = Gravity.CENTER
+                    })
+                    addView(text("1 menit", 16, Color.WHITE).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(3), 0, 0)
+                    })
+                }
+
+                signalRow.addView(signalColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
+                signalRow.addView(scoreColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
+                signalRow.addView(expiryColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
                 addView(signalRow)
             }, 1.05f)
 
