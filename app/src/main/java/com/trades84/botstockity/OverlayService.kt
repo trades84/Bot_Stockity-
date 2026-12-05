@@ -74,7 +74,7 @@ class OverlayService : Service() {
         }
         header.addView(text("BOT STOCKITY", 16, CYAN),
             LinearLayout.LayoutParams(0, dp(40), 1f))
-        header.addView(text("v" + BuildConfig.VERSION_NAME, 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
+        header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
         header.addView(text("LIVE PANEL", 8, MUTED).apply { gravity = Gravity.CENTER })
         header.addView(Button(this).apply {
             text = if (expanded) "—" else "□"
