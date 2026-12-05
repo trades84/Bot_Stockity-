@@ -49,6 +49,7 @@ class MainActivity : Activity() {
         body.addView(label("Kontrol aplikasi dan akses panel analisis", 14, muted))
         statusView = label("Siap digunakan", 13, cyan)
         body.addView(statusView)
+        body.addView(label("Versi " + BuildConfig.VERSION_NAME, 11, muted))
         body.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
         body.addView(actionButton("AKTIFKAN IZIN OVERLAY") {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
