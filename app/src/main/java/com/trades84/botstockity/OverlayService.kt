@@ -28,6 +28,9 @@ class OverlayService : Service() {
     private var expanded = true
     private var market = "Belum terbaca"
     private var payout = "--"
+    private var buyTime = "tidak terbaca"
+    private var expiryTime = "tidak terbaca"
+    private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
 
@@ -37,9 +40,14 @@ class OverlayService : Service() {
                 StockityAccessibilityService.ACTION_MARKET -> {
                     val nextMarket = intent.getStringExtra("market") ?: "Belum terbaca"
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
+                    val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
+                    val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
                     if (market == nextMarket && payout == nextPayout && status == "Market terbaca") return
                     market = nextMarket
                     payout = nextPayout
+                    buyTime = nextBuyTime
+                    expiryTime = nextExpiryTime
+                    marketActive = true
                     status = "Market terbaca"
                     render()
                 }
@@ -47,7 +55,14 @@ class OverlayService : Service() {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
                     if (status == nextStatus) return
                     status = nextStatus
-                    statusTextView?.text = status
+                    marketActive = nextStatus == "Market terbaca"
+                    if (!marketActive) {
+                        market = if (nextStatus.contains("Stockity tidak aktif", true)) "Stockity tidak aktif" else "Belum terbaca"
+                        payout = "--"
+                        buyTime = "tidak terbaca"
+                        expiryTime = "tidak terbaca"
+                        render()
+                    } else statusTextView?.text = status
                 }
             }
         }
@@ -75,22 +90,22 @@ class OverlayService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(9, 15, 27))
-            setPadding(dp(10), dp(3), dp(10), dp(7))
+            setPadding(dp(8), dp(1), dp(8), dp(2))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(text("BOT STOCKITY", 14, CYAN).apply { includeFontPadding = false; maxLines = 1 },
-            LinearLayout.LayoutParams(0, dp(34), 1f))
+            LinearLayout.LayoutParams(0, dp(28), 1f))
         header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
         header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(2), 0, dp(5), 0) })
         header.addView(headerControl(if (expanded) "−" else "BUKA", if (expanded) "Minimalkan panel" else "Buka kembali panel") {
             if (expanded) minimizePanel() else expandPanel()
-        }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(64), dp(40)).apply { marginStart = dp(5) })
+        }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(54), dp(32)).apply { marginStart = dp(5) })
         if (expanded) header.addView(headerControl("×", "Tutup panel") {
             stopSelf()
-        }, LinearLayout.LayoutParams(dp(34), dp(30)).apply { marginStart = dp(4) })
+        }, LinearLayout.LayoutParams(dp(34), dp(28)).apply { marginStart = dp(4) })
         root.addView(header)
 
         if (expanded) {
@@ -169,7 +184,7 @@ class OverlayService : Service() {
                         marginStart = dp(2)
                         marginEnd = dp(2)
                     })
-                signalRow.addView(signalInfoCard("EXPIRY", "1 menit", 15),
+                signalRow.addView(signalInfoCard("BELI / EXPIRY", "$buyTime / $expiryTime", 10),
                     LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(5) })
                 addView(signalRow)
             }, 1.25f)
@@ -246,6 +261,11 @@ class OverlayService : Service() {
                     marginStart = dp(9)
                 })
                 setOnClickListener {
+                    if (!marketActive) {
+                        status = if (market == "Stockity tidak aktif") "SCAN ditolak: Stockity tidak aktif" else "SCAN ditolak: market belum terbaca"
+                        statusTextView?.text = status
+                        return@setOnClickListener
+                    }
                     if (!isEnabled) return@setOnClickListener
                     isEnabled = false
                     scanLabel.text = "MEMINDAI..."
@@ -270,25 +290,58 @@ class OverlayService : Service() {
             body.addView(scanButton)
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
-            root.addView(text("$market  •  PAYOUT $payout", 12, Color.WHITE).apply {
+            root.addView(text("$market  •  PAYOUT $payout", 11, if (marketActive) Color.WHITE else MUTED).apply {
                 maxLines = 1
                 includeFontPadding = false
             })
             root.isClickable = true
-            root.setOnClickListener { expandPanel() }
+            var downX = 0f
+            var downY = 0f
+            var startX = 0
+            var startY = 0
+            var moved = false
+            root.setOnTouchListener { view, event ->
+                val lp = view.layoutParams as WindowManager.LayoutParams
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        startX = lp.x; startY = lp.y; moved = false
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).toInt()
+                        val dy = (event.rawY - downY).toInt()
+                        if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(4)) moved = true
+                        if (moved) {
+                            lp.gravity = Gravity.TOP or Gravity.START
+                            lp.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
+                            lp.y = (startY + dy).coerceAtLeast(0)
+                            wm.updateViewLayout(view, lp)
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if (moved) getSharedPreferences("floating_bar", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y).apply()
+                        else expandPanel()
+                        true
+                    }
+                    else -> true
+                }
+            }
         }
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(174),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = if (expanded) Gravity.TOP or Gravity.START else Gravity.TOP or Gravity.END
-            x = if (expanded) 0 else dp(8)
-            y = if (expanded) 0 else dp(36)
+            gravity = Gravity.TOP or Gravity.START
+            val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(190)).coerceAtLeast(0))
+            y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
     }
