@@ -313,7 +313,7 @@ class OverlayService : Service() {
                 }
             }
             body.addView(scanButton)
-            val scroll = android.widget.ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(0, 0, 0, dp(12)); addView(body, android.widget.ScrollView.LayoutParams(-1, -2)) }
+            val scroll = android.widget.ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(0, 0, 0, dp(12)); addView(body, android.view.ViewGroup.LayoutParams(-1, -2)) }
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
