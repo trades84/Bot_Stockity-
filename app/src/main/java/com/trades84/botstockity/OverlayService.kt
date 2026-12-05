@@ -101,8 +101,24 @@ class OverlayService : Service() {
             }
 
             val marketCard = card("ACTIVE MARKET")
-            marketCard.addView(text(market, 21, Color.WHITE))
-            marketCard.addView(text("PAYOUT   $payout", 15, CYAN))
+            val marketInfoRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            marketInfoRow.addView(text(market, 19, Color.WHITE), 
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    marginEnd = dp(8)
+                })
+            val payoutCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = rounded(Color.rgb(32, 49, 72), dp(10))
+                addView(text("PAYOUT", 11, CYAN))
+                addView(text(payout, 19, Color.WHITE))
+            }
+            marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(112), -2))
+            marketCard.addView(marketInfoRow)
             body.addView(marketCard)
             body.addView(card("STATUS").apply {
                 addView(text(status, 15, Color.WHITE))
