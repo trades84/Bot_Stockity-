@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.util.Log
 import android.content.res.ColorStateList
 import android.graphics.drawable.RippleDrawable
 import android.graphics.PixelFormat
@@ -194,7 +195,7 @@ class OverlayService : Service() {
                         marginStart = dp(2)
                         marginEnd = dp(2)
                     })
-                val timingCard = signalInfoCard("BELI / EXPIRY", "$buyTime / $expiryTime", 10)
+                val timingCard = signalInfoCard("WAKTU BELI", buyTime, 11)
                 timingTextView = timingCard.getChildAt(1) as TextView
                 signalRow.addView(timingCard,
                     LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(5) })
@@ -244,11 +245,18 @@ class OverlayService : Service() {
                 addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
             }, 2.70f)
 
-            val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
+            val buySeconds = parseTimerSeconds(buyTime)
+            val expirySeconds = parseTimerSeconds(expiryTime)
+            val candleAge = buySeconds?.let { (60 - it).coerceIn(0, 60).toString() + " detik" } ?: "--"
+            val timerDifference = if (buySeconds != null && expirySeconds != null) kotlin.math.abs(buySeconds - expirySeconds).toString() + " detik" else "--"
+            val deviceClock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+            Log.d("BotStockityTimer", "buy_timer=" + buyTime + "; expiry_timer=" + expiryTime + "; candle_age=" + candleAge + "; device_clock=" + deviceClock)
             addWeightedCard(body, card("MARKET FILTER").apply {
-                addFactor(this, "Status", "Belum dipindai")
-                addFactor(this, "Umur candle", "$age detik (jam perangkat)")
-            }, 1.15f)
+                addFactor(this, "Status", if (marketActive) "Market terbaca" else "Stockity tidak aktif")
+                addFactor(this, "Umur candle", candleAge)
+                addFactor(this, "Kedaluwarsa", expiryTime)
+                addFactor(this, "Selisih timer", timerDifference)
+            }, 1.35f)
 
             val scanButton = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -359,6 +367,15 @@ class OverlayService : Service() {
         wm.addView(root, params)
     }
 
+    private fun parseTimerSeconds(value: String): Int? {
+        val parts = value.split(":")
+        if (parts.size != 2) return null
+        val minutes = parts[0].toIntOrNull() ?: return null
+        val seconds = parts[1].toIntOrNull() ?: return null
+        if (minutes !in 0..99 || seconds !in 0..59) return null
+        return minutes * 60 + seconds
+    }
+
     private fun refreshExpandedPanel() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
@@ -368,7 +385,7 @@ class OverlayService : Service() {
 
     private fun refreshCompactBar() {
         compactInfoTextView?.apply {
-            text = if (marketActive) market + "  •  PAYOUT " + payout else market + "  •  " + status
+            text = if (marketActive) market + "  •  PAYOUT " + payout else "Stockity tidak aktif  •  PAYOUT --"
             setTextColor(MUTED)
         }
     }
