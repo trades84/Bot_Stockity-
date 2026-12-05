@@ -38,14 +38,19 @@ class StockityAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow
         if (root == null) { status("Jendela aktif tidak menyediakan node teks"); return }
         val pkg = root.packageName?.toString().orEmpty()
-        if (pkg == packageName || !pkg.contains("stockity", true)) { root.recycle(); return }
+        // Broker may be opened in a browser or a differently named app.
+        // Ignore only this app's own window so the overlay text is not parsed.
+        if (pkg == packageName) { root.recycle(); return }
         val lines = mutableListOf<String>()
         collect(root, lines)
         root.recycle()
-        if (lines.isEmpty()) { status("Jumlah text node 0 (package: " + pkg + ")"); return }
+        if (lines.isEmpty()) {
+            status("Menunggu teks market pada aplikasi aktif")
+            return
+        }
         val parsed = MarketParser.parse(lines)
         if (parsed == null) {
-            status("Teks market tidak cocok pola. Terbaca: " + lines.take(5).joinToString(" | ").take(350))
+            status("Memindai teks market...")
             return
         }
         val fingerprint = parsed.market + "|" + parsed.payout
