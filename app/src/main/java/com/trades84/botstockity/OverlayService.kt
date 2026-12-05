@@ -257,10 +257,10 @@ class OverlayService : Service() {
             val deviceClock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
             Log.d("BotStockityTimer", "buy_timer=" + buyTime + "; expiry_timer=" + expiryTime + "; candle_age=" + candleAge + "; device_clock=" + deviceClock)
             addWeightedCard(body, card("MARKET FILTER").apply {
-                addFactor(this, "Status", if (marketActive) "Market terbaca" else "Stockity tidak aktif")
-                addFactor(this, "Umur candle", candleAge)
-                addFactor(this, "Kedaluwarsa", expiryTime)
-                addFactor(this, "Selisih timer", timerDifference)
+                addFactor(this, "Status", if (marketActive) "Market terbaca" else "—")
+                addFactor(this, "Umur candle", if (marketActive) candleAge else "—")
+                addFactor(this, "Kedaluwarsa", if (marketActive) expiryTime else "—")
+                addFactor(this, "Selisih timer", if (marketActive) timerDifference else "—")
             }, 1.35f)
 
             val scanButton = LinearLayout(this).apply {
@@ -313,20 +313,8 @@ class OverlayService : Service() {
                 }
             }
             body.addView(scanButton)
-            val testCard = card("UJI MODE TANGKAPAN").apply {
-                comparisonTextView = text("Belum diuji di perangkat ini", 10, MUTED)
-                addView(comparisonTextView)
-                comparisonThumbnail = ImageView(this@OverlayService).apply {
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    visibility = View.GONE
-                }
-                addView(comparisonThumbnail, LinearLayout.LayoutParams(-1, dp(86)))
-                addView(headerControl("UJI MODE", "Jalankan perbandingan A, B, C") {
-                    if (!comparisonRunning) runCaptureComparison()
-                }, LinearLayout.LayoutParams(-1, dp(38)))
-            }
-            addWeightedCard(body, testCard, 1.0f)
-            root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+            val scroll = android.widget.ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(0, 0, 0, dp(12)); addView(body, android.widget.ScrollView.LayoutParams(-1, -2)) }
+            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
                 maxLines = 1
@@ -457,7 +445,7 @@ class OverlayService : Service() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         statusTextView?.text = status
-        timingTextView?.text = "$buyTime / $expiryTime"
+        timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
     }
 
     private fun refreshCompactBar() {
@@ -479,9 +467,8 @@ class OverlayService : Service() {
     }
 
     private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float) {
-        parent.addView(view, LinearLayout.LayoutParams(-1, 0, weight).apply {
-            bottomMargin = dp(5)
-        })
+        val height = when { weight >= 2f -> 176; weight >= 1.2f -> 100; weight >= 0.9f -> 78; else -> 70 }
+        parent.addView(view, LinearLayout.LayoutParams(-1, dp(height)).apply { bottomMargin = dp(5) })
     }
 
     private fun card(title: String) = LinearLayout(this).apply {
@@ -518,9 +505,7 @@ class OverlayService : Service() {
         addView(rightCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(6)
         })
-        layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            bottomMargin = dp(5)
-        }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(5) }
     }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String) {
