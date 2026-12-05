@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.trades84.botstockity"
         minSdk = 26
-        targetSdk = 32
+        targetSdk = 33
         versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("APP_VERSION") ?: "0.1"
     }
