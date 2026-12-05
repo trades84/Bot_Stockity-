@@ -12,6 +12,8 @@ class StockityAccessibilityService : AccessibilityService() {
     private var lastStatus: String? = null
     private var lastMarket: String? = null
     private var lastMarketPackage: String? = null
+    private var lastBuyTime = "tidak terbaca"
+    private var lastExpiryTime = "tidak terbaca"
     private val poll = object : Runnable {
         override fun run() {
             readWindow()
@@ -36,40 +38,78 @@ class StockityAccessibilityService : AccessibilityService() {
     }
 
     private fun readWindow() {
-        val root = rootInActiveWindow
-        if (root == null) { status("Jendela aktif tidak menyediakan node teks"); return }
-        val pkg = root.packageName?.toString().orEmpty()
-        // Abaikan jendela aplikasi sendiri agar teks overlay tidak dianggap sebagai market.
-        if (pkg == packageName) { root.recycle(); return }
+        // Overlay aplikasi sendiri bisa menjadi active window. Cari jendela aplikasi
+        // di belakangnya agar status foreground tidak salah dianggap aktif.
+        var root: AccessibilityNodeInfo? = rootInActiveWindow
+        if (root?.packageName?.toString() == packageName) {
+            root.recycle()
+            root = windows.firstOrNull { window ->
+                window.isActive && window.root?.packageName?.toString() != packageName
+            }?.root
+        }
+        if (root == null) {
+            if (lastMarketPackage != null) setInactive("Stockity tidak aktif")
+            else status("Menunggu Stockity dibuka")
+            return
+        }
 
-        // Setelah market pernah terbaca, perubahan ke aplikasi lain berarti Stockity
-        // tidak sedang berada di depan. Jangan biarkan data market lama tampak aktif.
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg == packageName) {
+            root.recycle()
+            if (lastMarketPackage != null) setInactive("Stockity tidak aktif")
+            return
+        }
         val knownMarketPackage = lastMarketPackage
         if (knownMarketPackage != null && pkg != knownMarketPackage) {
             root.recycle()
-            status("Stockity tidak aktif — sedang membuka aplikasi lain")
+            setInactive("Stockity tidak aktif")
             return
         }
+
         val lines = mutableListOf<String>()
         collect(root, lines)
         root.recycle()
         if (lines.isEmpty()) {
-            status("Menunggu teks market pada aplikasi aktif")
+            if (knownMarketPackage != null) setInactive("Stockity tidak aktif — teks layar tidak tersedia")
+            else status("Jendela aktif tidak menyediakan teks")
             return
         }
         val parsed = MarketParser.parse(lines)
         if (parsed == null) {
-            status("Memindai teks market...")
+            if (knownMarketPackage != null) setInactive("Market/payout tidak ditemukan pada layar Stockity")
+            else status("Market/payout belum ditemukan pada layar aktif")
             return
         }
+
         lastMarketPackage = pkg
+        lastBuyTime = extractClock(lines, "Waktu untuk membeli")
+        lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
         status("Market terbaca")
-        val fingerprint = parsed.market + "|" + parsed.payout
+        val fingerprint = parsed.market + "|" + parsed.payout + "|" + lastBuyTime + "|" + lastExpiryTime
         if (fingerprint != lastMarket) {
             lastMarket = fingerprint
             sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
-                .putExtra("market", parsed.market).putExtra("payout", parsed.payout))
+                .putExtra("market", parsed.market)
+                .putExtra("payout", parsed.payout)
+                .putExtra("buy_time", lastBuyTime)
+                .putExtra("expiry_time", lastExpiryTime))
         }
+    }
+
+    private fun extractClock(lines: List<String>, label: String): String {
+        val clock = Regex("\\b\\d{2}:\\d{2}\\b")
+        val index = lines.indexOfFirst { it.contains(label, ignoreCase = true) }
+        if (index < 0) return "tidak terbaca"
+        for (i in index..minOf(index + 2, lines.lastIndex)) {
+            clock.find(lines[i])?.value?.let { return it }
+        }
+        return "tidak terbaca"
+    }
+
+    private fun setInactive(reason: String) {
+        status(reason)
+        sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
+            .putExtra("status", reason).putExtra("inactive", true))
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>) {
