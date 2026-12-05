@@ -66,7 +66,7 @@ class OverlayService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(9, 15, 27))
-            setPadding(dp(14), dp(8), dp(14), dp(14))
+            setPadding(dp(10), dp(3), dp(10), dp(7))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -75,7 +75,7 @@ class OverlayService : Service() {
         header.addView(text("BOT STOCKITY", 16, CYAN),
             LinearLayout.LayoutParams(0, dp(40), 1f))
         header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
-        header.addView(text("LIVE PANEL", 8, MUTED).apply { gravity = Gravity.CENTER })
+        header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false })
         header.addView(Button(this).apply {
             text = if (expanded) "—" else "□"
             textSize = 16f
@@ -83,20 +83,20 @@ class OverlayService : Service() {
             minHeight = 0
             contentDescription = if (expanded) "Minimalkan panel" else "Perbesar panel"
             setOnClickListener { expanded = !expanded; render() }
-        }, LinearLayout.LayoutParams(dp(38), dp(34)))
+        }, LinearLayout.LayoutParams(dp(32), dp(29)))
         if (expanded) header.addView(Button(this).apply {
             text = "×"; textSize = 16f
             minWidth = 0
             minHeight = 0
             contentDescription = "Tutup panel"
             setOnClickListener { stopSelf() }
-        }, LinearLayout.LayoutParams(dp(36), dp(34)))
+        }, LinearLayout.LayoutParams(dp(30), dp(29)))
         root.addView(header)
 
         if (expanded) {
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
+                setPadding(0, dp(2), 0, dp(2))
             }
 
             val marketCard = card("ACTIVE MARKET")
@@ -104,21 +104,21 @@ class OverlayService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            marketInfoRow.addView(text(market, 19, Color.WHITE), 
+            marketInfoRow.addView(text(market, 16, Color.WHITE).apply { maxLines = 1; includeFontPadding = false }, 
                 LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginEnd = dp(8)
                 })
             val payoutCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+                setPadding(dp(7), dp(3), dp(7), dp(3))
                 background = rounded(Color.rgb(32, 49, 72), dp(10))
                 addView(text("PAYOUT", 10, CYAN))
                 addView(text(payout, 16, Color.WHITE))
             }
-            marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(112), -2))
+            marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(100), dp(48)))
             marketCard.addView(marketInfoRow)
-            addWeightedCard(body, marketCard, 0.80f)
+            addWeightedCard(body, marketCard, 0.72f)
             addWeightedCard(body, card("STATUS").apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(text(status, 12, Color.WHITE).apply {
@@ -222,7 +222,7 @@ class OverlayService : Service() {
                     render()
                 }, 900)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.50f).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.42f).apply {
                     topMargin = dp(4)
                 }
             })
@@ -254,11 +254,11 @@ class OverlayService : Service() {
 
     private fun card(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(11), dp(5), dp(11), dp(5))
+        setPadding(dp(9), dp(3), dp(9), dp(3))
         background = rounded(CARD, dp(14))
-        addView(text(title, 13, CYAN).apply {
+        addView(text(title, 12, CYAN).apply {
             letterSpacing = 0.07f
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(2))
         })
         layoutParams = LinearLayout.LayoutParams(-1, -1)
     }
@@ -266,7 +266,7 @@ class OverlayService : Service() {
     private fun factorCard(name: String, value: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(10), dp(7), dp(10), dp(7))
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         background = rounded(Color.rgb(34, 52, 76), dp(12))
         addView(text(name, 11, CYAN).apply {
             letterSpacing = 0.025f
@@ -314,7 +314,7 @@ class OverlayService : Service() {
         setTextColor(Color.WHITE)
         background = rounded(Color.rgb(0, 135, 170), dp(12))
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply {
+        layoutParams = LinearLayout.LayoutParams(-1, dp(44)).apply {
             topMargin = dp(8)
         }
     }
