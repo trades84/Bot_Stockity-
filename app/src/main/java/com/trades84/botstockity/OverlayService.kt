@@ -17,7 +17,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
 class OverlayService : Service() {
@@ -94,10 +93,9 @@ class OverlayService : Service() {
         root.addView(header)
 
         if (expanded) {
-            val scroll = ScrollView(this)
             val body = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(4), 0, dp(12))
+                setPadding(0, dp(4), 0, dp(4))
             }
 
             val marketCard = card("ACTIVE MARKET")
@@ -119,17 +117,17 @@ class OverlayService : Service() {
             }
             marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(112), -2))
             marketCard.addView(marketInfoRow)
-            body.addView(marketCard)
-            body.addView(card("STATUS").apply {
-                addView(text(status, 15, Color.WHITE))
-            })
+            addWeightedCard(body, marketCard, 1.05f)
+            addWeightedCard(body, card("STATUS").apply {
+                addView(text(status, 14, Color.WHITE))
+            }, 0.78f)
 
-            body.addView(card("SIGNAL ANALYSIS").apply {
-                addView(text("WAIT", 25, Color.WHITE))
-                addView(text("SCORE     --                     EXPIRY     1 menit", 14, MUTED))
-            })
+            addWeightedCard(body, card("SIGNAL ANALYSIS").apply {
+                addView(text("WAIT", 23, Color.WHITE))
+                addView(text("SCORE     --          EXPIRY     1 menit", 13, MUTED))
+            }, 1.08f)
 
-            body.addView(card("BUY / DIFFERENCE / SELL").apply {
+            addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER
@@ -138,19 +136,19 @@ class OverlayService : Service() {
                 metrics.addView(metric("DIFFERENCE", "--", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
                 metrics.addView(metric("SELL", "--", RED), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(metrics)
-            })
+            }, 1.0f)
 
-            body.addView(card("FACTOR STATUS").apply {
+            addWeightedCard(body, card("FACTOR STATUS").apply {
                 addView(factorGridRow("TREND", "PRICE ACTION"))
                 addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
                 addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
-            })
+            }, 3.25f)
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
-            body.addView(card("MARKET FILTER").apply {
+            addWeightedCard(body, card("MARKET FILTER").apply {
                 addFactor(this, "Status", "Belum dipindai")
                 addFactor(this, "Umur candle", "$age detik (jam perangkat)")
-            })
+            }, 0.9f)
 
             body.addView(actionButton("SCAN") {
                 status = "Pindai dimulai"
@@ -159,9 +157,12 @@ class OverlayService : Service() {
                     status = "Siap — analisis belum aktif (Tahap 1–2)"
                     render()
                 }, 900)
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.72f).apply {
+                    topMargin = dp(4)
+                }
             })
-            scroll.addView(body)
-            root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             root.addView(text("$market  •  PAYOUT $payout", 13, Color.WHITE))
         }
@@ -181,29 +182,34 @@ class OverlayService : Service() {
         wm.addView(root, params)
     }
 
+    private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float) {
+        parent.addView(view, LinearLayout.LayoutParams(-1, 0, weight).apply {
+            bottomMargin = dp(5)
+        })
+    }
+
     private fun card(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(15), dp(12), dp(15), dp(14))
+        setPadding(dp(13), dp(8), dp(13), dp(8))
         background = rounded(CARD, dp(14))
         addView(text(title, 13, CYAN).apply {
             letterSpacing = 0.07f
             setPadding(0, 0, 0, dp(8))
         })
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, 0, 0, dp(10))
-        layoutParams = lp
+        layoutParams = LinearLayout.LayoutParams(-1, -1)
     }
 
     private fun factorCard(name: String, value: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(12), dp(12), dp(12), dp(12))
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(10), dp(7), dp(10), dp(7))
         background = rounded(Color.rgb(34, 52, 76), dp(12))
-        addView(text(name, 12, CYAN).apply {
-            letterSpacing = 0.035f
-            setPadding(0, 0, 0, dp(7))
+        addView(text(name, 11, CYAN).apply {
+            letterSpacing = 0.025f
+            setPadding(0, 0, 0, dp(4))
         })
-        addView(text(value, 13, MUTED))
-        layoutParams = LinearLayout.LayoutParams(-1, -2)
+        addView(text(value, 12, MUTED))
+        layoutParams = LinearLayout.LayoutParams(-1, -1)
     }
 
     private fun factorGridRow(left: String, right: String) = LinearLayout(this).apply {
@@ -216,8 +222,8 @@ class OverlayService : Service() {
         addView(rightCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = dp(6)
         })
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(8)
+        layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            bottomMargin = dp(5)
         }
     }
 
