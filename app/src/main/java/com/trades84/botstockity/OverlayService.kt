@@ -48,7 +48,7 @@ class OverlayService : Service() {
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
-    private val handler = Handler(mainLooper)
+    private lateinit var handler: Handler
     private val timerTick = object : Runnable {
         override fun run() {
             if (marketActive) refreshMarketFilterTimers()
@@ -97,6 +97,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         val filter = IntentFilter().apply {
             addAction(StockityAccessibilityService.ACTION_MARKET)
