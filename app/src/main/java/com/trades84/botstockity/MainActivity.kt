@@ -69,7 +69,11 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
-        scroll.addView(body, ScrollView.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        body.layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        scroll.addView(body)
         setContentView(scroll)
     }
 
