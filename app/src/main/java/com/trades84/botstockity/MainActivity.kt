@@ -63,6 +63,13 @@ class MainActivity : Activity() {
         body.addView(actionButton("PENGATURAN ACCESSIBILITY") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        body.addView(actionButton("UJI MODE TANGKAPAN") {
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Uji Mode Tangkapan")
+                .setMessage("Uji otomatis A/B/C belum aman dijalankan pada build ini karena hasil sebelumnya tidak tampil dan proses dapat melewati 20 detik. Tombol ini belum menjalankan pengujian agar tidak menyajikan hasil perkiraan.")
+                .setPositiveButton("Tutup", null)
+                .show()
+        })
         body.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
