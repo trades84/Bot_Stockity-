@@ -57,14 +57,14 @@ class UpdateManager(private val activity: Activity) {
                 connection.connectTimeout = 12000
                 connection.readTimeout = 12000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
-                connection.setRequestProperty("User-Agent", "GENJUR-AI-Android")
+                connection.setRequestProperty("User-Agent", "Bot-Stockity-Android")
                 val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                 connection.disconnect()
 
                 val tag = release.optString("tag_name")
                 val assets = release.optJSONArray("assets") ?: throw IllegalStateException("Release belum memiliki APK")
                 var apkUrl: String? = null
-                var apkName = "GENJUR-AI-update.apk"
+                var apkName = "Bot-Stockity-update.apk"
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
                     val name = asset.optString("name")
@@ -113,7 +113,7 @@ class UpdateManager(private val activity: Activity) {
     private fun download(url: String, fileName: String) {
         try {
             val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle("Pembaruan GENJUR AI")
+                .setTitle("Pembaruan Bot Stockity")
                 .setDescription("Mengunduh versi terbaru")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalFilesDir(activity, Environment.DIRECTORY_DOWNLOADS, fileName)
@@ -137,7 +137,7 @@ class UpdateManager(private val activity: Activity) {
             if (index < 0 || cursor.getInt(index) != DownloadManager.STATUS_SUCCESSFUL) return
             val apkUri = manager.getUriForDownloadedFile(id) ?: return
             if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-                Toast.makeText(activity, "Izinkan GENJUR AI memasang pembaruan, lalu buka aplikasi lagi", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, "Izinkan Bot Stockity memasang pembaruan, lalu buka aplikasi lagi", Toast.LENGTH_LONG).show()
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
                 return
             }
