@@ -329,13 +329,13 @@ class OverlayService : Service() {
                     val service = StockityAccessibilityService.instance
                     val params = targetPanel?.layoutParams as? WindowManager.LayoutParams
                     if (targetPanel == null || service == null || params == null) {
-                        finishScanUi(scanLabel, scanProgress, "Gagal: panel/layanan screenshot tidak tersedia")
+                        finishScanUi(this, scanLabel, scanProgress, "Gagal: panel/layanan screenshot tidak tersedia")
                         return@setOnClickListener
                     }
                     try {
                         wm.removeView(targetPanel)
                     } catch (e: Exception) {
-                        finishScanUi(scanLabel, scanProgress, "Gagal melepas panel: ${e.message ?: "WindowManager error"}")
+                        finishScanUi(this, scanLabel, scanProgress, "Gagal melepas panel: ${e.message ?: "WindowManager error"}")
                         return@setOnClickListener
                     }
                     handler.postDelayed({
@@ -474,13 +474,13 @@ class OverlayService : Service() {
         timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
 
-    private fun finishScanUi(label: TextView, progress: ProgressBar, message: String) {
+    private fun finishScanUi(button: View, label: TextView, progress: ProgressBar, message: String) {
         captureStatusView?.text = message
         status = message
         statusTextView?.text = message
         progress.visibility = View.GONE
         label.text = "SCAN"
-        label.isEnabled = true
+        button.isEnabled = true
         scanInProgress = false
     }
 
