@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -65,27 +66,27 @@ class OverlayService : Service() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(10, 17, 29))
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(9, 15, 27))
+            setPadding(dp(14), dp(8), dp(14), dp(14))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(text("BOT STOCKITY  •  v0.1", 20, Color.CYAN),
+        header.addView(text("BOT STOCKITY", 20, CYAN),
             LinearLayout.LayoutParams(0, dp(52), 1f))
+        header.addView(text("LIVE PANEL", 10, MUTED).apply { gravity = Gravity.CENTER })
         header.addView(Button(this).apply {
             text = if (expanded) "—" else "□"
             textSize = 20f
             contentDescription = if (expanded) "Minimalkan panel" else "Perbesar panel"
             setOnClickListener { expanded = !expanded; render() }
-        }, LinearLayout.LayoutParams(dp(54), dp(46)))
+        }, LinearLayout.LayoutParams(dp(48), dp(44)))
         if (expanded) header.addView(Button(this).apply {
-            text = "×"
-            textSize = 20f
+            text = "×"; textSize = 20f
             contentDescription = "Tutup panel"
             setOnClickListener { stopSelf() }
-        }, LinearLayout.LayoutParams(dp(50), dp(46)))
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header)
 
         if (expanded) {
@@ -95,31 +96,44 @@ class OverlayService : Service() {
                 setPadding(0, dp(4), 0, dp(12))
             }
 
-            val active = section("ACTIVE MARKET")
-            active.addView(text("MARKET: $market", 18, Color.WHITE))
-            active.addView(text("PAYOUT: $payout", 18, Color.WHITE))
-            body.addView(active)
-            body.addView(text("Status: $status", 16, Color.CYAN).apply {
-                setPadding(dp(2), dp(12), dp(2), dp(12))
+            val marketCard = card("ACTIVE MARKET")
+            marketCard.addView(text(market, 21, Color.WHITE))
+            marketCard.addView(text("PAYOUT   $payout", 15, CYAN))
+            body.addView(marketCard)
+            body.addView(card("STATUS").apply {
+                addView(text(status, 15, Color.WHITE))
             })
 
-            addSection(body, "SIGNAL ANALYSIS",
-                listOf("WAIT   |   Score: --   |   Expiry: 1 menit"))
-            addSection(body, "BUY / DIFFERENCE / SELL",
-                listOf("BUY: --     DIFFERENCE: --     SELL: --"))
-            addSection(body, "FACTOR STATUS", listOf(
-                "Trend: Belum dipindai",
-                "Price Action: Belum dipindai",
-                "Support / Resistance: Belum dipindai",
-                "Momentum: Belum dipindai",
-                "Candlestick: Belum dipindai",
-                "Bollinger + EMA: Belum dipindai"
-            ))
+            body.addView(card("SIGNAL ANALYSIS").apply {
+                addView(text("WAIT", 25, Color.WHITE))
+                addView(text("SCORE     --                     EXPIRY     1 menit", 14, MUTED))
+            })
+
+            body.addView(card("BUY / DIFFERENCE / SELL").apply {
+                val metrics = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                metrics.addView(metric("BUY", "--", GREEN), LinearLayout.LayoutParams(0, -2, 1f))
+                metrics.addView(metric("DIFFERENCE", "--", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+                metrics.addView(metric("SELL", "--", RED), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(metrics)
+            })
+
+            body.addView(card("FACTOR STATUS").apply {
+                addFactor(this, "Trend", "Belum dipindai")
+                addFactor(this, "Price Action", "Belum dipindai")
+                addFactor(this, "Support / Resistance", "Belum dipindai")
+                addFactor(this, "Momentum", "Belum dipindai")
+                addFactor(this, "Candlestick", "Belum dipindai")
+                addFactor(this, "Bollinger + EMA", "Belum dipindai")
+            })
+
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
-            addSection(body, "MARKET FILTER", listOf(
-                "Status: Belum dipindai",
-                "Perkiraan umur candle: $age detik (jam perangkat)"
-            ))
+            body.addView(card("MARKET FILTER").apply {
+                addFactor(this, "Status", "Belum dipindai")
+                addFactor(this, "Umur candle", "$age detik (jam perangkat)")
+            })
 
             body.addView(actionButton("SCAN") {
                 status = "Pindai dimulai"
@@ -136,7 +150,7 @@ class OverlayService : Service() {
             scroll.addView(body)
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
-            root.addView(text("MARKET: $market  •  PAYOUT: $payout", 13, Color.WHITE))
+            root.addView(text("$market  •  PAYOUT $payout", 13, Color.WHITE))
         }
 
         panel = root
@@ -144,8 +158,7 @@ class OverlayService : Service() {
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = if (expanded) Gravity.TOP or Gravity.START else Gravity.TOP or Gravity.END
@@ -155,28 +168,50 @@ class OverlayService : Service() {
         wm.addView(root, params)
     }
 
-    private fun section(title: String) = LinearLayout(this).apply {
+    private fun card(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        setBackgroundColor(Color.rgb(20, 31, 48))
-        addView(text(title, 17, Color.CYAN))
+        setPadding(dp(15), dp(12), dp(15), dp(14))
+        background = rounded(CARD, dp(14))
+        addView(text(title, 13, CYAN).apply {
+            letterSpacing = 0.07f
+            setPadding(0, 0, 0, dp(8))
+        })
+        val lp = LinearLayout.LayoutParams(-1, -2)
+        lp.setMargins(0, 0, 0, dp(10))
+        layoutParams = lp
     }
 
-    private fun addSection(parent: LinearLayout, title: String, rows: List<String>) {
-        val box = section(title)
-        rows.forEach { box.addView(text(it, 17, Color.WHITE)) }
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.setMargins(0, dp(10), 0, 0)
-        parent.addView(box, lp)
+    private fun addFactor(parent: LinearLayout, name: String, value: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(name, 14, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(value, 13, MUTED).apply { gravity = Gravity.END })
+        }
+        parent.addView(row)
+    }
+
+    private fun metric(name: String, value: String, color: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        addView(text(value, 21, color))
+        addView(text(name, 11, MUTED))
     }
 
     private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
         text = title
-        textSize = 17f
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        background = rounded(Color.rgb(0, 135, 170), dp(12))
         setOnClickListener { action() }
-        layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply {
-            topMargin = dp(10)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply {
+            topMargin = dp(8)
         }
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.toFloat()
     }
 
     private fun dp(value: Int): Int =
@@ -186,7 +221,7 @@ class OverlayService : Service() {
         text = value
         textSize = size.toFloat()
         setTextColor(color)
-        setPadding(dp(2), dp(5), dp(2), dp(5))
+        setPadding(dp(1), dp(4), dp(1), dp(4))
     }
 
     override fun onDestroy() {
@@ -197,4 +232,12 @@ class OverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private val CYAN = Color.rgb(35, 205, 220)
+        private val MUTED = Color.rgb(155, 170, 190)
+        private val CARD = Color.rgb(22, 34, 52)
+        private val GREEN = Color.rgb(80, 210, 125)
+        private val RED = Color.rgb(255, 105, 95)
+    }
 }
