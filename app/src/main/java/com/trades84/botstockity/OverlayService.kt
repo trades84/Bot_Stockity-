@@ -31,13 +31,18 @@ class OverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 StockityAccessibilityService.ACTION_MARKET -> {
-                    market = intent.getStringExtra("market") ?: "Belum terbaca"
-                    payout = intent.getStringExtra("payout") ?: "--"
+                    val nextMarket = intent.getStringExtra("market") ?: "Belum terbaca"
+                    val nextPayout = intent.getStringExtra("payout") ?: "--"
+                    if (market == nextMarket && payout == nextPayout && status == "Market terbaca") return
+                    market = nextMarket
+                    payout = nextPayout
                     status = "Market terbaca"
                     render()
                 }
                 StockityAccessibilityService.ACTION_STATUS -> {
-                    status = intent.getStringExtra("status") ?: "Status tidak diketahui"
+                    val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
+                    if (status == nextStatus) return
+                    status = nextStatus
                     render()
                 }
             }
