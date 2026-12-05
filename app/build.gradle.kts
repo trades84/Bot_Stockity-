@@ -9,10 +9,14 @@ android {
         applicationId = "com.trades84.botstockity"
         minSdk = 26
         targetSdk = 32
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("APP_VERSION") ?: "0.1"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
