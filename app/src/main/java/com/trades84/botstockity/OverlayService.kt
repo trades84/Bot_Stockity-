@@ -194,8 +194,16 @@ class OverlayService : Service() {
         layoutParams = lp
     }
 
-    private fun factorCard(name: String, value: String) = card(name).apply {
-        addView(text(value, 14, MUTED))
+    private fun factorCard(name: String, value: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = rounded(Color.rgb(34, 52, 76), dp(12))
+        addView(text(name, 12, CYAN).apply {
+            letterSpacing = 0.035f
+            setPadding(0, 0, 0, dp(7))
+        })
+        addView(text(value, 13, MUTED))
+        layoutParams = LinearLayout.LayoutParams(-1, -2)
     }
 
     private fun factorGridRow(left: String, right: String) = LinearLayout(this).apply {
@@ -203,12 +211,14 @@ class OverlayService : Service() {
         val leftCard = factorCard(left, "Belum dipindai")
         val rightCard = factorCard(right, "Belum dipindai")
         addView(leftCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginEnd = dp(5)
+            marginEnd = dp(6)
         })
         addView(rightCard, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginStart = dp(5)
+            marginStart = dp(6)
         })
-        layoutParams = LinearLayout.LayoutParams(-1, -2)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(8)
+        }
     }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String) {
