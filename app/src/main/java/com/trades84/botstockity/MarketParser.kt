@@ -13,18 +13,21 @@ object MarketParser {
         val payoutLine = clean.firstOrNull { payoutRegex.containsMatchIn(it) } ?: return null
         val payout = payoutRegex.find(payoutLine)?.groupValues?.get(1)?.plus("%") ?: return null
 
-        // FX pairs may be exposed as one node ("EUR/CAD (OTC)") or as
-        // separate adjacent nodes ("EUR/CAD", "OTC"). Preserve the OTC suffix.
+        // Accessibility may expose the pair, OTC badge, and payout as separate
+        // nodes in different branches of the view tree. Therefore OTC cannot
+        // be detected only on the pair line or its immediately adjacent lines.
+        val otcRegex = Regex("(?i)\\(\\s*OTC\\s*\\)|\\bOTC\\b")
+        val hasOtcMarker = clean.any { otcRegex.containsMatchIn(it) }
+
         var market: String? = null
         for (i in clean.indices) {
             val match = pairRegex.find(clean[i]) ?: continue
             val pair = match.groupValues[1].replace(Regex("\\s*/\\s*"), "/").uppercase()
-            val otcRegex = Regex("(?i)\\(\\s*OTC\\s*\\)|\\bOTC\\b")
             val sameLineHasOtc = otcRegex.containsMatchIn(clean[i].substring(match.range.last + 1)) ||
                 otcRegex.containsMatchIn(clean[i].substring(0, match.range.first))
             val adjacentHasOtc = (i > 0 && otcOnlyRegex.matches(clean[i - 1])) ||
                 (i < clean.lastIndex && otcOnlyRegex.matches(clean[i + 1]))
-            market = if (sameLineHasOtc || adjacentHasOtc) "$pair (OTC)" else pair
+            market = if (sameLineHasOtc || adjacentHasOtc || hasOtcMarker) "$pair (OTC)" else pair
             break
         }
 
