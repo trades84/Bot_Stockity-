@@ -21,6 +21,8 @@ class MainActivity : Activity() {
     private var statusView: TextView? = null
     private var marketView: TextView? = null
     private var payoutView: TextView? = null
+    private lateinit var updateManager: UpdateManager
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
@@ -37,6 +39,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updateManager = UpdateManager(this)
         val scroll = ScrollView(this)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -69,6 +72,7 @@ class MainActivity : Activity() {
                 postDelayed({ statusView?.text = "Status: Siap — analisis belum aktif pada Tahap 1–2" }, 900)
             }
         })
+        body.addView(button("CEK PEMBARUAN").apply { setOnClickListener { updateManager.checkManually() } })
         body.addView(button("AKTIFKAN IZIN OVERLAY").apply {
             setOnClickListener {
                 if (!Settings.canDrawOverlays(this@MainActivity))
@@ -95,9 +99,13 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, filter)
         }
+        updateManager.register()
+        updateManager.installDownloadedApk()
+        updateManager.checkAutomatically()
     }
     override fun onStop() {
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
+        updateManager.unregister()
         super.onStop()
     }
 
