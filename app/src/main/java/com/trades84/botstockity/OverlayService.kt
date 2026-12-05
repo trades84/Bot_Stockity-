@@ -34,6 +34,9 @@ class OverlayService : Service() {
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
     private var compactInfoTextView: TextView? = null
+    private var marketTextView: TextView? = null
+    private var payoutTextView: TextView? = null
+    private var timingTextView: TextView? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -50,7 +53,7 @@ class OverlayService : Service() {
                     expiryTime = nextExpiryTime
                     marketActive = true
                     status = "Market terbaca"
-                    if (expanded) render() else refreshCompactBar()
+                    if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
                 StockityAccessibilityService.ACTION_STATUS -> {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
@@ -62,7 +65,7 @@ class OverlayService : Service() {
                         payout = "--"
                         buyTime = "tidak terbaca"
                         expiryTime = "tidak terbaca"
-                        if (expanded) render() else refreshCompactBar()
+                        if (expanded) refreshExpandedPanel() else refreshCompactBar()
                     } else statusTextView?.text = status
                 }
             }
@@ -88,6 +91,9 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         compactInfoTextView = null
+        marketTextView = null
+        payoutTextView = null
+        timingTextView = null
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -121,7 +127,8 @@ class OverlayService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            marketInfoRow.addView(text(market, 16, if (marketActive) Color.WHITE else MUTED).apply { maxLines = 1; includeFontPadding = false }, 
+            marketTextView = text(market, 16, if (marketActive) Color.WHITE else MUTED).apply { maxLines = 1; includeFontPadding = false }
+            marketInfoRow.addView(marketTextView, 
                 LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginEnd = dp(8)
                 })
@@ -135,11 +142,12 @@ class OverlayService : Service() {
                     maxLines = 1
                     setPadding(0, 0, 0, dp(2))
                 })
-                addView(text(payout, 15, if (marketActive) Color.WHITE else MUTED).apply {
+                payoutTextView = text(payout, 15, if (marketActive) Color.WHITE else MUTED).apply {
                     includeFontPadding = false
                     maxLines = 1
                     setPadding(0, 0, 0, 0)
-                })
+                }
+                addView(payoutTextView)
             }
             marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(108), dp(56)))
             marketCard.addView(marketInfoRow)
@@ -186,7 +194,9 @@ class OverlayService : Service() {
                         marginStart = dp(2)
                         marginEnd = dp(2)
                     })
-                signalRow.addView(signalInfoCard("BELI / EXPIRY", "$buyTime / $expiryTime", 10),
+                val timingCard = signalInfoCard("BELI / EXPIRY", "$buyTime / $expiryTime", 10)
+                timingTextView = timingCard.getChildAt(1) as TextView
+                signalRow.addView(timingCard,
                     LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(5) })
                 addView(signalRow)
             }, 1.25f)
@@ -347,6 +357,13 @@ class OverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
+    }
+
+    private fun refreshExpandedPanel() {
+        marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
+        payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
+        statusTextView?.text = status
+        timingTextView?.text = "$buyTime / $expiryTime"
     }
 
     private fun refreshCompactBar() {
