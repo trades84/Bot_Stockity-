@@ -9,6 +9,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 class StockityAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
+    private var lastStatus: String? = null
+    private var lastMarket: String? = null
     private val poll = object : Runnable {
         override fun run() {
             readWindow()
@@ -36,22 +38,22 @@ class StockityAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow
         if (root == null) { status("Jendela aktif tidak menyediakan node teks"); return }
         val pkg = root.packageName?.toString().orEmpty()
+        if (pkg == packageName || !pkg.contains("stockity", true)) { root.recycle(); return }
         val lines = mutableListOf<String>()
         collect(root, lines)
         root.recycle()
-        val likelyStockity = pkg.contains("stockity", true) || lines.any { it.contains("Stockity", true) }
-        if (!likelyStockity) {
-            status("Jendela aktif bukan Stockity (package: " + pkg.ifBlank { "tidak diketahui" } + ")")
-            return
-        }
         if (lines.isEmpty()) { status("Jumlah text node 0 (package: " + pkg + ")"); return }
         val parsed = MarketParser.parse(lines)
         if (parsed == null) {
             status("Teks market tidak cocok pola. Terbaca: " + lines.take(5).joinToString(" | ").take(350))
             return
         }
-        sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
-            .putExtra("market", parsed.market).putExtra("payout", parsed.payout))
+        val fingerprint = parsed.market + "|" + parsed.payout
+        if (fingerprint != lastMarket) {
+            lastMarket = fingerprint
+            sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
+                .putExtra("market", parsed.market).putExtra("payout", parsed.payout))
+        }
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>) {
@@ -65,6 +67,8 @@ class StockityAccessibilityService : AccessibilityService() {
     }
 
     private fun status(message: String) {
+        if (message == lastStatus) return
+        lastStatus = message
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName).putExtra("status", message))
     }
 
