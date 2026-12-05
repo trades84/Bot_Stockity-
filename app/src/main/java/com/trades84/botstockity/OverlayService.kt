@@ -143,10 +143,6 @@ class OverlayService : Service() {
                     render()
                 }, 900)
             })
-            body.addView(actionButton("PENGATURAN ACCESSIBILITY") {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
             scroll.addView(body)
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
