@@ -137,30 +137,33 @@ class OverlayService : Service() {
                     LinearLayout(this@OverlayService).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
-                        setPadding(dp(5), dp(8), dp(5), dp(8))
+                        setPadding(dp(4), dp(4), dp(4), dp(4))
                         background = rounded(Color.rgb(34, 52, 76), dp(12))
                         addView(text(label, 10, CYAN).apply {
                             gravity = Gravity.CENTER
-                            letterSpacing = 0.025f
+                            letterSpacing = 0.015f
+                            maxLines = 1
                         })
                         addView(text(value, valueSize, Color.WHITE).apply {
                             gravity = Gravity.CENTER
-                            setPadding(0, dp(4), 0, 0)
+                            setPadding(0, dp(2), 0, 0)
+                            maxLines = 1
+                            includeFontPadding = false
                         })
-                        layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                        layoutParams = LinearLayout.LayoutParams(0, dp(62), 1f)
                     }
 
-                signalRow.addView(signalInfoCard("SIGNAL", "WAIT", 18),
-                    LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(5) })
+                signalRow.addView(signalInfoCard("SIGNAL", "WAIT", 17),
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginEnd = dp(5) })
                 signalRow.addView(signalInfoCard("SCORE", "--", 16),
-                    LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply {
                         marginStart = dp(2)
                         marginEnd = dp(2)
                     })
                 signalRow.addView(signalInfoCard("EXPIRY", "1 menit", 15),
-                    LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(5) })
+                    LinearLayout.LayoutParams(0, dp(62), 1f).apply { marginStart = dp(5) })
                 addView(signalRow)
-            }, 1.15f)
+            }, 1.25f)
 
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
