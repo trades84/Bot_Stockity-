@@ -12,15 +12,18 @@ import android.os.Handler
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
-    private var panel: LinearLayout? = null
-    private var expanded = false
+    private var panel: View? = null
+    private var expanded = true
     private var market = "MARKET: --"
     private var payout = "PAYOUT: --"
     private var status = "Menunggu Stockity"
@@ -61,33 +64,61 @@ class OverlayService : Service() {
     private fun render() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        val box = LinearLayout(this).apply {
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 8, 12, 8)
             setBackgroundColor(Color.rgb(10, 25, 39))
+            setPadding(dp(14), dp(10), dp(14), dp(12))
         }
-        box.addView(text("GENJUR AI  •  v0.1", 14, Color.CYAN))
-        box.addView(text(market + "   " + payout, 12, Color.WHITE))
-        box.addView(text(status, 10, Color.LTGRAY))
-        val controls = LinearLayout(this)
-        controls.addView(Button(this).apply {
-            text = if (expanded) "Tutup" else "Buka"
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = text("BOT STOCKITY  •  v0.1", 18, Color.CYAN)
+        header.addView(title, LinearLayout.LayoutParams(0, dp(48), 1f))
+
+        val minimize = Button(this).apply {
+            text = if (expanded) "—" else "□"
+            textSize = 20f
+            contentDescription = if (expanded) "Minimalkan panel" else "Perbesar panel"
             setOnClickListener { expanded = !expanded; render() }
-        })
-        controls.addView(Button(this).apply { text = "×"; setOnClickListener { stopSelf() } })
-        box.addView(controls)
+        }
+        header.addView(minimize, LinearLayout.LayoutParams(dp(52), dp(44)))
+
         if (expanded) {
+            val close = Button(this).apply {
+                text = "×"
+                textSize = 20f
+                contentDescription = "Tutup panel"
+                setOnClickListener { stopSelf() }
+            }
+            header.addView(close, LinearLayout.LayoutParams(dp(52), dp(44)))
+        }
+        root.addView(header)
+
+        if (expanded) {
+            root.addView(text(market + "    " + payout, 16, Color.WHITE))
+            root.addView(text(status, 13, Color.LTGRAY))
+
+            val scroll = ScrollView(this)
+            val details = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(12), 0, dp(8))
+            }
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
-            box.addView(text(
+            details.addView(text(
                 "SIGNAL: WAIT  |  SCORE: --  |  EXPIRY: 1 menit\n" +
                 "BUY: --   DIFFERENCE: --   SELL: --\n" +
                 "Trend: Belum dipindai\nPrice Action: Belum dipindai\n" +
                 "Support / Resistance: Belum dipindai\nMomentum: Belum dipindai\n" +
                 "Candlestick: Belum dipindai\nBollinger + EMA: Belum dipindai\n" +
                 "Market Filter: Belum dipindai\nPerkiraan umur candle: " + age + " detik (jam perangkat)",
-                12, Color.WHITE))
-            box.addView(Button(this).apply {
+                16, Color.WHITE
+            ))
+            details.addView(Button(this).apply {
                 text = "SCAN"
+                textSize = 18f
                 setOnClickListener {
                     status = "Pindai dimulai"
                     render()
@@ -96,26 +127,49 @@ class OverlayService : Service() {
                         render()
                     }, 900)
                 }
-            })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58)))
+            scroll.addView(details)
+            root.addView(scroll, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+        } else {
+            root.addView(text(market + "  •  " + payout, 12, Color.WHITE))
+            root.setPadding(dp(10), dp(4), dp(10), dp(6))
         }
-        panel = box
+
+        panel = root
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 140 }
-        wm.addView(box, params)
+        ).apply {
+            gravity = if (expanded) Gravity.TOP or Gravity.START else Gravity.TOP or Gravity.END
+            x = if (expanded) 0 else dp(8)
+            y = if (expanded) 0 else dp(36)
+        }
+        wm.addView(root, params)
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
+
     private fun text(value: String, size: Int, color: Int) = TextView(this).apply {
-        text = value; textSize = size.toFloat(); setTextColor(color); setPadding(2, 4, 2, 4)
+        text = value
+        textSize = size.toFloat()
+        setTextColor(color)
+        setPadding(dp(2), dp(5), dp(2), dp(5))
     }
+
     override fun onDestroy() {
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
