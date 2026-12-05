@@ -1,59 +1,46 @@
-# GENJUR AI — Bot Stockity
+# Bot Stockity
 
-Android Kotlin app. Stage 1: manual floating panel. Stage 2: market and payout text reading.
+Aplikasi Android berbasis Kotlin untuk panel mengambang dan pembacaan teks market serta payout.
 
-## Market reading method
-Uses Android AccessibilityService and the active window's accessibility nodes (text and contentDescription), with a light 1.5-second read interval. It does not use screenshots, OCR, chart/candle extraction, or historical price data.
+## Pembacaan market
+Aplikasi menggunakan Android AccessibilityService untuk membaca teks dan content description dari jendela aktif dengan interval pembacaan ringan sekitar 1,5 detik. Pembacaan ini tidak menggunakan screenshot, OCR, ekstraksi grafik/candle, atau data harga historis.
 
-It only works if Stockity exposes market name and payout as accessible text nodes. Canvas/image-rendered labels cannot be read this way. Browser package detection is heuristic and cannot verify the active browser tab URL. The candle age shown is only a device-clock minute-boundary estimate, not verified server candle timing.
+Fitur hanya dapat membaca nama market dan payout jika aplikasi Stockity menampilkannya sebagai node teks yang dapat diakses. Teks yang digambar sebagai canvas/gambar tidak dapat dibaca dengan metode ini. Deteksi paket browser bersifat perkiraan dan tidak memverifikasi URL tab aktif. Umur candle yang ditampilkan merupakan perkiraan berdasarkan pergantian menit pada jam perangkat, bukan waktu candle server yang terverifikasi.
 
-## Permissions and first setup
-1. Install the APK.
-2. Open GENJUR AI and tap AKTIFKAN IZIN OVERLAY; allow display over other apps.
-3. Tap PENGATURAN ACCESSIBILITY; enable GENJUR AI - Pembaca Market.
-4. Return and tap TAMPILKAN PANEL MENGAMBANG.
-5. Open Stockity and check whether market and payout appear.
+## Izin dan pengaturan awal
+1. Pasang APK.
+2. Buka Bot Stockity, lalu aktifkan izin overlay agar panel dapat tampil di atas aplikasi lain.
+3. Buka Pengaturan Accessibility dan aktifkan layanan Pembaca Market.
+4. Kembali ke aplikasi dan tekan TAMPILKAN PANEL MENGAMBANG.
+5. Buka Stockity dan periksa apakah nama market serta payout terbaca.
 
-For in-app updates, Android also requires allowing GENJUR AI to install unknown apps. The app opens the Android system installer; it does not silently install updates.
+Untuk pembaruan dari dalam aplikasi, Android juga meminta izin pemasangan aplikasi tidak dikenal. Aplikasi akan membuka konfirmasi pemasangan sistem Android; APK tidak dipasang secara diam-diam.
 
-## Automatic updates
-The app checks the public GitHub Releases API whenever it is opened. If a newer version exists, it offers to download the APK. After download, Android asks the user to confirm installation. There is also a CEK PEMBARUAN button.
+## Pembaruan otomatis
+Aplikasi memeriksa GitHub Releases saat dibuka. Jika tersedia versi lebih baru, aplikasi menawarkan pengunduhan APK. Setelah selesai diunduh, Android meminta konfirmasi pemasangan. Tombol CEK PEMBARUAN juga tersedia.
 
-**A stable signing key is mandatory for updates over an installed version. Keep this key private and never replace it after publishing the first signed APK.** The debug APK fallback is for testing only and cannot be upgraded in-place to a release signed with a different key.
+## Penandatanganan APK
+Pembaruan di atas instalasi yang sudah ada harus menggunakan signing key yang sama. Simpan keystore dan kata sandinya dengan aman. Jangan mengunggah keystore ke chat atau melakukan commit ke repository. Jika signing key hilang atau diganti, Android tidak akan menerima APK baru sebagai pembaruan langsung untuk aplikasi yang sudah terpasang.
 
-### Configure signing once
-Generate a private Android keystore on your own computer (or a trusted local terminal); do not send it in chat and do not commit it to this repository:
+Repository Actions menggunakan secrets penandatanganan yang sudah dikonfigurasi. Pertahankan nilai dan alias yang sesuai dengan keystore aktif.
 
-```bash
-keytool -genkeypair -v -keystore genjur-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias genjur
-base64 -w 0 genjur-release.jks
-```
+## Rilis versi baru
+Buat GitHub Release dengan tag versi, misalnya `v0.1.1`, dengan target branch `main`. Workflow Android akan membangun APK bertanda tangan dan melampirkannya ke release. Aplikasi memeriksa release terbaru saat dibuka.
 
-Add these repository Actions secrets in GitHub: Settings → Secrets and variables → Actions → New repository secret:
-- `ANDROID_KEYSTORE_BASE64`: the complete base64 output
-- `ANDROID_KEYSTORE_PASSWORD`: keystore password
-- `ANDROID_KEY_ALIAS`: `genjur` (or the alias you selected)
-- `ANDROID_KEY_PASSWORD`: key password
+Workflow: `.github/workflows/android.yml`.
 
-Save a secure backup of the keystore and passwords. If the signing key is lost, Android will not accept future APKs as updates to the installed app.
+## Build dan pengujian
+Buka repository melalui Android Studio (Giraffe atau lebih baru), pasang Android SDK API 35, lalu pilih Build → Build APK(s). Build juga dapat dijalankan melalui GitHub Actions.
 
-### Publish a new version
-Create a GitHub Release with a tag such as `v0.1.1`, targeting branch `main`. The Android APK workflow builds a signed APK and attaches it to that release. The app checks the latest release and offers the update on its next launch.
+- [ ] Aplikasi terbuka dan menampilkan nomor versi.
+- [ ] Panel mengambang muncul setelah izin overlay diberikan.
+- [ ] Tombol perkecil dan tutup berfungsi.
+- [ ] Enam faktor tetap menampilkan status awal sebelum pemindaian.
+- [ ] Tombol SCAN menampilkan status mulai dan kembali menunggu; fitur ini belum menjalankan analisis.
+- [ ] Izin Accessibility dapat diaktifkan.
+- [ ] Saat Stockity terbuka, periksa pembacaan market dan payout.
+- [ ] Saat aplikasi lain terbuka, periksa pesan status paket.
+- [ ] Periksa GitHub Release terbaru dan konfirmasi pemasangan Android.
 
-GitHub Actions workflow: `.github/workflows/android.yml`.
-
-## Build and test
-Open the repository in Android Studio (Giraffe or newer), install Android SDK API 35, then choose Build → Build APK(s). Or use GitHub Actions.
-
-- [ ] App opens and shows v0.1 dark/cyan UI.
-- [ ] Floating panel appears after overlay permission.
-- [ ] Expand and close controls work.
-- [ ] Six factors remain Belum dipindai.
-- [ ] SCAN only shows a start status and returns to waiting; it does not analyze.
-- [ ] Accessibility permission can be enabled.
-- [ ] With Stockity foreground, verify market and payout text.
-- [ ] With another app foreground, check package/status message.
-- [ ] Check for a newer GitHub Release and test the Android install confirmation.
-
-## Scope
-Only Stage 1 and Stage 2. No factor scoring, candle detector, BUY/SELL signal logic, auto-analysis, M5 cycle, or cooldown.
+## Cakupan saat ini
+Cakupan aplikasi adalah panel dan pembacaan teks market/payout. Penilaian faktor, deteksi candle, logika sinyal BUY/SELL, analisis otomatis, siklus M5, dan cooldown belum termasuk.
