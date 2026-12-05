@@ -22,20 +22,12 @@ class MainActivity : Activity() {
     private val cyan = Color.rgb(35, 205, 220)
     private val muted = Color.rgb(155, 170, 190)
     private var statusView: TextView? = null
-    private var marketView: TextView? = null
-    private var payoutView: TextView? = null
     private lateinit var updateManager: UpdateManager
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                StockityAccessibilityService.ACTION_MARKET -> {
-                    marketView?.text = "MARKET: " + (intent.getStringExtra("market") ?: "Belum terbaca")
-                    payoutView?.text = "PAYOUT: " + (intent.getStringExtra("payout") ?: "--")
-                    statusView?.text = "Status: Market terbaca"
-                }
-                StockityAccessibilityService.ACTION_STATUS ->
-                    statusView?.text = "Status: " + (intent.getStringExtra("status") ?: "--")
+            if (intent?.action == StockityAccessibilityService.ACTION_STATUS) {
+                statusView?.text = "Status: " + (intent.getStringExtra("status") ?: "--")
             }
         }
     }
@@ -51,24 +43,9 @@ class MainActivity : Activity() {
         }
         body.addView(label("BOT STOCKITY", 24, cyan))
         body.addView(label("Dashboard kontrol dan analisis Stockity", 14, muted))
-        val marketBox = sectionBox("ACTIVE MARKET")
-        marketView = label("MARKET: Belum terbaca", 17, Color.WHITE)
-        payoutView = label("PAYOUT: --", 16, Color.WHITE)
-        marketBox.addView(marketView)
-        marketBox.addView(payoutView)
-        body.addView(marketBox)
-        statusView = label("Status: Menunggu layanan pembaca", 14, cyan)
-        body.addView(sectionBox("STATUS").apply { addView(statusView) })
-        addSection(body, "SIGNAL ANALYSIS", listOf("WAIT   |   Score: --   |   Expiry: 1 menit"))
-        addSection(body, "BUY / DIFFERENCE / SELL", listOf("BUY: --     DIFFERENCE: --     SELL: --"))
-        addSection(body, "FACTOR STATUS", listOf(
-            "Trend: Belum dipindai", "Price Action: Belum dipindai",
-            "Support / Resistance: Belum dipindai", "Momentum: Belum dipindai",
-            "Candlestick: Belum dipindai", "Bollinger + EMA: Belum dipindai"))
-        val age = System.currentTimeMillis() / 1000L % 60L
-        addSection(body, "MARKET FILTER", listOf(
-            "Status: Belum dipindai",
-            "Perkiraan umur candle: $age detik (jam perangkat)"))
+        body.addView(label("Kontrol aplikasi dan akses panel analisis", 14, muted))
+        statusView = label("Siap digunakan", 13, cyan)
+        body.addView(statusView)
         body.addView(actionButton("SCAN") {
             statusView?.text = "Status: Pindai dimulai"
             statusView?.postDelayed({ statusView?.text = "Status: Siap — analisis belum aktif pada Tahap 1–2" }, 900)
@@ -100,7 +77,6 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter().apply {
-            addAction(StockityAccessibilityService.ACTION_MARKET)
             addAction(StockityAccessibilityService.ACTION_STATUS)
         }
         if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
@@ -130,12 +106,6 @@ class MainActivity : Activity() {
         lp.setMargins(0, dp(10), 0, 0)
         layoutParams = lp
         addView(label(title, 13, cyan))
-    }
-
-    private fun addSection(parent: LinearLayout, title: String, rows: List<String>) {
-        val box = sectionBox(title)
-        rows.forEach { box.addView(label(it, 15, Color.WHITE)) }
-        parent.addView(box)
     }
 
     private fun actionButton(value: String, action: () -> Unit) = Button(this).apply {
