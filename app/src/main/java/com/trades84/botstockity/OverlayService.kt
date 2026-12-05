@@ -119,7 +119,7 @@ class OverlayService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            marketInfoRow.addView(text(market, 16, Color.WHITE).apply { maxLines = 1; includeFontPadding = false }, 
+            marketInfoRow.addView(text(market, 16, if (marketActive) Color.WHITE else MUTED).apply { maxLines = 1; includeFontPadding = false }, 
                 LinearLayout.LayoutParams(0, -2, 1f).apply {
                     marginEnd = dp(8)
                 })
@@ -133,7 +133,7 @@ class OverlayService : Service() {
                     maxLines = 1
                     setPadding(0, 0, 0, dp(2))
                 })
-                addView(text(payout, 15, Color.WHITE).apply {
+                addView(text(payout, 15, if (marketActive) Color.WHITE else MUTED).apply {
                     includeFontPadding = false
                     maxLines = 1
                     setPadding(0, 0, 0, 0)
