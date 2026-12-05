@@ -33,6 +33,7 @@ class OverlayService : Service() {
     private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
+    private var compactInfoTextView: TextView? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,7 +50,7 @@ class OverlayService : Service() {
                     expiryTime = nextExpiryTime
                     marketActive = true
                     status = "Market terbaca"
-                    render()
+                    if (expanded) render() else refreshCompactBar()
                 }
                 StockityAccessibilityService.ACTION_STATUS -> {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
@@ -61,7 +62,7 @@ class OverlayService : Service() {
                         payout = "--"
                         buyTime = "tidak terbaca"
                         expiryTime = "tidak terbaca"
-                        render()
+                        if (expanded) render() else refreshCompactBar()
                     } else statusTextView?.text = status
                 }
             }
@@ -86,6 +87,7 @@ class OverlayService : Service() {
     private fun render() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        compactInfoTextView = null
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -290,10 +292,11 @@ class OverlayService : Service() {
             body.addView(scanButton)
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
-            root.addView(text("$market  •  PAYOUT $payout", 11, if (marketActive) Color.WHITE else MUTED).apply {
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "$market  •  $status", 11, MUTED).apply {
                 maxLines = 1
                 includeFontPadding = false
-            })
+            }
+            root.addView(compactInfoTextView)
             root.isClickable = true
             var downX = 0f
             var downY = 0f
@@ -344,6 +347,13 @@ class OverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
+    }
+
+    private fun refreshCompactBar() {
+        compactInfoTextView?.apply {
+            text = if (marketActive) market + "  •  PAYOUT " + payout else market + "  •  " + status
+            setTextColor(MUTED)
+        }
     }
 
     private fun minimizePanel() {
