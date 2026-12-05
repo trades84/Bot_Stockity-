@@ -11,6 +11,7 @@ class StockityAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastStatus: String? = null
     private var lastMarket: String? = null
+    private var lastMarketPackage: String? = null
     private val poll = object : Runnable {
         override fun run() {
             readWindow()
@@ -38,9 +39,17 @@ class StockityAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow
         if (root == null) { status("Jendela aktif tidak menyediakan node teks"); return }
         val pkg = root.packageName?.toString().orEmpty()
-        // Broker may be opened in a browser or a differently named app.
-        // Ignore only this app's own window so the overlay text is not parsed.
+        // Abaikan jendela aplikasi sendiri agar teks overlay tidak dianggap sebagai market.
         if (pkg == packageName) { root.recycle(); return }
+
+        // Setelah market pernah terbaca, perubahan ke aplikasi lain berarti Stockity
+        // tidak sedang berada di depan. Jangan biarkan data market lama tampak aktif.
+        val knownMarketPackage = lastMarketPackage
+        if (knownMarketPackage != null && pkg != knownMarketPackage) {
+            root.recycle()
+            status("Stockity tidak aktif — sedang membuka aplikasi lain")
+            return
+        }
         val lines = mutableListOf<String>()
         collect(root, lines)
         root.recycle()
@@ -53,6 +62,8 @@ class StockityAccessibilityService : AccessibilityService() {
             status("Memindai teks market...")
             return
         }
+        lastMarketPackage = pkg
+        status("Market terbaca")
         val fingerprint = parsed.market + "|" + parsed.payout
         if (fingerprint != lastMarket) {
             lastMarket = fingerprint
