@@ -2,17 +2,32 @@ package com.trades84.botstockity
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 class StockityAccessibilityService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val poll = object : Runnable {
+        override fun run() {
+            readWindow()
+            handler.postDelayed(this, 1500L)
+        }
+    }
+
     override fun onServiceConnected() {
         instance = this
         status("Layanan pembaca aktif")
+        handler.post(poll)
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { readWindow() }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Event membantu respons cepat; polling ringan 1,5 detik menjaga pembaruan market.
+        readWindow()
+    }
     override fun onInterrupt() { status("Layanan pembaca terhenti") }
     override fun onDestroy() {
+        handler.removeCallbacks(poll)
         if (instance === this) instance = null
         super.onDestroy()
     }
