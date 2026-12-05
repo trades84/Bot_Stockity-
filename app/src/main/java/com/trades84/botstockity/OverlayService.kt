@@ -76,10 +76,9 @@ class OverlayService : Service() {
             LinearLayout.LayoutParams(0, dp(34), 1f))
         header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
         header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(2), 0, dp(5), 0) })
-        header.addView(headerControl(if (expanded) "−" else "□", if (expanded) "Minimalkan panel" else "Perbesar panel") {
-            expanded = !expanded
-            render()
-        }, LinearLayout.LayoutParams(dp(34), dp(30)).apply { marginStart = dp(4) })
+        header.addView(headerControl(if (expanded) "−" else "BUKA", if (expanded) "Minimalkan panel" else "Buka kembali panel") {
+            if (expanded) minimizePanel() else expandPanel()
+        }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(64), dp(40)).apply { marginStart = dp(5) })
         if (expanded) header.addView(headerControl("×", "Tutup panel") {
             stopSelf()
         }, LinearLayout.LayoutParams(dp(34), dp(30)).apply { marginStart = dp(4) })
@@ -228,7 +227,12 @@ class OverlayService : Service() {
             })
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
-            root.addView(text("$market  •  PAYOUT $payout", 13, Color.WHITE))
+            root.addView(text("$market  •  PAYOUT $payout", 12, Color.WHITE).apply {
+                maxLines = 1
+                includeFontPadding = false
+            })
+            root.isClickable = true
+            root.setOnClickListener { expandPanel() }
         }
 
         panel = root
@@ -244,6 +248,17 @@ class OverlayService : Service() {
             y = if (expanded) 0 else dp(36)
         }
         wm.addView(root, params)
+    }
+
+    private fun minimizePanel() {
+        expanded = false
+        render()
+    }
+
+    private fun expandPanel() {
+        if (expanded) return
+        expanded = true
+        render()
     }
 
     private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float) {
