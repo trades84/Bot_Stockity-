@@ -160,8 +160,8 @@ class OverlayService : Service() {
                 marketTextView = text(market, if (compact) 12 else 14, if (marketActive) Color.WHITE else MUTED).apply { maxLines = 1; includeFontPadding = false }
                 row.addView(marketTextView, LinearLayout.LayoutParams(0, -2, 1f))
                 val info = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-                payoutTextView = text("PAYOUT $payout", 10, GREEN).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
-                statusTextView = text(status, 10, MUTED).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
+                payoutTextView = text("PAYOUT $payout", 11, GREEN).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
+                statusTextView = text(status, 11, MUTED).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
                 info.addView(payoutTextView); info.addView(statusTextView)
                 row.addView(info, LinearLayout.LayoutParams(dp(148), -2)); addView(row)
             }
@@ -380,14 +380,14 @@ class OverlayService : Service() {
     private fun weightedCell() = LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun miniValueCard(label: String, value: String, color: Int, compact: Boolean) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
-        addView(text(label, if (compact) 8 else 9, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
-        addView(text(value, if (compact) 10 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
+        addView(text(label, 11, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
+        addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
     }
     private fun factorTile(name: String, label: String, compact: Boolean) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; setPadding(dp(4), dp(2), dp(4), dp(2))
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
-        addView(text(name, if (compact) 9 else 10, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
-        addView(text("BUY -- | SELL --", if (compact) 9 else 10, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
+        addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
+        addView(text("BUY -- | SELL --", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
         if (!compact) addView(text(label, 9, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1 })
         setOnClickListener { AlertDialog.Builder(this@OverlayService).setTitle(name).setMessage("Label: $label\nDampak: belum tersedia sebelum hasil analisis diisi\nBobot: mengikuti konfigurasi faktor").setPositiveButton("Tutup", null).show() }
     }
