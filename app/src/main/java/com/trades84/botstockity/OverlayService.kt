@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.util.Log
 import android.content.res.ColorStateList
 import android.graphics.drawable.RippleDrawable
@@ -13,6 +14,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
@@ -22,6 +24,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ImageView
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -38,6 +41,20 @@ class OverlayService : Service() {
     private var marketTextView: TextView? = null
     private var payoutTextView: TextView? = null
     private var timingTextView: TextView? = null
+    private var captureStatusView: TextView? = null
+    private var captureThumbnail: ImageView? = null
+    private var scanInProgress = false
+    private val marketFilterViews = mutableMapOf<String, TextView>()
+    private var buyTimerBase: Int? = null
+    private var expiryTimerBase: Int? = null
+    private var timerBaseAt = 0L
+    private val handler = Handler(mainLooper)
+    private val timerTick = object : Runnable {
+        override fun run() {
+            if (marketActive) refreshMarketFilterTimers()
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -53,6 +70,9 @@ class OverlayService : Service() {
                     buyTime = nextBuyTime
                     expiryTime = nextExpiryTime
                     marketActive = true
+                    buyTimerBase = parseTimerSeconds(buyTime)
+                    expiryTimerBase = parseTimerSeconds(expiryTime)
+                    timerBaseAt = SystemClock.elapsedRealtime()
                     status = "Market terbaca"
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
@@ -66,6 +86,8 @@ class OverlayService : Service() {
                         payout = "--"
                         buyTime = "tidak terbaca"
                         expiryTime = "tidak terbaca"
+                        buyTimerBase = null
+                        expiryTimerBase = null
                         if (expanded) refreshExpandedPanel() else refreshCompactBar()
                     } else statusTextView?.text = status
                 }
@@ -86,6 +108,7 @@ class OverlayService : Service() {
             registerReceiver(receiver, filter)
         }
         render()
+        handler.post(timerTick)
     }
 
     private fun render() {
@@ -95,6 +118,9 @@ class OverlayService : Service() {
         marketTextView = null
         payoutTextView = null
         timingTextView = null
+        captureStatusView = null
+        captureThumbnail = null
+        marketFilterViews.clear()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -253,9 +279,10 @@ class OverlayService : Service() {
             Log.d("BotStockityTimer", "buy_timer=" + buyTime + "; expiry_timer=" + expiryTime + "; candle_age=" + candleAge + "; device_clock=" + deviceClock)
             addWeightedCard(body, card("MARKET FILTER").apply {
                 addFactor(this, "Status", if (marketActive) "Market terbaca" else "—")
-                addFactor(this, "Umur candle", if (marketActive) candleAge else "—")
-                addFactor(this, "Kedaluwarsa", if (marketActive) expiryTime else "—")
-                addFactor(this, "Selisih timer", if (marketActive) timerDifference else "—")
+                addFactor(this, "Umur candle", if (marketActive) candleAge else "—").also { marketFilterViews["age"] = it }
+                addFactor(this, "Kedaluwarsa", if (marketActive) expiryTime else "—").also { marketFilterViews["expiry"] = it }
+                addFactor(this, "Selisih timer", if (marketActive) timerDifference else "—").also { marketFilterViews["difference"] = it }
+                addFactor(this, "Durasi jika beli sekarang", if (marketActive) expiryTime else "—").also { marketFilterViews["duration"] = it }
             }, 1.35f)
 
             val scanButton = LinearLayout(this).apply {
@@ -293,21 +320,65 @@ class OverlayService : Service() {
                     animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).withEndAction {
                         animate().scaleX(1f).scaleY(1f).setDuration(120).start()
                     }.start()
-                    status = "Pemindaian dimulai"
+                    if (scanInProgress) return@setOnClickListener
+                    scanInProgress = true
+                    status = "Mengambil tangkapan layar (Mode A)..."
                     statusTextView?.text = status
-                    Handler(mainLooper).postDelayed({
-                        scanProgress.visibility = View.GONE
-                        scanLabel.text = "SCAN"
-                        isEnabled = true
-                        status = "Siap — analisis belum aktif (Tahap 1–2)"
-                        statusTextView?.text = status
-                    }, 900)
+                    captureStatusView?.text = "Menyiapkan tangkapan layar..."
+                    val targetPanel = panel
+                    val service = StockityAccessibilityService.instance
+                    val params = targetPanel?.layoutParams as? WindowManager.LayoutParams
+                    if (targetPanel == null || service == null || params == null) {
+                        finishScanUi(scanLabel, scanProgress, "Gagal: panel/layanan screenshot tidak tersedia")
+                        return@setOnClickListener
+                    }
+                    try {
+                        wm.removeView(targetPanel)
+                    } catch (e: Exception) {
+                        finishScanUi(scanLabel, scanProgress, "Gagal melepas panel: ${e.message ?: "WindowManager error"}")
+                        return@setOnClickListener
+                    }
+                    handler.postDelayed({
+                        service.captureDisplay { bitmap, failure ->
+                            try {
+                                if (panel === targetPanel && targetPanel.parent == null) wm.addView(targetPanel, params)
+                            } catch (e: Exception) {
+                                Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
+                            }
+                            if (bitmap != null && !bitmap.isRecycled) {
+                                captureThumbnail?.setImageBitmap(bitmap)
+                                captureThumbnail?.visibility = View.VISIBLE
+                                captureStatusView?.text = "OK • ${bitmap.width} × ${bitmap.height} px"
+                                status = "Tangkapan berhasil • ${bitmap.width} × ${bitmap.height} px"
+                            } else {
+                                captureStatusView?.text = "GAGAL • ${failure ?: "Bitmap kosong"}"
+                                captureThumbnail?.visibility = View.GONE
+                                status = "Tangkapan gagal: ${failure ?: "Bitmap kosong"}"
+                            }
+                            statusTextView?.text = status
+                            scanProgress.visibility = View.GONE
+                            scanLabel.text = "SCAN"
+                            isEnabled = true
+                            scanInProgress = false
+                        }
+                    }, 100L)
                 }
                 layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
                     topMargin = dp(4)
                 }
             }
             body.addView(scanButton)
+            addWeightedCard(body, card("HASIL TANGKAPAN").apply {
+                captureStatusView = text("Belum ada tangkapan", 11, MUTED)
+                addView(captureStatusView)
+                captureThumbnail = ImageView(this@OverlayService).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    visibility = View.GONE
+                    adjustViewBounds = true
+                    maxHeight = dp(150)
+                }
+                addView(captureThumbnail, LinearLayout.LayoutParams(-1, dp(150)))
+            }, 0.9f)
             val scroll = android.widget.ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(0, 0, 0, dp(12)); addView(body, android.view.ViewGroup.LayoutParams(-1, -2)) }
             root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
@@ -382,6 +453,35 @@ class OverlayService : Service() {
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         statusTextView?.text = status
         timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
+        refreshMarketFilterTimers()
+    }
+
+    private fun refreshMarketFilterTimers() {
+        if (!marketActive) {
+            marketFilterViews.values.forEach { it.text = "—" }
+            return
+        }
+        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
+        val buy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
+        val expiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
+        fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
+        val age = buy?.let { (60 - (it % 60)).coerceIn(0, 60).toString() + " detik" } ?: "—"
+        val difference = if (buy != null && expiry != null) kotlin.math.abs(buy - expiry).toString() + " detik" else "—"
+        marketFilterViews["age"]?.text = age
+        marketFilterViews["expiry"]?.text = clock(expiry)
+        marketFilterViews["difference"]?.text = difference
+        marketFilterViews["duration"]?.text = clock(expiry)
+        timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+    }
+
+    private fun finishScanUi(label: TextView, progress: ProgressBar, message: String) {
+        captureStatusView?.text = message
+        status = message
+        statusTextView?.text = message
+        progress.visibility = View.GONE
+        label.text = "SCAN"
+        label.isEnabled = true
+        scanInProgress = false
     }
 
     private fun refreshCompactBar() {
@@ -446,14 +546,16 @@ class OverlayService : Service() {
         layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(5) }
     }
 
-    private fun addFactor(parent: LinearLayout, name: String, value: String) {
+    private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
+        val valueView = text(value, 11, MUTED).apply { gravity = Gravity.END }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(text(name, 12, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(text(value, 11, MUTED).apply { gravity = Gravity.END })
+            addView(valueView)
         }
         parent.addView(row)
+        return valueView
     }
 
     private fun metric(name: String, value: String, color: Int) = LinearLayout(this).apply {
@@ -506,6 +608,7 @@ class OverlayService : Service() {
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
+        handler.removeCallbacks(timerTick)
         super.onDestroy()
     }
 
