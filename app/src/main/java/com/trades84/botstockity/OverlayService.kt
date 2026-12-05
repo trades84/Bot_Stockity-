@@ -45,6 +45,7 @@ class OverlayService : Service() {
     private var captureStatusView: TextView? = null
     private var captureThumbnail: ImageView? = null
     private var scanInProgress = false
+    private var layoutAuditSummary = "Audit belum berjalan"
     private val marketFilterViews = mutableMapOf<String, TextView>()
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
@@ -135,8 +136,7 @@ class OverlayService : Service() {
         }
         header.addView(text("BOT STOCKITY", 14, CYAN).apply { includeFontPadding = false; maxLines = 1 },
             LinearLayout.LayoutParams(0, dp(28), 1f))
-        header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 8, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, dp(5), 0) })
-        header.addView(text("LIVE PANEL", 7, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(dp(2), 0, dp(5), 0) })
+        header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, 0, dp(5), 0) })
         header.addView(headerControl(if (expanded) "−" else "BUKA", if (expanded) "Minimalkan panel" else "Buka kembali panel") {
             if (expanded) minimizePanel() else expandPanel()
         }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(54), dp(32)).apply { marginStart = dp(5) })
@@ -165,28 +165,28 @@ class OverlayService : Service() {
                 info.addView(payoutTextView); info.addView(statusTextView)
                 row.addView(info, LinearLayout.LayoutParams(dp(148), -2)); addView(row)
             }
-            addWeightedCard(body, marketCard, 0.72f, gap)
+            addWeightedCard(body, marketCard, 0.9f, gap)
             val signalCard = card("SINYAL").apply {
                 fun cell(label: String, value: String, color: Int = Color.WHITE) = miniValueCard(label, value, color, compact)
                 val top = horizontalRow()
                 top.addView(cell("SIGNAL", "WAIT"), weightedCell()); top.addView(cell("SCORE", "--"), weightedCell())
-                val time = cell("WAKTU BELI / EXPIRY", if (marketActive) "$buyTime / $expiryTime" else "-- / --")
+                val time = cell("BELI / EXP", if (marketActive) "$buyTime / $expiryTime" else "-- / --")
                 timingTextView = (time as LinearLayout).getChildAt(1) as TextView
                 top.addView(time, weightedCell()); addView(top, LinearLayout.LayoutParams(-1, 0, 1f))
                 val bottom = horizontalRow()
                 bottom.addView(cell("BUY", "--", GREEN), weightedCell()); bottom.addView(cell("SELISIH", "--"), weightedCell()); bottom.addView(cell("SELL", "--", RED), weightedCell())
                 addView(bottom, LinearLayout.LayoutParams(-1, 0, 1f))
             }
-            addWeightedCard(body, signalCard, 1.05f, gap)
+            addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
                 val factors = listOf("Trend" to "Bullish", "Price Action" to "Netral", "Support / Resistance" to "Netral", "Momentum" to "Netral", "Candlestick" to "Netral", "Bollinger + EMA" to "Netral")
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
-                    pair.forEach { (name, label) -> row.addView(factorTile(name, label, compact), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    pair.forEach { (name, label) -> row.addView(factorTile(name, label, compact), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
                     addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }
             }
-            addWeightedCard(body, factorCard, 2.65f, gap)
+            addWeightedCard(body, factorCard, 3.0f, gap)
             val buySeconds = parseTimerSeconds(buyTime); val expirySeconds = parseTimerSeconds(expiryTime)
             val age = buySeconds?.let { (60 - (it % 60)).coerceIn(0, 60).toString() + " detik" } ?: "—"
             val marketFilter = card("MARKET FILTER").apply {
@@ -204,7 +204,7 @@ class OverlayService : Service() {
                     AlertDialog.Builder(this@OverlayService).setTitle("Debug Market Filter").setMessage("Selisih timer: $diff").setPositiveButton("Tutup", null).show(); true
                 }
             }
-            addWeightedCard(body, marketFilter, 0.82f, gap)
+            addWeightedCard(body, marketFilter, 1.2f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 captureStatusView = text("Belum ada tangkapan", 10, MUTED).apply { maxLines = 2; includeFontPadding = false }
@@ -212,7 +212,7 @@ class OverlayService : Service() {
                 captureThumbnail = ImageView(this@OverlayService).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
                 addView(captureThumbnail, LinearLayout.LayoutParams(dp(if (compact) 48 else 62), -1).apply { marginStart = dp(5) })
             }
-            addWeightedCard(body, captureCard, 0.58f, gap)
+            addWeightedCard(body, captureCard, 1.0f, gap)
             val scanButton = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
                 background = RippleDrawable(ColorStateList.valueOf(Color.argb(65, 255, 255, 255)), rounded(Color.rgb(0, 135, 170), dp(12)), null)
@@ -243,11 +243,12 @@ class OverlayService : Service() {
                 }
             }
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.post { runLayoutAudit(root) }
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
             (header.getChildAt(1) as TextView).setOnLongClickListener {
                 val m = resources.displayMetrics; val d = m.density; val available = root.height; val content = body.height
                 AlertDialog.Builder(this@OverlayService).setTitle("Debug Layout")
-                    .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)")
+                    .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$layoutAuditSummary")
                     .setPositiveButton("Tutup", null).show(); true
             }
         } else {
@@ -371,6 +372,36 @@ class OverlayService : Service() {
         render()
     }
 
+    private fun runLayoutAudit(root: View) {
+        val findings = mutableListOf<String>()
+        fun inspect(view: View) {
+            val kind = view.tag as? String
+            if (kind == "factor_tile" || kind == "signal_cell") {
+                val boxHeight = view.height
+                var textFits = true
+                fun inspectText(child: View) {
+                    if (child is TextView) {
+                        val layout = child.layout
+                        if (layout != null) {
+                            val h = (child.height - child.paddingTop - child.paddingBottom).coerceAtLeast(0)
+                            val w = (child.width - child.paddingLeft - child.paddingRight).coerceAtLeast(0)
+                            for (line in 0 until layout.lineCount) if (layout.getLineBottom(line) > h || layout.getLineWidth(line) > w + 1f) textFits = false
+                        } else if (child.text.isNotEmpty() && child.height <= 0) textFits = false
+                    } else if (child is android.view.ViewGroup) for (i in 0 until child.childCount) inspectText(child.getChildAt(i))
+                }
+                inspectText(view)
+                val passed = boxHeight > 0 && textFits
+                findings.add("$kind: tinggi=$boxHeight px, teks=${if (textFits) "UTUH" else "TERPOTONG"}, ${if (passed) "LULUS" else "GAGAL"}")
+            }
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+        }
+        inspect(root)
+        val factorCount = findings.count { it.startsWith("factor_tile:") }
+        val signalCount = findings.count { it.startsWith("signal_cell:") }
+        val failures = findings.count { it.endsWith("GAGAL") }
+        layoutAuditSummary = "Audit layout: faktor $factorCount/6, sel sinyal $signalCount/6, gagal $failures\\n" + findings.joinToString("\\n")
+        Log.i("BotStockityLayoutAudit", layoutAuditSummary)
+    }
     private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float, gap: Int) { parent.addView(view, LinearLayout.LayoutParams(-1, 0, weight).apply { bottomMargin = gap }) }
     private fun card(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(7), dp(3), dp(7), dp(3)); background = rounded(CARD, dp(12))
@@ -379,16 +410,18 @@ class OverlayService : Service() {
     private fun horizontalRow() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private fun weightedCell() = LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun miniValueCard(label: String, value: String, color: Int, compact: Boolean) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
-        addView(text(label, 11, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
-        addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1 })
+        tag = "signal_cell"
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
+        addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
     }
     private fun factorTile(name: String, label: String, compact: Boolean) = LinearLayout(this).apply {
+        tag = "factor_tile"
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; setPadding(dp(4), dp(2), dp(4), dp(2))
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
-        addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
-        addView(text("BUY -- | SELL --", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
-        if (!compact) addView(text(label, 9, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1 })
+        addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        addView(text("BUY -- | SELL --", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        addView(text(label, 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if (compact) View.GONE else View.VISIBLE })
         setOnClickListener { AlertDialog.Builder(this@OverlayService).setTitle(name).setMessage("Label: $label\nDampak: belum tersedia sebelum hasil analisis diisi\nBobot: mengikuti konfigurasi faktor").setPositiveButton("Tutup", null).show() }
     }
 
