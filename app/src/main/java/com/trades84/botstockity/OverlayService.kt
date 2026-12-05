@@ -250,7 +250,7 @@ class OverlayService : Service() {
                     .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)")
                     .setPositiveButton("Tutup", null).show(); true
             }
-        }        } else {
+        } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
                 maxLines = 1
                 includeFontPadding = false
