@@ -302,7 +302,7 @@ class OverlayService : Service() {
             body.addView(scanButton)
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "$market  •  $status", 11, MUTED).apply {
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
                 maxLines = 1
                 includeFontPadding = false
             }
