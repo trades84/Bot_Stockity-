@@ -45,7 +45,8 @@ jobs:
       - name: Decode release signing key
         if: env.HAS_SIGNING_KEY == 'true'
         run: |
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+          printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+          test -s "$RUNNER_TEMP/release-key.jks"
       - name: Build signed release APK
         if: env.HAS_SIGNING_KEY == 'true'
         env:
@@ -56,23 +57,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          cat >> app/build.gradle.kts <<'GRADLE'
-          android {
-              signingConfigs {
-                  create("releaseUpload") {
-                      storeFile = file(System.getenv("STORE_FILE"))
-                      storePassword = System.getenv("STORE_PASSWORD")
-                      keyAlias = System.getenv("KEY_ALIAS")
-                      keyPassword = System.getenv("KEY_PASSWORD")
-                  }
-              }
-              buildTypes {
-                  getByName("release") { signingConfig = signingConfigs.getByName("releaseUpload") }
-              }
-          }
-          GRADLE
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk "GENJUR-AI-${APP_VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "Bot-Stockity-${APP_VERSION}.apk"
       - name: Build debug APK when signing key is not configured
         if: env.HAS_SIGNING_KEY != 'true'
         env:
@@ -80,19 +66,19 @@ jobs:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           gradle assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "GENJUR-AI-${APP_VERSION}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "Bot-Stockity-${APP_VERSION}-debug.apk"
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GENJUR-AI-${{ steps.version.outputs.version }}
-          path: GENJUR-AI-*.apk
+          name: Bot-Stockity-${{ steps.version.outputs.version }}
+          path: Bot-Stockity-*.apk
           if-no-files-found: error
       - name: Publish signed APK to GitHub Releases
         if: env.HAS_SIGNING_KEY == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: GENJUR AI v${{ steps.version.outputs.version }}
-          files: GENJUR-AI-*.apk
+          name: Bot Stockity v${{ steps.version.outputs.version }}
+          files: Bot-Stockity-*.apk
           generate_release_notes: true
           make_latest: true
