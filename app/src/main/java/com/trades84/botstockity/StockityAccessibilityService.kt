@@ -2,6 +2,9 @@ package com.trades84.botstockity
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.Bitmap
+import android.hardware.HardwareBuffer
+import android.view.Display
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -93,6 +96,54 @@ class StockityAccessibilityService : AccessibilityService() {
                 .putExtra("payout", parsed.payout)
                 .putExtra("buy_time", lastBuyTime)
                 .putExtra("expiry_time", lastExpiryTime))
+        }
+    }
+
+
+    fun timingAtScan(): Pair<String, String> {
+        readWindow()
+        return lastBuyTime to lastExpiryTime
+    }
+
+    fun captureDisplay(callback: (Bitmap?, String?) -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            callback(null, "API screenshot tidak didukung (perlu Android 11+)")
+            return
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    var hardware: HardwareBuffer? = null
+                    try {
+                        hardware = screenshot.hardwareBuffer
+                        val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
+                        if (wrapped == null) {
+                            callback(null, "Bitmap kosong dari layanan screenshot")
+                            return
+                        }
+                        callback(wrapped.copy(Bitmap.Config.ARGB_8888, false), null)
+                    } catch (_: Exception) {
+                        callback(null, "Gagal mengolah bitmap tangkapan")
+                    } finally {
+                        hardware?.close()
+                    }
+                }
+                override fun onFailure(errorCode: Int) {
+                    val reason = when (errorCode) {
+                        ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR -> "Layanan screenshot mengalami kesalahan internal"
+                        ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> "Izin layanan aksesibilitas belum tersedia"
+                        ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "Jeda antar tangkapan terlalu singkat"
+                        ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY -> "Layar perangkat tidak tersedia"
+                        ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "Layar Stockity menolak tangkapan (secure window)"
+                        else -> "Screenshot gagal (kode $errorCode)"
+                    }
+                    callback(null, reason)
+                }
+            })
+        } catch (_: SecurityException) {
+            callback(null, "Izin layanan aksesibilitas belum diberikan")
+        } catch (_: Exception) {
+            callback(null, "API screenshot tidak tersedia pada perangkat ini")
         }
     }
 
