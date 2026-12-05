@@ -49,8 +49,12 @@ class OverlayService : Service() {
             addAction(StockityAccessibilityService.ACTION_MARKET)
             addAction(StockityAccessibilityService.ACTION_STATUS)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(receiver, filter)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
+        }
         render()
     }
 
@@ -73,13 +77,15 @@ class OverlayService : Service() {
         controls.addView(Button(this).apply { text = "×"; setOnClickListener { stopSelf() } })
         box.addView(controls)
         if (expanded) {
+            val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             box.addView(text(
                 "SIGNAL: WAIT  |  SCORE: --  |  EXPIRY: 1 menit\n" +
                 "BUY: --   DIFFERENCE: --   SELL: --\n" +
                 "Trend: Belum dipindai\nPrice Action: Belum dipindai\n" +
                 "Support / Resistance: Belum dipindai\nMomentum: Belum dipindai\n" +
                 "Candlestick: Belum dipindai\nBollinger + EMA: Belum dipindai\n" +
-                "Market Filter: Belum dipindai", 12, Color.WHITE))
+                "Market Filter: Belum dipindai\nPerkiraan umur candle: " + age + " detik (jam perangkat)",
+                12, Color.WHITE))
             box.addView(Button(this).apply {
                 text = "SCAN"
                 setOnClickListener {
@@ -93,10 +99,10 @@ class OverlayService : Service() {
             })
         }
         panel = box
-        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.END; x = 12; y = 140 }
         wm.addView(box, params)
