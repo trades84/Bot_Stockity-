@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK and Release
 on:
   workflow_dispatch:
   push:
@@ -8,10 +8,17 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android.yml"
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,11 +31,65 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
+      - name: Set version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - name: Decode release signing key
+        if: env.HAS_SIGNING_KEY == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+      - name: Build signed release APK
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+          STORE_FILE: ${{ runner.temp }}/release-key.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          cat >> app/build.gradle.kts <<'GRADLE'
+          android {
+              signingConfigs {
+                  create("releaseUpload") {
+                      storeFile = file(System.getenv("STORE_FILE"))
+                      storePassword = System.getenv("STORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") { signingConfig = signingConfigs.getByName("releaseUpload") }
+              }
+          }
+          GRADLE
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "GENJUR-AI-${APP_VERSION}.apk"
+      - name: Build debug APK when signing key is not configured
+        if: env.HAS_SIGNING_KEY != 'true'
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          gradle assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "GENJUR-AI-${APP_VERSION}-debug.apk"
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GENJUR-AI-v0.1-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: GENJUR-AI-${{ steps.version.outputs.version }}
+          path: GENJUR-AI-*.apk
           if-no-files-found: error
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_SIGNING_KEY == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: GENJUR-AI-*.apk
+          generate_release_notes: true
