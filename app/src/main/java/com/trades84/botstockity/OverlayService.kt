@@ -133,41 +133,34 @@ class OverlayService : Service() {
                     gravity = Gravity.CENTER_VERTICAL
                 }
 
-                val signalColumn = LinearLayout(this@OverlayService).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addView(text("WAIT", 21, Color.WHITE).apply {
+                fun signalInfoCard(label: String, value: String, valueSize: Int) =
+                    LinearLayout(this@OverlayService).apply {
+                        orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
-                    })
-                }
-                val scoreColumn = LinearLayout(this@OverlayService).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addView(text("SCORE", 11, MUTED).apply {
-                        gravity = Gravity.CENTER
-                    })
-                    addView(text("--", 16, Color.WHITE).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(3), 0, 0)
-                    })
-                }
-                val expiryColumn = LinearLayout(this@OverlayService).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    addView(text("EXPIRY", 11, MUTED).apply {
-                        gravity = Gravity.CENTER
-                    })
-                    addView(text("1 menit", 16, Color.WHITE).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(3), 0, 0)
-                    })
-                }
+                        setPadding(dp(5), dp(8), dp(5), dp(8))
+                        background = rounded(Color.rgb(34, 52, 76), dp(12))
+                        addView(text(label, 10, CYAN).apply {
+                            gravity = Gravity.CENTER
+                            letterSpacing = 0.025f
+                        })
+                        addView(text(value, valueSize, Color.WHITE).apply {
+                            gravity = Gravity.CENTER
+                            setPadding(0, dp(4), 0, 0)
+                        })
+                        layoutParams = LinearLayout.LayoutParams(0, dp(58), 1f)
+                    }
 
-                signalRow.addView(signalColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
-                signalRow.addView(scoreColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
-                signalRow.addView(expiryColumn, LinearLayout.LayoutParams(0, dp(48), 1f))
+                signalRow.addView(signalInfoCard("SIGNAL", "WAIT", 18),
+                    LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginEnd = dp(5) })
+                signalRow.addView(signalInfoCard("SCORE", "--", 16),
+                    LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+                        marginStart = dp(2)
+                        marginEnd = dp(2)
+                    })
+                signalRow.addView(signalInfoCard("EXPIRY", "1 menit", 15),
+                    LinearLayout.LayoutParams(0, dp(58), 1f).apply { marginStart = dp(5) })
                 addView(signalRow)
-            }, 1.05f)
+            }, 1.15f)
 
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
