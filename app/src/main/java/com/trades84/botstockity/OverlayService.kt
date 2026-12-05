@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.content.res.ColorStateList
+import android.graphics.drawable.RippleDrawable
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -16,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -220,18 +223,51 @@ class OverlayService : Service() {
                 addFactor(this, "Umur candle", "$age detik (jam perangkat)")
             }, 1.15f)
 
-            body.addView(actionButton("SCAN") {
-                status = "Pindai dimulai"
-                statusTextView?.text = status
-                Handler(mainLooper).postDelayed({
-                    status = "Siap — analisis belum aktif (Tahap 1–2)"
-                    statusTextView?.text = status
-                }, 900)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
-                    topMargin = dp(3)
+            val scanButton = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                background = RippleDrawable(
+                    ColorStateList.valueOf(Color.argb(65, 255, 255, 255)),
+                    rounded(Color.rgb(0, 135, 170), dp(12)),
+                    null
+                )
+                val scanLabel = text("SCAN", 15, Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
                 }
-            })
+                val scanProgress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply {
+                    indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
+                    visibility = View.GONE
+                }
+                addView(scanLabel)
+                addView(scanProgress, LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                    marginStart = dp(9)
+                })
+                setOnClickListener {
+                    if (!isEnabled) return@setOnClickListener
+                    isEnabled = false
+                    scanLabel.text = "MEMINDAI..."
+                    scanProgress.visibility = View.VISIBLE
+                    animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).withEndAction {
+                        animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    }.start()
+                    status = "Pemindaian dimulai"
+                    statusTextView?.text = status
+                    Handler(mainLooper).postDelayed({
+                        scanProgress.visibility = View.GONE
+                        scanLabel.text = "SCAN"
+                        isEnabled = true
+                        status = "Siap — analisis belum aktif (Tahap 1–2)"
+                        statusTextView?.text = status
+                    }, 900)
+                }
+                layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
+                    topMargin = dp(4)
+                }
+            }
+            body.addView(scanButton)
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         } else {
             root.addView(text("$market  •  PAYOUT $payout", 12, Color.WHITE).apply {
