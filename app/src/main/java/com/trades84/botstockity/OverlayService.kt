@@ -26,6 +26,7 @@ class OverlayService : Service() {
     private var market = "Belum terbaca"
     private var payout = "--"
     private var status = "Menunggu layanan pembaca"
+    private var statusTextView: TextView? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -43,7 +44,7 @@ class OverlayService : Service() {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
                     if (status == nextStatus) return
                     status = nextStatus
-                    render()
+                    statusTextView?.text = status
                 }
             }
         }
@@ -125,10 +126,11 @@ class OverlayService : Service() {
             addWeightedCard(body, marketCard, 1.00f)
             addWeightedCard(body, card("STATUS").apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(text(status, 12, Color.WHITE).apply {
+                statusTextView = text(status, 12, Color.WHITE).apply {
                     maxLines = 2
                     setPadding(0, dp(2), 0, dp(2))
-                })
+                }
+                addView(statusTextView)
             }, 0.90f)
 
             addWeightedCard(body, card("SIGNAL ANALYSIS").apply {
@@ -220,10 +222,10 @@ class OverlayService : Service() {
 
             body.addView(actionButton("SCAN") {
                 status = "Pindai dimulai"
-                render()
+                statusTextView?.text = status
                 Handler(mainLooper).postDelayed({
                     status = "Siap — analisis belum aktif (Tahap 1–2)"
-                    render()
+                    statusTextView?.text = status
                 }, 900)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply {
