@@ -42,7 +42,7 @@ class OverlayService : Service() {
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
-                    if (market == nextMarket && payout == nextPayout && status == "Market terbaca") return
+                    if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") return
                     market = nextMarket
                     payout = nextPayout
                     buyTime = nextBuyTime
@@ -332,7 +332,7 @@ class OverlayService : Service() {
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(174),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(244),
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -340,7 +340,7 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(190)).coerceAtLeast(0))
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(260)).coerceAtLeast(0))
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
