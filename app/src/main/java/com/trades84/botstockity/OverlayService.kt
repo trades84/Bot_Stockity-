@@ -111,22 +111,22 @@ class OverlayService : Service() {
             val payoutCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
                 background = rounded(Color.rgb(32, 49, 72), dp(10))
-                addView(text("PAYOUT", 11, CYAN))
-                addView(text(payout, 19, Color.WHITE))
+                addView(text("PAYOUT", 10, CYAN))
+                addView(text(payout, 16, Color.WHITE))
             }
             marketInfoRow.addView(payoutCard, LinearLayout.LayoutParams(dp(112), -2))
             marketCard.addView(marketInfoRow)
-            addWeightedCard(body, marketCard, 1.05f)
+            addWeightedCard(body, marketCard, 0.85f)
             addWeightedCard(body, card("STATUS").apply {
                 addView(text(status, 14, Color.WHITE))
-            }, 0.78f)
+            }, 0.60f)
 
             addWeightedCard(body, card("SIGNAL ANALYSIS").apply {
                 addView(text("WAIT", 23, Color.WHITE))
                 addView(text("SCORE     --          EXPIRY     1 menit", 13, MUTED))
-            }, 1.08f)
+            }, 0.85f)
 
             addWeightedCard(body, card("BUY / DIFFERENCE / SELL").apply {
                 val metrics = LinearLayout(this@OverlayService).apply {
@@ -137,19 +137,19 @@ class OverlayService : Service() {
                 metrics.addView(metric("DIFFERENCE", "--", Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
                 metrics.addView(metric("SELL", "--", RED), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(metrics)
-            }, 1.0f)
+            }, 0.80f)
 
             addWeightedCard(body, card("FACTOR STATUS").apply {
                 addView(factorGridRow("TREND", "PRICE ACTION"))
                 addView(factorGridRow("SUPPORT / RESISTANCE", "MOMENTUM"))
                 addView(factorGridRow("CANDLESTICK", "BOLLINGER + EMA"))
-            }, 3.25f)
+            }, 2.80f)
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             addWeightedCard(body, card("MARKET FILTER").apply {
                 addFactor(this, "Status", "Belum dipindai")
                 addFactor(this, "Umur candle", "$age detik (jam perangkat)")
-            }, 0.9f)
+            }, 1.25f)
 
             body.addView(actionButton("SCAN") {
                 status = "Pindai dimulai"
@@ -159,7 +159,7 @@ class OverlayService : Service() {
                     render()
                 }, 900)
             }.apply {
-                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.72f).apply {
+                layoutParams = LinearLayout.LayoutParams(-1, 0, 0.55f).apply {
                     topMargin = dp(4)
                 }
             })
@@ -191,11 +191,11 @@ class OverlayService : Service() {
 
     private fun card(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(13), dp(8), dp(13), dp(8))
+        setPadding(dp(11), dp(5), dp(11), dp(5))
         background = rounded(CARD, dp(14))
         addView(text(title, 13, CYAN).apply {
             letterSpacing = 0.07f
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(4))
         })
         layoutParams = LinearLayout.LayoutParams(-1, -1)
     }
@@ -209,7 +209,7 @@ class OverlayService : Service() {
             letterSpacing = 0.025f
             setPadding(0, 0, 0, dp(4))
         })
-        addView(text(value, 12, MUTED))
+        addView(text(value, 11, MUTED))
         layoutParams = LinearLayout.LayoutParams(-1, -1)
     }
 
@@ -232,8 +232,8 @@ class OverlayService : Service() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(name, 14, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(text(value, 13, MUTED).apply { gravity = Gravity.END })
+            addView(text(name, 12, Color.WHITE), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(value, 11, MUTED).apply { gravity = Gravity.END })
         }
         parent.addView(row)
     }
