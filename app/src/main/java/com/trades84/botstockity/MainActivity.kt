@@ -35,7 +35,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateManager = UpdateManager(this)
-        val scroll = ScrollView(this)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(bg)
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(20))
@@ -46,10 +49,6 @@ class MainActivity : Activity() {
         body.addView(label("Kontrol aplikasi dan akses panel analisis", 14, muted))
         statusView = label("Siap digunakan", 13, cyan)
         body.addView(statusView)
-        body.addView(actionButton("SCAN") {
-            statusView?.text = "Status: Pindai dimulai"
-            statusView?.postDelayed({ statusView?.text = "Status: Siap — analisis belum aktif pada Tahap 1–2" }, 900)
-        })
         body.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
         body.addView(actionButton("AKTIFKAN IZIN OVERLAY") {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -70,7 +69,7 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
-        scroll.addView(body)
+        scroll.addView(body, ScrollView.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(scroll)
     }
 
