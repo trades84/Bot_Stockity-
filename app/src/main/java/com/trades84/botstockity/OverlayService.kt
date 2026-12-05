@@ -120,14 +120,12 @@ class OverlayService : Service() {
                 addView(metrics)
             })
 
-            body.addView(card("FACTOR STATUS").apply {
-                addFactor(this, "Trend", "Belum dipindai")
-                addFactor(this, "Price Action", "Belum dipindai")
-                addFactor(this, "Support / Resistance", "Belum dipindai")
-                addFactor(this, "Momentum", "Belum dipindai")
-                addFactor(this, "Candlestick", "Belum dipindai")
-                addFactor(this, "Bollinger + EMA", "Belum dipindai")
-            })
+            body.addView(factorCard("TREND", "Belum dipindai"))
+            body.addView(factorCard("PRICE ACTION", "Belum dipindai"))
+            body.addView(factorCard("SUPPORT / RESISTANCE", "Belum dipindai"))
+            body.addView(factorCard("MOMENTUM", "Belum dipindai"))
+            body.addView(factorCard("CANDLESTICK", "Belum dipindai"))
+            body.addView(factorCard("BOLLINGER + EMA", "Belum dipindai"))
 
             val age = (System.currentTimeMillis() / 1000L % 60L).toInt()
             body.addView(card("MARKET FILTER").apply {
@@ -175,6 +173,10 @@ class OverlayService : Service() {
         val lp = LinearLayout.LayoutParams(-1, -2)
         lp.setMargins(0, 0, 0, dp(10))
         layoutParams = lp
+    }
+
+    private fun factorCard(name: String, value: String) = card(name).apply {
+        addView(text(value, 14, MUTED))
     }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String) {
