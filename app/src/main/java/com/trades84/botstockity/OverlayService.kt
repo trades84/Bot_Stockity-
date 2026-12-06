@@ -501,7 +501,7 @@ class OverlayService : Service() {
     }
 
     private fun refreshMarketFilterTimers() {
-        marketFilterViews["status"]?.text = marketStatusLabel()
+        marketFilterViews["status"]?.text = lastAnalysis?.let { if (it.filterPassed) "Lolos" else "WAIT • ${it.filterReason}" } ?: marketStatusLabel()
         if (!marketActive) {
             marketFilterViews.values.forEach { it.text = "—" }
             return
@@ -725,6 +725,7 @@ class OverlayService : Service() {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
         addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        if (label == "SIGNAL") addView(text("Analisis belum lengkap (5A)", 8, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
     }
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
