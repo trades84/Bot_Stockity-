@@ -267,7 +267,11 @@ class OverlayService : Service() {
                     val useWindowCapture = Build.VERSION.SDK_INT >= 34
                     val hiddenAt = SystemClock.elapsedRealtime()
                     if (!useWindowCapture) {
-                        try { wm.removeView(target) } catch (e: Exception) {
+                        try {
+                            // Android 11–13: lepaskan overlay secara sinkron agar status attached
+                            // sudah pasti berubah sebelum screenshot display dimulai.
+                            wm.removeViewImmediate(target)
+                        } catch (e: Exception) {
                             captureResultText = "GAGAL: menyiapkan panel untuk screenshot: ${e.message ?: "WindowManager error"}"; captureBitmap = null
                             bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                             finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
@@ -276,14 +280,21 @@ class OverlayService : Service() {
                     var hiddenMsAtReattach = -1L
                     var screenshotCallMs = 0L
                     val completed = AtomicBoolean(false)
+                    val panelRestoreAttempted = AtomicBoolean(false)
                     lateinit var timeout: Runnable
                     lateinit var processingTimeout: Runnable
                     fun reattachPanel() {
-                        if (!useWindowCapture && panel === target && target.parent == null) {
+                        if (!useWindowCapture && panel === target && panelRestoreAttempted.compareAndSet(false, true)) {
                             try {
-                                wm.addView(target, params)
+                                if (!target.isAttachedToWindow) {
+                                    wm.addView(target, params)
+                                }
                                 hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
-                            } catch (e: Exception) { Log.e("BotStockityCapture", "Gagal memasang kembali panel", e) }
+                            } catch (e: Exception) {
+                                Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
+                                // Izinkan pemulihan ulang dari jalur penyelesaian jika addView gagal sementara.
+                                panelRestoreAttempted.set(false)
+                            }
                         }
                     }
                     fun finishCapture(bitmap: Bitmap?, failure: String?, captureMs: Long) {
