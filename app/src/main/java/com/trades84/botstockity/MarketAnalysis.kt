@@ -2,6 +2,7 @@ package com.trades84.botstockity
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 /** Tahap 5A. Harga relatif berasal dari koordinat layar Y yang terbalik (-Y). */
@@ -134,7 +135,7 @@ object MarketAnalysis {
         }
         return dx.takeLast(14).average()
     }
-    private fun percent(s: Double) = (50.0 + s * 50.0).toInt().coerceIn(0, 100)
+    private fun percent(s: Double) = (50.0 + s * 50.0).roundToInt().coerceIn(0, 100)
     private fun parseSeconds(t: String): Int? {
         val p = t.split(":"); if (p.size != 2) return null
         val m = p[0].toIntOrNull() ?: return null; val s = p[1].toIntOrNull() ?: return null
