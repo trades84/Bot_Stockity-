@@ -221,6 +221,7 @@ class OverlayService : Service() {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
                     val currentExpiry = currentTimerSeconds(expiryTimerBase)
+                    val currentAge = currentBuy?.let { Math.floorMod(30 - it, 60) }
                     val message = buildString {
                         append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
                         append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
@@ -228,7 +229,7 @@ class OverlayService : Service() {
                         append("\nSelisih timer: ").append(
                             if (currentBuy != null && currentExpiry != null) "${kotlin.math.abs(currentBuy - currentExpiry)} detik" else "tidak terbaca"
                         )
-                        append("\nUmur candle saat ini: ").append(liveAge?.let { "${it} detik" } ?: "timer tidak terbaca")
+                        append("\nUmur candle saat ini: ").append(currentAge?.let { "${it} detik" } ?: "timer tidak terbaca")
                         append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "timer tidak terbaca")
                         append("\nKeputusan candle: ").append(analysis?.temporaryDecision ?: "Belum dipindai")
                         if (analysis != null) {
@@ -522,7 +523,8 @@ class OverlayService : Service() {
     private fun refreshMarketFilterTimers() {
         marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
         if (!marketActive) {
-            marketFilterViews.values.forEach { it.text = "—" }
+            marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+            marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, null, false)
             return
         }
         val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
@@ -546,7 +548,7 @@ class OverlayService : Service() {
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
         if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
-        marketFilterViews["status"]?.text = marketStatusLabel()
+        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
     }
 
     private fun validateCaptureBitmap(bitmap: Bitmap): String? {
