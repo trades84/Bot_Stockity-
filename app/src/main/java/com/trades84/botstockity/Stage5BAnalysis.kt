@@ -49,23 +49,23 @@ object Stage5BAnalysis {
 
     private fun priceAction(bars: List<Bar>, pivots: List<Pivot>, atr: Double): FactorReading {
         if (bars.size < 6) return reading(0.0, "Netral", 0.20, "Data closed candle belum cukup")
-        val recent = pivots.takeLast(3)
+        val highPivots = pivots.filter { it.high.isFinite() }.takeLast(3)
+        val lowPivots = pivots.filter { it.low.isFinite() }.takeLast(3)
+        val recent = (highPivots + lowPivots).sortedBy { it.index }.takeLast(6)
         var bullish = 0
         var bearish = 0
         var comparisons = 0
-        for (i in 1 until recent.size) {
-            val previous = recent[i - 1]
-            val current = recent[i]
-            if (previous.high.isFinite() && current.high.isFinite()) {
-                comparisons++
-                // Harga relatif = -Y: high lebih besar berarti higher-high (bullish).
-                if (current.high > previous.high) bullish++ else if (current.high < previous.high) bearish++
-            }
-            if (previous.low.isFinite() && current.low.isFinite()) {
-                comparisons++
-                // Harga relatif = -Y: low lebih besar berarti higher-low (bullish).
-                if (current.low > previous.low) bullish++ else if (current.low < previous.low) bearish++
-            }
+        for (i in 1 until highPivots.size) {
+            comparisons++
+            // Harga relatif = -Y: high lebih besar berarti higher-high (bullish).
+            if (highPivots[i].high > highPivots[i - 1].high) bullish++
+            else if (highPivots[i].high < highPivots[i - 1].high) bearish++
+        }
+        for (i in 1 until lowPivots.size) {
+            comparisons++
+            // Harga relatif = -Y: low lebih besar berarti higher-low (bullish).
+            if (lowPivots[i].low > lowPivots[i - 1].low) bullish++
+            else if (lowPivots[i].low < lowPivots[i - 1].low) bearish++
         }
         val structure = if (comparisons == 0) 0.0 else (bullish - bearish).toDouble() / comparisons
         val last = bars.last()
