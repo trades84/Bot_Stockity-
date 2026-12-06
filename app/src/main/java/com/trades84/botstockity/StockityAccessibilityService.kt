@@ -116,7 +116,8 @@ class StockityAccessibilityService : AccessibilityService() {
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
-                    handler.post { onScreenshotReady(android.os.SystemClock.elapsedRealtime() - invocationAt) }
+                    val screenshotCallMs = android.os.SystemClock.elapsedRealtime() - invocationAt
+                    handler.post { onScreenshotReady(screenshotCallMs) }
                     var hardware: HardwareBuffer? = null
                     try {
                         hardware = screenshot.hardwareBuffer
