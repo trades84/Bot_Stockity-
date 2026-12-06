@@ -556,8 +556,8 @@ class OverlayService : Service() {
     private fun pruneCaptureGallery() {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(MediaStore.Images.Media._ID)
-        val selection = MediaStore.Images.Media.RELATIVE_PATH + "=?"
-        val args = arrayOf(Environment.DIRECTORY_PICTURES + "/BotStockity/")
+        val selection = MediaStore.Images.Media.RELATIVE_PATH + "=? AND " + MediaStore.Images.Media.DISPLAY_NAME + " LIKE ?"
+        val args = arrayOf(Environment.DIRECTORY_PICTURES + "/BotStockity/", "tangkapan_%")
         val found = mutableListOf<Uri>()
         contentResolver.query(collection, projection, selection, args, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { cursor ->
             val id = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
