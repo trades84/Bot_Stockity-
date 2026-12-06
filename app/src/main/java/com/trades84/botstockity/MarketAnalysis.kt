@@ -83,11 +83,12 @@ object MarketAnalysis {
         val momentum = FactorReading(momentumStrength, momentumLabel, momentumBuy, 100 - momentumBuy,
             config.momentumWeight, "RSI 7: ${fmt(rsi)}\nClose terakhir: ${fmt(closes.last())}")
 
+        val atrRank = if (atrSeries.isEmpty()) 0.0 else atrSeries.count { it <= atr + 1e-9 }.toDouble() / atrSeries.size
         val reason = when {
             !timerReadable || age == null -> "timer tidak terbaca"
-            atr <= 0.0 || atr <= q25 -> "Volatilitas terlalu rendah"
-            atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
             abs(slope) / safeAtr < config.emaFlatSlopeAtr && adx < config.adxSidewaysThreshold -> "Pasar sideways"
+            atr <= 0.0 || (atrRank <= 0.25 && atrSeries.distinct().size > 1) -> "Volatilitas terlalu rendah"
+            atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
             else -> "Lolos"
         }
         return MarketAnalysisResult(trend, momentum, reason == "Lolos", reason, usable.size,
