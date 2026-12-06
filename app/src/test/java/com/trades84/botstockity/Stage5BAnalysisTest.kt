@@ -8,11 +8,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 class Stage5BAnalysisTest {
-    private fun bars(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false): List<DetectedCandle> =
+    private fun bars(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false, wickBoost: Double = 0.55): List<DetectedCandle> =
         prices.mapIndexed { i, value ->
             val p = 200.0 + (value - 200.0) * scale
-            val high = p + 0.55 * scale
-            val low = p - 0.55 * scale
+            val wick = if (i == prices.lastIndex) wickBoost else 0.55
+            val high = p + wick * scale
+            val low = p - wick * scale
             val open = p + (if (mirror) 0.12 else -0.12) * scale
             val close = p + (if (mirror) -0.12 else 0.12) * scale
             val x = (i * spacing).toInt()
@@ -43,8 +44,8 @@ class Stage5BAnalysisTest {
         return values
     }
 
-    private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false): Stage5BAnalysis.Result {
-        val data = bars(prices, scale, spacing, mirror)
+    private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false, wickBoost: Double = 0.55): Stage5BAnalysis.Result {
+        val data = bars(prices, scale, spacing, mirror, wickBoost)
         val atr = data.map { it.bottomY - it.topY }.average()
         return Stage5BAnalysis.evaluate(data, atr, true)
     }
@@ -57,8 +58,8 @@ class Stage5BAnalysisTest {
             "resistance_3x" to eval(rangeSeries(true)), "support_3x" to eval(rangeSeries(true).map { 400.0 - it }, mirror = true),
             "breakout_resistance" to eval(rangeSeries(true, breakout = true)),
             "breakdown_support" to eval(rangeSeries(true, breakout = true).map { 400.0 - it }, mirror = true),
-            "rejection_resistance" to eval(rangeSeries(true, rejection = true)),
-            "rejection_support" to eval(rangeSeries(true, rejection = true).map { 400.0 - it }, mirror = true),
+            "rejection_resistance" to eval(rangeSeries(true, rejection = true), wickBoost = 1.5),
+            "rejection_support" to eval(rangeSeries(true, rejection = true).map { 400.0 - it }, mirror = true, wickBoost = 1.5),
             "tanpa_zona" to eval(List(40) { 200.0 + it * 0.2 })
         )
         println("STAGE5B | case | PA strength/BUY/label | SR strength/BUY/label")
@@ -72,8 +73,8 @@ class Stage5BAnalysisTest {
         assertTrue("support condong BUY", cases.getValue("support_3x").supportResistance.strength > 0.0)
         assertTrue("breakout resistance BUY", cases.getValue("breakout_resistance").supportResistance.strength > 0.0)
         assertTrue("breakdown support SELL", cases.getValue("breakdown_support").supportResistance.strength < 0.0)
-        assertTrue("penolakan resistance SELL", cases.getValue("rejection_resistance").supportResistance.strength < 0.0)
-        assertTrue("penolakan support BUY", cases.getValue("rejection_support").supportResistance.strength > 0.0)
+        assertTrue("penolakan resistance SELL", cases.getValue("rejection_resistance").supportResistance.strength <= -0.79)
+        assertTrue("penolakan support BUY", cases.getValue("rejection_support").supportResistance.strength >= 0.79)
         assertTrue("tanpa zona aman dan netral", cases.getValue("tanpa_zona").supportResistance.strength == 0.0)
 
         val base = eval(wave(true))
