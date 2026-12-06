@@ -68,6 +68,8 @@ class OverlayService : Service() {
     private var lastAnalysis: MarketAnalysisResult? = null
     private var totalFilterScans = 0
     private val filterScanCounts = mutableMapOf<String, Int>()
+    private var totalFactorScans = 0
+    private val factorNeutralCounts = mutableMapOf<String, Int>()
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
@@ -201,7 +203,7 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to true, "Price Action" to false, "Support / Resistance" to false, "Momentum" to true, "Candlestick" to false, "Bollinger + EMA" to false)
+                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to false, "Bollinger + EMA" to false)
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
                     pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
@@ -235,7 +237,10 @@ class OverlayService : Service() {
                         if (analysis != null) {
                             append("\nATR: ").append("%.3f".format(Locale.US, analysis.atr))
                             append("\nMedian ATR: ").append("%.3f".format(Locale.US, analysis.medianAtr))
+                            append("\nKemiringan EMA/ATR: ").append("%.4f".format(Locale.US, analysis.emaSlopeAtr))
+                            append("\nAmbang sideways EMA/ATR: ").append("%.4f".format(Locale.US, analysis.emaFlatSlopeAtrThreshold))
                             append("\nADX: ").append(analysis.adx?.let { "%.2f".format(Locale.US, it) } ?: "—")
+                            append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
                     AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
@@ -348,10 +353,20 @@ class OverlayService : Service() {
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
                                 lastAnalysis = MarketAnalysis.evaluate(detection.candles, detection.timerReadable, buyTime)
+                                val stage5b = Stage5BAnalysis.evaluate(detection.candles, lastAnalysis!!.atr,
+                                    lastAnalysis!!.temporaryDecision.contains("ikut"))
+                                lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
                                 applyStage5A(lastAnalysis!!)
-                                Log.i("BotStockityStage5A", stage5ALog(lastAnalysis!!, detection.candles.size))
+                                totalFactorScans++
+                                listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
+                                    "Price Action" to lastAnalysis!!.priceAction, "Support / Resistance" to lastAnalysis!!.supportResistance)
+                                    .forEach { (name, reading) -> if (reading != null && kotlin.math.abs(reading.strength) < 0.05) factorNeutralCounts[name] = (factorNeutralCounts[name] ?: 0) + 1 }
+                                Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
+                                    listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
+                                        "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
+                                        .joinToString(";") { (n, v) -> "$n:${v?.strength?.let { kotlin.math.abs(it) < 0.05 } ?: true}" })
                                 Log.i("BotStockityCandleValidation", detectionValidation)
                                 if (detection.annotated != null) {
                                     val annotated = detection.annotated
@@ -386,7 +401,7 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
-                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan: ${filterScanStats()}\n$detectionValidation"
+                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan: ${filterScanStats()}\nFaktor netral: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
                         Log.i("BotStockityCapture", resultText)
                         Log.i("BotStockityScanTiming", lastScanDebug)
@@ -742,7 +757,7 @@ class OverlayService : Service() {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
         addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(if (label == "SIGNAL") "Analisis belum lengkap (5A)" else "", 8, MUTED).apply {
+        addView(text(if (label == "SIGNAL") "Analisis belum lengkap (5B)" else "", 8, MUTED).apply {
             gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
             visibility = if (label == "SIGNAL") View.VISIBLE else View.INVISIBLE
         })
@@ -765,7 +780,7 @@ class OverlayService : Service() {
     }
 
     private fun updateFactorTile(name: String, result: MarketAnalysisResult?) {
-        val reading = when (name) { "Trend" -> result?.trend; "Momentum" -> result?.momentum; else -> null }
+        val reading = when (name) { "Trend" -> result?.trend; "Momentum" -> result?.momentum; "Price Action" -> result?.priceAction; "Support / Resistance" -> result?.supportResistance; else -> null }
         val value = factorValueViews[name] ?: return
         val label = factorLabelViews[name]
         if (reading == null) {
@@ -782,6 +797,7 @@ class OverlayService : Service() {
 
     private fun applyStage5A(result: MarketAnalysisResult) {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
+        updateFactorTile("Price Action", result); updateFactorTile("Support / Resistance", result)
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
         val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
         marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
@@ -837,7 +853,17 @@ class OverlayService : Service() {
             "umur=${result.candleAgeSeconds?.toString() ?: "tidak terbaca"}, sementara=${result.temporaryDecision}, " +
             "trend=${result.trend?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
             "momentum=${result.momentum?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
-            "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}"
+            "priceAction=${result.priceAction?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
+            "supportResistance=${result.supportResistance?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
+            "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}
+
+    private fun factorNeutralStats(): String {
+        if (totalFactorScans == 0) return "belum ada data"
+        return listOf("Trend", "Momentum", "Price Action", "Support / Resistance").joinToString(", ") { name ->
+            val count = factorNeutralCounts[name] ?: 0
+            "$name ${"%.1f".format(Locale.US, count * 100.0 / totalFactorScans)}%"
+        } + " (n=$totalFactorScans; netral jika |strength| < 0.05)"
+    }"
 
     private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
         val valueView = text(value, if (name == "Candle" || name == "Status") 10 else 11, MUTED).apply {
