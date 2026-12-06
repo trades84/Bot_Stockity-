@@ -75,6 +75,25 @@ class MarketAnalysisTest {
         }
     }
 
+
+    @Test fun momentumNoiseStatisticsAcross100Seeds() {
+        val strengths = (0 until 100).map { seed ->
+            val random = Random(9000 + seed)
+            var price = 200.0
+            val prices = (0 until 40).map {
+                price += random.nextDouble(-1.5, 1.5)
+                price
+            }
+            MarketAnalysis.evaluate(candles(prices), true, "00:40").momentum!!.strength
+        }
+        val meanAbsolute = strengths.map { kotlin.math.abs(it) }.average()
+        val overNinety = strengths.count { kotlin.math.abs(it) > 0.90 }
+        val overNinetyPercent = overNinety * 100.0 / strengths.size
+        println("MOMENTUM_RANDOM_100 | n=${strengths.size} | mean_abs_strength=${"%.4f".format(java.util.Locale.US, meanAbsolute)} | abs_gt_0.90=$overNinety (${"%.1f".format(java.util.Locale.US, overNinetyPercent)}%)")
+        assertTrue("rata-rata |Momentum| deret acak harus < 0.5", meanAbsolute < 0.5)
+        assertTrue("kurang dari 10% deret acak boleh |Momentum| > 0.9", overNinetyPercent < 10.0)
+    }
+
     @Test fun temporaryCandleUsesAgeRuleAndUnknownTimerIsNotGuessed() {
         val data = candles(series("naik"))
         val included = MarketAnalysis.evaluate(data, true, "00:40")
