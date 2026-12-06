@@ -201,7 +201,7 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, factorCard, 3.0f, gap)
             val buySeconds = parseTimerSeconds(buyTime); val expirySeconds = parseTimerSeconds(expiryTime)
-            val age = buySeconds?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "—"
+            val age = buySeconds?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: if (marketActive) "timer tidak terbaca" else "—"
             val marketFilter = card("MARKET FILTER").apply {
                 val row = horizontalRow()
                 val left = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
@@ -227,8 +227,8 @@ class OverlayService : Service() {
                     gravity = Gravity.CENTER_VERTICAL
                     captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        maxLines = 5
-                        minHeight = dp(54)
+                        maxLines = 2
+                        minHeight = dp(38)
                         includeFontPadding = false
                     }
                     addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
@@ -302,6 +302,8 @@ class OverlayService : Service() {
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
                         var reason = failure
                         var candleLine = ""
+                        var detectionMs = 0L
+                        var detectionValidation = "validasi candle tidak tersedia"
                         var capturedWidth = 0
                         var capturedHeight = 0
                         if (resultBitmap != null) {
@@ -315,8 +317,12 @@ class OverlayService : Service() {
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
 
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
+                                val detectionStartedAt = SystemClock.elapsedRealtime()
                                 val detection = CandleDetector.detect(original, buyTime)
+                                detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
+                                detectionValidation = detection.validationLog()
+                                Log.i("BotStockityCandleValidation", detectionValidation)
                                 if (detection.annotated != null) {
                                     val annotated = detection.annotated
                                     detectionBitmap?.takeUnless { it.isRecycled }?.recycle()
@@ -337,7 +343,7 @@ class OverlayService : Service() {
                             }
                         }
                         val resultText = if (resultBitmap != null && reason == null) {
-                            "OK • ${capturedWidth}x${capturedHeight} • ${captureMs} ms • $lastCaptureFile" +
+                            "OK • ${capturedWidth}x${capturedHeight} • ${captureMs} ms" +
                                 if (candleLine.isNotBlank()) "\n$candleLine" else ""
                         } else {
                             resultBitmap?.takeUnless { it.isRecycled }?.recycle()
@@ -350,7 +356,7 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
-                        lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Waktu tangkap: ${captureMs} ms • Total SCAN: ${totalMs} ms • File: $lastCaptureFile • Bukti: $detectionFile"
+                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\n$detectionValidation"
                         bindCaptureResult()
                         Log.i("BotStockityCapture", resultText)
                         Log.i("BotStockityScanTiming", lastScanDebug)
@@ -494,7 +500,7 @@ class OverlayService : Service() {
         val buy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         val expiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val age = buy?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "—"
+        val age = buy?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "timer tidak terbaca"
         val difference = if (buy != null && expiry != null) kotlin.math.abs(buy - expiry).toString() + " detik" else "—"
         marketFilterViews["age"]?.text = age
         marketFilterViews["expiry"]?.text = clock(expiry)
