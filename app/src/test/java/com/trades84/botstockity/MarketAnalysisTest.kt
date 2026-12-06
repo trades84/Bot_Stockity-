@@ -60,8 +60,11 @@ class MarketAnalysisTest {
         assertTrue("naik Momentum BUY > 50", results.getValue("naik").momentum!!.buy > 50)
         assertTrue("datar harus sideways", results.getValue("datar").filterReason == "Pasar sideways")
         val a = results.getValue("acak"); val m = results.getValue("cermin")
-        assertTrue("cermin Trend berlawanan", kotlin.math.abs(a.trend!!.strength + m.trend!!.strength) < 0.18)
-        assertTrue("cermin Momentum berlawanan", kotlin.math.abs(a.momentum!!.strength + m.momentum!!.strength) < 0.18)
+        val trendMirrorDelta = kotlin.math.abs(a.trend!!.strength + m.trend!!.strength)
+        val momentumMirrorDelta = kotlin.math.abs(a.momentum!!.strength + m.momentum!!.strength)
+        println("MIRROR_DELTA | Trend=${"%.4f".format(java.util.Locale.US, trendMirrorDelta)} | Momentum=${"%.4f".format(java.util.Locale.US, momentumMirrorDelta)}")
+        assertTrue("cermin Trend berlawanan", trendMirrorDelta < 0.18)
+        assertTrue("cermin Momentum berlawanan", momentumMirrorDelta < 0.18)
         val base = evaluate("acak")
         for (factor in listOf(0.5, 2.0)) {
             val scaled = evaluate("acak", scale = factor)
@@ -86,10 +89,15 @@ class MarketAnalysisTest {
             }
             MarketAnalysis.evaluate(candles(prices), true, "00:40").momentum!!.strength
         }
-        val meanAbsolute = strengths.map { kotlin.math.abs(it) }.average()
+        val absolute = strengths.map { kotlin.math.abs(it) }.sorted()
+        val meanAbsolute = absolute.average()
+        val signedMean = strengths.average()
+        val medianAbsolute = (absolute[49] + absolute[50]) / 2.0
+        val overHalf = strengths.count { kotlin.math.abs(it) > 0.50 }
+        val overHalfPercent = overHalf * 100.0 / strengths.size
         val overNinety = strengths.count { kotlin.math.abs(it) > 0.90 }
         val overNinetyPercent = overNinety * 100.0 / strengths.size
-        println("MOMENTUM_RANDOM_100 | n=${strengths.size} | mean_abs_strength=${"%.4f".format(java.util.Locale.US, meanAbsolute)} | abs_gt_0.90=$overNinety (${"%.1f".format(java.util.Locale.US, overNinetyPercent)}%)")
+        println("MOMENTUM_RANDOM_100 | n=${strengths.size} | signed_mean=${"%.4f".format(java.util.Locale.US, signedMean)} | mean_abs=${"%.4f".format(java.util.Locale.US, meanAbsolute)} | median_abs=${"%.4f".format(java.util.Locale.US, medianAbsolute)} | abs_gt_0.50=$overHalf (${"%.1f".format(java.util.Locale.US, overHalfPercent)}%) | abs_gt_0.90=$overNinety (${"%.1f".format(java.util.Locale.US, overNinetyPercent)}%)")
         assertTrue("rata-rata |Momentum| deret acak harus < 0.5", meanAbsolute < 0.5)
         assertTrue("kurang dari 10% deret acak boleh |Momentum| > 0.9", overNinetyPercent < 10.0)
     }
