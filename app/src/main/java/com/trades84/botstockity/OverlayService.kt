@@ -227,7 +227,13 @@ class OverlayService : Service() {
                 val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE); visibility = View.GONE }
                 addView(label); addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
                 setOnClickListener {
-                    if (!marketActive) { status = if (market == "Stockity tidak aktif") "SCAN ditolak: Stockity tidak aktif" else "SCAN ditolak: market belum terbaca"; statusTextView?.text = status; return@setOnClickListener }
+                    if (!marketActive) {
+                        captureResultText = if (marketStatusLabel() == "Data usang") "GAGAL: data market usang (lebih dari 3 detik)" else "GAGAL: ${marketStatusLabel()}"
+                        captureBitmap?.takeUnless { it.isRecycled }?.recycle(); captureBitmap = null
+                        bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
+                        status = captureResultText; statusTextView?.text = status
+                        return@setOnClickListener
+                    }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
                     val scanStartedAt = SystemClock.elapsedRealtime()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
