@@ -9,107 +9,178 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import java.util.ArrayDeque
 
 class StockityAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var lastSuccessfulReadAt = 0L
+    @Volatile private var reading = false
+    private var lastEventReadAt = 0L
     private var lastStatus: String? = null
     private var lastMarket: String? = null
     private var lastMarketPackage: String? = null
     private var lastBuyTime = "tidak terbaca"
     private var lastExpiryTime = "tidak terbaca"
+
     private val poll = object : Runnable {
         override fun run() {
             readWindow()
-            handler.postDelayed(this, 1500L)
+            handler.postDelayed(this, 2000L)
         }
     }
 
     override fun onServiceConnected() {
+        super.onServiceConnected()
         instance = this
+        android.util.Log.i("BotStockityAccessibility", "Accessibility service connected")
         status("Layanan pembaca aktif")
+        handler.removeCallbacks(poll)
         handler.post(poll)
     }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Event membantu respons cepat; polling ringan 1,5 detik menjaga pembaruan market.
+        // Batasi event beruntun; polling tetap menjadi mekanisme pembaruan cadangan.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastEventReadAt < 250L) return
+        lastEventReadAt = now
         readWindow()
     }
-    override fun onInterrupt() { status("Layanan pembaca terhenti") }
+
+    override fun onInterrupt() {
+        android.util.Log.w("BotStockityAccessibility", "Accessibility service interrupted")
+        status("Layanan pembaca terhenti")
+    }
+
     override fun onDestroy() {
+        android.util.Log.w("BotStockityAccessibility", "Accessibility service destroyed")
         handler.removeCallbacks(poll)
         if (instance === this) instance = null
         super.onDestroy()
     }
 
     private fun readWindow() {
+        if (reading) return
+        reading = true
         try {
             readWindowSafely()
-        } catch (e: Exception) {
-            android.util.Log.e("BotStockityAccessibility", "Market reader failed; keeping service alive", e)
-            status("Pembaca mengalami gangguan: ${e.javaClass.simpleName}")
+        } catch (t: Throwable) {
+            android.util.Log.e("BotStockityAccessibility", "Market reader caught fatal read error", t)
+            status("Pembaca mengalami gangguan: ${t.javaClass.simpleName}")
+        } finally {
+            reading = false
         }
     }
 
     private fun readWindowSafely() {
-        // Overlay aplikasi sendiri bisa menjadi active window. Cari jendela aplikasi
-        // di belakangnya agar status foreground tidak salah dianggap aktif.
         var root: AccessibilityNodeInfo? = rootInActiveWindow
         if (root?.packageName?.toString() == packageName) {
-            root?.recycle()
-            root = windows.firstOrNull { window ->
-                window.isActive && window.root?.packageName?.toString() != packageName
-            }?.root
+            recycleNode(root)
+            root = null
+            // Cari jendela aplikasi lain tanpa membiarkan node root sementara bocor.
+            try {
+                for (window in windows) {
+                    var candidate: AccessibilityNodeInfo? = null
+                    try {
+                        if (!window.isActive) continue
+                        candidate = window.root
+                        if (candidate != null && candidate.packageName?.toString() != packageName) {
+                            root = candidate
+                            candidate = null
+                            break
+                        }
+                    } finally {
+                        recycleNode(candidate)
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("BotStockityAccessibility", "Unable to inspect other windows", t)
+            }
         }
+
         if (root == null) {
             if (lastMarketPackage != null) setInactive("Stockity tidak aktif")
             else status("Menunggu Stockity dibuka")
             return
         }
 
-        val pkg = root.packageName?.toString().orEmpty()
-        if (pkg == packageName) {
-            root.recycle()
-            if (lastMarketPackage != null) setInactive("Stockity tidak aktif")
-            return
-        }
-        val knownMarketPackage = lastMarketPackage
-        if (knownMarketPackage != null && pkg != knownMarketPackage) {
-            root.recycle()
-            setInactive("Stockity tidak aktif")
-            return
-        }
+        try {
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg == packageName) {
+                if (lastMarketPackage != null) setInactive("Stockity tidak aktif")
+                return
+            }
+            val knownMarketPackage = lastMarketPackage
+            if (knownMarketPackage != null && pkg != knownMarketPackage) {
+                setInactive("Stockity tidak aktif")
+                return
+            }
 
-        val lines = mutableListOf<String>()
-        collect(root, lines)
-        root.recycle()
-        if (lines.isEmpty()) {
-            if (knownMarketPackage != null) setInactive("Stockity tidak aktif — teks layar tidak tersedia")
-            else status("Jendela aktif tidak menyediakan teks")
-            return
-        }
-        val parsed = MarketParser.parse(lines)
-        if (parsed == null) {
-            if (knownMarketPackage != null) setInactive("Market/payout tidak ditemukan pada layar Stockity")
-            else status("Market/payout belum ditemukan pada layar aktif")
-            return
-        }
+            val lines = collectSafely(root)
+            if (lines.isEmpty()) {
+                if (knownMarketPackage != null) setInactive("Stockity tidak aktif — teks layar tidak tersedia")
+                else status("Jendela aktif tidak menyediakan teks")
+                return
+            }
 
-        lastMarketPackage = pkg
-        lastBuyTime = extractClock(lines, "Waktu untuk membeli")
-        lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
-        status("Market terbaca")
-        lastSuccessfulReadAt = android.os.SystemClock.elapsedRealtime()
-        val fingerprint = parsed.market + "|" + parsed.payout + "|" + lastBuyTime + "|" + lastExpiryTime
-        lastMarket = fingerprint
-        // Broadcast tiap pembacaan sukses agar UI dapat menghitung umur data secara akurat.
-        sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
-            .putExtra("market", parsed.market)
-            .putExtra("payout", parsed.payout)
-            .putExtra("buy_time", lastBuyTime)
-            .putExtra("expiry_time", lastExpiryTime)
-            .putExtra("read_at", lastSuccessfulReadAt))
+            val parsed = MarketParser.parse(lines)
+            if (parsed == null) {
+                if (knownMarketPackage != null) setInactive("Market/payout tidak ditemukan pada layar Stockity")
+                else status("Market/payout belum ditemukan pada layar aktif")
+                return
+            }
+
+            lastMarketPackage = pkg
+            lastBuyTime = extractClock(lines, "Waktu untuk membeli")
+            lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
+            status("Market terbaca")
+            lastSuccessfulReadAt = android.os.SystemClock.elapsedRealtime()
+            lastMarket = parsed.market + "|" + parsed.payout + "|" + lastBuyTime + "|" + lastExpiryTime
+            sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
+                .putExtra("market", parsed.market)
+                .putExtra("payout", parsed.payout)
+                .putExtra("buy_time", lastBuyTime)
+                .putExtra("expiry_time", lastExpiryTime)
+                .putExtra("read_at", lastSuccessfulReadAt))
+        } finally {
+            recycleNode(root)
+        }
     }
 
+    // Iteratif dan dibatasi agar hierarki aksesibilitas yang sangat dalam/besar
+    // tidak menyebabkan StackOverflowError atau membebani proses layanan.
+    private fun collectSafely(root: AccessibilityNodeInfo): List<String> {
+        val result = mutableListOf<String>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 2500) {
+            val node = queue.removeFirst()
+            visited++
+            try {
+                node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
+                node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
+                val count = node.childCount.coerceIn(0, 2500)
+                for (i in 0 until count) {
+                    try {
+                        node.getChild(i)?.let(queue::addLast)
+                    } catch (t: Throwable) {
+                        android.util.Log.w("BotStockityAccessibility", "Skipping inaccessible child node", t)
+                    }
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("BotStockityAccessibility", "Skipping invalid accessibility node", t)
+            } finally {
+                recycleNode(node)
+            }
+        }
+        while (queue.isNotEmpty()) recycleNode(queue.removeFirst())
+        if (visited >= 2500) android.util.Log.w("BotStockityAccessibility", "Accessibility tree truncated at 2500 nodes")
+        return result
+    }
+
+    private fun recycleNode(node: AccessibilityNodeInfo?) {
+        try { node?.recycle() } catch (_: Throwable) {}
+    }
 
     fun timingAtScan(): Pair<String, String> {
         readWindow()
@@ -135,7 +206,6 @@ class StockityAccessibilityService : AccessibilityService() {
                             callback(null, "Bitmap kosong dari layanan screenshot", android.os.SystemClock.elapsedRealtime() - invocationAt)
                             return
                         }
-                        // Salin bitmap di worker agar callback screenshot/main thread tidak tertahan proses piksel.
                         val bufferForCopy = hardware
                         hardware = null
                         Thread({
@@ -148,8 +218,8 @@ class StockityAccessibilityService : AccessibilityService() {
                                 bufferForCopy?.close()
                             }
                         }, "ScreenshotBitmapCopy").start()
-                    } catch (_: Exception) {
-                        callback(null, "Gagal mengolah bitmap tangkapan", android.os.SystemClock.elapsedRealtime() - invocationAt)
+                    } catch (e: Exception) {
+                        callback(null, "Gagal mengolah bitmap tangkapan: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     } finally {
                         hardware?.close()
                     }
@@ -166,10 +236,10 @@ class StockityAccessibilityService : AccessibilityService() {
                     callback(null, reason, android.os.SystemClock.elapsedRealtime() - invocationAt)
                 }
             })
-        } catch (_: SecurityException) {
-            callback(null, "Izin layanan aksesibilitas belum diberikan", android.os.SystemClock.elapsedRealtime() - invocationAt)
-        } catch (_: Exception) {
-            callback(null, "API screenshot tidak tersedia pada perangkat ini", android.os.SystemClock.elapsedRealtime() - invocationAt)
+        } catch (e: SecurityException) {
+            callback(null, "Izin layanan aksesibilitas belum diberikan: ${e.message ?: "SecurityException"}", android.os.SystemClock.elapsedRealtime() - invocationAt)
+        } catch (e: Exception) {
+            callback(null, "API screenshot tidak tersedia: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt)
         }
     }
 
@@ -187,16 +257,6 @@ class StockityAccessibilityService : AccessibilityService() {
         status(reason)
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
             .putExtra("status", reason).putExtra("inactive", true))
-    }
-
-    private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>) {
-        node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(out::add)
-        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(out::add)
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            collect(child, out)
-            child.recycle()
-        }
     }
 
     private fun status(message: String) {
