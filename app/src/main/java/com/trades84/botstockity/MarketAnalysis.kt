@@ -87,7 +87,7 @@ object MarketAnalysis {
         val atrRank = if (atrSeries.isEmpty()) 0.0 else atrSeries.count { it <= atr + 1e-9 }.toDouble() / atrSeries.size
         val reason = when {
             !timerReadable || age == null -> "timer tidak terbaca"
-            abs(slope) / safeAtr < config.emaFlatSlopeAtr && adx < config.adxSidewaysThreshold -> "Pasar sideways"
+            abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold -> "Pasar sideways"
             atr <= 0.0 || (atrRank <= 0.25 && atrSeries.distinct().size > 1) -> "Volatilitas terlalu rendah"
             atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
             else -> "Lolos"
