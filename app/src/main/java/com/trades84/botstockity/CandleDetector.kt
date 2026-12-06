@@ -11,7 +11,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class DetectedCandle(
-    val centerX: Float, val direction: String,
+    val centerX: Float, val leftX: Int, val rightX: Int, val direction: String,
     val topY: Int, val bottomY: Int,
     val bodyTopY: Int, val bodyBottomY: Int,
     val openY: Int, val closeY: Int,
@@ -20,14 +20,20 @@ data class DetectedCandle(
 
 data class CandleDetectionResult(
     val candles: List<DetectedCandle>, val medianSpacing: Float,
+    val minSpacing: Float, val maxSpacing: Float, val hasOverlap: Boolean,
+    val wickCount: Int, val leftClipped: Boolean,
     val greenCount: Int, val redCount: Int, val lastAgeSeconds: Int?,
-    val error: String?, val annotated: Bitmap?
+    val timerReadable: Boolean, val error: String?, val annotated: Bitmap?
 ) {
     fun summary(): String {
-        val last = candles.lastOrNull() ?: return error ?: "Data candle kurang"
-        val age = lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak terbaca"
-        return "Candle: ${candles.size} (hijau $greenCount, merah $redCount) • jarak ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • terakhir x=${last.centerX.roundToInt()} sementara $age"
+        candles.lastOrNull() ?: return error ?: "Data candle kurang"
+        val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
+        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age"
     }
+    fun validationLog(): String =
+        "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
+        "min=${"%.2f".format(java.util.Locale.US, minSpacing)} px, max=${"%.2f".format(java.util.Locale.US, maxSpacing)} px, " +
+        "bertumpuk=$hasOverlap, tepiKiriTerpotong=$leftClipped, wickTerbaca=$wickCount"
 }
 
 object CandleDetector {
@@ -84,12 +90,16 @@ object CandleDetector {
         val centers = groups.map { (it.first + it.last) / 2f }
         val spacing = centers.zipWithNext { a, b -> b - a }.sorted()
         val median = spacing[spacing.size / 2]
+        val minSpacing = spacing.minOrNull() ?: 0f
+        val maxSpacing = spacing.maxOrNull() ?: 0f
         if (median <= 0f) return failure("Validasi jarak candle gagal")
         val deviations = spacing.map { abs(it - median) }.sorted()
         val mad = deviations[deviations.size / 2]
         if (mad / median > 0.45f) return failure("Validasi jarak candle gagal: jarak tidak konsisten")
+        var hasOverlap = false
         for (i in 1 until groups.size) {
             if (centers[i] <= centers[i - 1] || groups[i].first <= groups[i - 1].last) {
+                hasOverlap = true
                 return failure("Validasi urutan/duplikasi candle gagal")
             }
         }
@@ -128,6 +138,7 @@ object CandleDetector {
             val widthScore = if (groupWidth in 3..9) 1f else 0.65f
             DetectedCandle(
                 centerX = (group.first + group.last) / 2f,
+                leftX = group.first, rightX = group.last,
                 direction = if (isGreen) "hijau" else "merah",
                 topY = top + topRow, bottomY = top + bottomRow,
                 bodyTopY = top + bodyTop, bodyBottomY = top + bodyBottom,
@@ -136,31 +147,53 @@ object CandleDetector {
                 clipped = group.first == left, temporary = index == groups.lastIndex
             )
         }
+        val wickCount = candles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
         return CandleDetectionResult(
-            candles, median, candles.count { it.direction == "hijau" },
-            candles.count { it.direction == "merah" }, age, null, drawEvidence(source, candles)
+            candles = candles, medianSpacing = median, minSpacing = minSpacing, maxSpacing = maxSpacing,
+            hasOverlap = hasOverlap, wickCount = wickCount, leftClipped = candles.firstOrNull()?.clipped == true,
+            greenCount = candles.count { it.direction == "hijau" },
+            redCount = candles.count { it.direction == "merah" },
+            lastAgeSeconds = age, timerReadable = parseSeconds(buyTimer) != null, error = null,
+            annotated = drawEvidence(source, candles, median)
         )
     }
 
-    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>): Bitmap {
+    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float): Bitmap {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
-        val wick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f }
-        val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f }
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = Color.WHITE }
+        val wick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f; color = Color.rgb(255, 242, 150) }
+        val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f }
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
+        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = Color.WHITE; setShadowLayer(2f, 0f, 0f, Color.BLACK) }
+        var previousLabelY = -100f
+        val sparse = medianSpacing < 10f
         candles.forEachIndexed { index, candle ->
+            val showNumber = !sparse || (index + 1) % 5 == 0 || candle.temporary
             val color = if (candle.temporary) Color.YELLOW else if (candle.direction == "hijau") Color.rgb(30, 235, 90) else Color.rgb(255, 65, 65)
-            wick.color = color
-            box.color = color
-            canvas.drawLine(candle.centerX, candle.topY.toFloat(), candle.centerX, candle.bottomY.toFloat(), wick)
+            val x1 = (candle.leftX - 2).coerceAtLeast(0).toFloat()
+            val x2 = (candle.rightX + 2).coerceAtMost(source.width - 1).toFloat()
             val bodyTop = min(candle.bodyTopY, candle.bodyBottomY).toFloat()
             val bodyBottom = max(candle.bodyTopY, candle.bodyBottomY).toFloat()
-            canvas.drawRect(candle.centerX - 4f, bodyTop, candle.centerX + 4f, max(bodyTop + 1f, bodyBottom), box)
-            canvas.drawText((index + 1).toString(), candle.centerX - 3f, max(10f, candle.topY - 3f), label)
+            // Y lebih kecil adalah harga lebih tinggi: wick atas berada di antara topY dan bodyTopY.
+            if (candle.topY < bodyTop.toInt()) canvas.drawLine(candle.centerX, candle.topY.toFloat(), candle.centerX, bodyTop, wick)
+            // Y lebih besar adalah harga lebih rendah: wick bawah berada di antara bodyBottomY dan bottomY.
+            if (candle.bottomY > bodyBottom.toInt()) canvas.drawLine(candle.centerX, bodyBottom, candle.centerX, candle.bottomY.toFloat(), wick)
+            val rectTop = max(0f, bodyTop - 2f)
+            val rectBottom = min((source.height - 1).toFloat(), max(bodyTop + 1f, bodyBottom + 2f))
+            box.color = color
+            canvas.drawRect(x1, rectTop, x2, rectBottom, box)
+            canvas.drawRect(x1, rectTop, x2, rectBottom, outline)
+            if (showNumber) {
+                var labelY = (candle.topY - 4).coerceAtLeast(10).toFloat()
+                if (abs(labelY - previousLabelY) < 11f) labelY = previousLabelY - 11f
+                if (labelY < 10f) labelY = (candle.bottomY + 12).coerceAtMost((source.height - 2).toFloat())
+                label.color = if (candle.temporary) Color.YELLOW else Color.WHITE
+                canvas.drawText((index + 1).toString(), candle.centerX - 3f, labelY, label)
+                previousLabelY = labelY
+            }
             if (candle.clipped) {
                 label.color = Color.YELLOW
-                canvas.drawText("C", candle.centerX + 3f, max(10f, candle.bottomY - 2f), label)
-                label.color = Color.WHITE
+                canvas.drawText("C", candle.centerX + 3f, (candle.bottomY - 2).coerceAtLeast(10).toFloat(), label)
             }
         }
         return output
@@ -175,5 +208,9 @@ object CandleDetector {
         return minutes * 60 + seconds
     }
 
-    private fun failure(message: String) = CandleDetectionResult(emptyList(), 0f, 0, 0, null, message, null)
+    private fun failure(message: String) = CandleDetectionResult(
+        candles = emptyList(), medianSpacing = 0f, minSpacing = 0f, maxSpacing = 0f,
+        hasOverlap = false, wickCount = 0, leftClipped = false, greenCount = 0, redCount = 0,
+        lastAgeSeconds = null, timerReadable = false, error = message, annotated = null
+    )
 }
