@@ -38,7 +38,7 @@ class Stage5BAnalysisTest {
         } else if (rejection) {
             if (resistance) listOf(198.2, 198.4) else listOf(201.8, 201.6)
         } else {
-            if (resistance) listOf(198.3, 198.4) else listOf(201.7, 201.6)
+            if (resistance) listOf(197.8, 197.9) else listOf(202.2, 202.1)
         }
         return values
     }
