@@ -132,7 +132,7 @@ class StockityAccessibilityService : AccessibilityService() {
                         Thread({
                             try {
                                 val copy = wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                                handler.post { callback(copy, if (copy == null) "Gagal menyalin bitmap tangkapan" else null, screenshotCallMs) }
+                                handler.post { callback(copy, if (copy == null) "Gagal menyalin bitmap tangkapan" else null, android.os.SystemClock.elapsedRealtime() - invocationAt) }
                             } catch (e: Exception) {
                                 handler.post { callback(null, "Gagal mengolah bitmap: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt) }
                             } finally {
@@ -147,12 +147,12 @@ class StockityAccessibilityService : AccessibilityService() {
                 }
                 override fun onFailure(errorCode: Int) {
                     val reason = when (errorCode) {
-                        ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR -> "Layanan screenshot mengalami kesalahan internal"
-                        ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> "Izin layanan aksesibilitas belum tersedia"
-                        ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "Jeda antar tangkapan terlalu singkat"
-                        ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY -> "Layar perangkat tidak tersedia"
-                        ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "Layar Stockity menolak tangkapan (secure window)"
-                        else -> "Screenshot gagal (kode $errorCode)"
+                        ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR -> "kode $errorCode: layanan screenshot mengalami kesalahan internal"
+                        ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS -> "kode $errorCode: izin layanan aksesibilitas belum tersedia"
+                        ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> "kode $errorCode: jeda antar tangkapan terlalu singkat"
+                        ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY -> "kode $errorCode: layar perangkat tidak tersedia"
+                        ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "kode $errorCode: layar Stockity menolak tangkapan (secure window)"
+                        else -> "kode $errorCode: screenshot gagal (kode tidak dikenal)"
                     }
                     callback(null, reason, android.os.SystemClock.elapsedRealtime() - invocationAt)
                 }
