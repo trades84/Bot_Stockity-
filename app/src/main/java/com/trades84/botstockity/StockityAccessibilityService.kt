@@ -138,7 +138,7 @@ class StockityAccessibilityService : AccessibilityService() {
                             }
                         }, "ScreenshotBitmapCopy").start()
                     } catch (_: Exception) {
-                        callback(null, "Gagal mengolah bitmap tangkapan")
+                        callback(null, "Gagal mengolah bitmap tangkapan", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     } finally {
                         hardware?.close()
                     }
