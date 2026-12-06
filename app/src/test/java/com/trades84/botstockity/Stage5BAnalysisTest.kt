@@ -8,13 +8,13 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 class Stage5BAnalysisTest {
-    private fun bars(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0): List<DetectedCandle> =
+    private fun bars(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false): List<DetectedCandle> =
         prices.mapIndexed { i, value ->
             val p = 200.0 + (value - 200.0) * scale
             val high = p + 0.55 * scale
             val low = p - 0.55 * scale
-            val open = p - 0.12 * scale
-            val close = p + 0.12 * scale
+            val open = p + (if (mirror) 0.12 else -0.12) * scale
+            val close = p + (if (mirror) -0.12 else 0.12) * scale
             val x = (i * spacing).toInt()
             DetectedCandle(x.toFloat(), x - 2, x + 2, "hijau",
                 -high.toInt(), -low.toInt(), -close.toInt(), -open.toInt(),
@@ -43,8 +43,8 @@ class Stage5BAnalysisTest {
         return values
     }
 
-    private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0): Stage5BAnalysis.Result {
-        val data = bars(prices, scale, spacing)
+    private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false): Stage5BAnalysis.Result {
+        val data = bars(prices, scale, spacing, mirror)
         val atr = data.map { it.bottomY - it.topY }.average()
         return Stage5BAnalysis.evaluate(data, atr, true)
     }
@@ -90,12 +90,24 @@ class Stage5BAnalysisTest {
             assertTrue("SR zoom " + zoom, abs(base.supportResistance.strength - zoomed.supportResistance.strength) < 1e-9)
         }
         val original = eval(rangeSeries(true))
-        val mirrored = eval(rangeSeries(true).map { 400.0 - it })
+        val mirrored = eval(rangeSeries(true).map { 400.0 - it }, mirror = true)
         val paDelta = abs(original.priceAction.strength + mirrored.priceAction.strength)
         val srDelta = abs(original.supportResistance.strength + mirrored.supportResistance.strength)
         println("MIRROR | PA delta=" + paDelta + " | SR delta=" + srDelta)
         assertTrue("PA mirror", paDelta < 0.20)
         assertTrue("SR mirror", srDelta < 0.20)
+        val mirrorSeries = listOf(wave(true), wave(false), List(40) { 200.0 },
+            run { var p = 200.0; val random = Random(7319); List(40) { p += random.nextDouble(-1.5, 1.5); p } },
+            rangeSeries(true), rangeSeries(false))
+        mirrorSeries.forEachIndexed { index, source ->
+            val forward = eval(source)
+            val reverse = eval(source.map { 400.0 - it }, mirror = true)
+            val paMirrorError = abs(forward.priceAction.strength + reverse.priceAction.strength)
+            val srMirrorError = abs(forward.supportResistance.strength + reverse.supportResistance.strength)
+            println("MIRROR_SERIES " + index + " | PA_delta=" + paMirrorError + " | SR_delta=" + srMirrorError)
+            assertTrue("PA mirror series " + index, paMirrorError < 0.20)
+            assertTrue("SR mirror series " + index, srMirrorError < 0.20)
+        }
     }
 
     @Test fun stage5bRandomStatisticsAndNeutralRate() {
