@@ -362,7 +362,7 @@ class OverlayService : Service() {
                                 totalFactorScans++
                                 listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                     "Price Action" to lastAnalysis!!.priceAction, "Support / Resistance" to lastAnalysis!!.supportResistance)
-                                    .forEach { (name, reading) -> if (reading != null && kotlin.math.abs(reading.strength) < 0.05) factorNeutralCounts[name] = (factorNeutralCounts[name] ?: 0) + 1 }
+                                    .forEach { (name, reading) -> if (reading == null || kotlin.math.abs(reading.strength) < 0.05) factorNeutralCounts[name] = (factorNeutralCounts[name] ?: 0) + 1 }
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
