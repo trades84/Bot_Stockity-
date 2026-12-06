@@ -14,7 +14,10 @@ data class FactorReading(
 data class MarketAnalysisResult(
     val trend: FactorReading?, val momentum: FactorReading?,
     val filterPassed: Boolean, val filterReason: String, val candleCount: Int,
-    val temporaryDecision: String, val candleAgeSeconds: Int?, val atr: Double, val medianAtr: Double, val adx: Double?
+    val temporaryDecision: String, val candleAgeSeconds: Int?, val atr: Double, val medianAtr: Double, val adx: Double?,
+    val emaSlopeAtr: Double = 0.0, val emaFlatSlopeAtrThreshold: Double = 0.035,
+    val adxSidewaysThreshold: Double = 16.0,
+    val priceAction: FactorReading? = null, val supportResistance: FactorReading? = null
 )
 
 object MarketAnalysis {
@@ -99,7 +102,7 @@ object MarketAnalysis {
             else -> "Lolos"
         }
         return MarketAnalysisResult(trend, momentum, reason == "Lolos", reason, usable.size,
-            decision, age, atr, medianAtr, adx)
+            decision, age, atr, medianAtr, adx, slope / safeAtr, config.emaFlatSlopeAtr, config.adxSidewaysThreshold)
     }
 
     private fun median(values: List<Double>): Double {
