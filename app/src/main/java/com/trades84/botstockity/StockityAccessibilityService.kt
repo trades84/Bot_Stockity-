@@ -42,6 +42,15 @@ class StockityAccessibilityService : AccessibilityService() {
     }
 
     private fun readWindow() {
+        try {
+            readWindowSafely()
+        } catch (e: Exception) {
+            android.util.Log.e("BotStockityAccessibility", "Market reader failed; keeping service alive", e)
+            status("Pembaca mengalami gangguan: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun readWindowSafely() {
         // Overlay aplikasi sendiri bisa menjadi active window. Cari jendela aplikasi
         // di belakangnya agar status foreground tidak salah dianggap aktif.
         var root: AccessibilityNodeInfo? = rootInActiveWindow
