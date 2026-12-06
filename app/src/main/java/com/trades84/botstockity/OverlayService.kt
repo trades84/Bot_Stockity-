@@ -306,6 +306,8 @@ class OverlayService : Service() {
                             reason = validateCaptureBitmap(resultBitmap)
                             if (reason == null) {
                                 val original = resultBitmap
+                                val capturedWidth = original.width
+                                val capturedHeight = original.height
                                 val saved = saveCaptureToGallery(original)
                                 if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
@@ -333,7 +335,7 @@ class OverlayService : Service() {
                             }
                         }
                         val resultText = if (resultBitmap != null && reason == null) {
-                            "OK • ${bitmap!!.width}x${bitmap.height} • ${captureMs} ms • $lastCaptureFile" +
+                            "OK • ${capturedWidth}x${capturedHeight} • ${captureMs} ms • $lastCaptureFile" +
                                 if (candleLine.isNotBlank()) "\n$candleLine" else ""
                         } else {
                             resultBitmap?.takeUnless { it.isRecycled }?.recycle()
