@@ -107,7 +107,7 @@ class StockityAccessibilityService : AccessibilityService() {
         return lastBuyTime to lastExpiryTime
     }
 
-    fun captureDisplay(callback: (Bitmap?, String?, Long) -> Unit) {
+    fun captureDisplay(onScreenshotReady: (Long) -> Unit, callback: (Bitmap?, String?, Long) -> Unit) {
         val invocationAt = android.os.SystemClock.elapsedRealtime()
         if (android.os.Build.VERSION.SDK_INT < 30) {
             callback(null, "API screenshot tidak didukung (perlu Android 11+)", android.os.SystemClock.elapsedRealtime() - invocationAt)
@@ -116,6 +116,7 @@ class StockityAccessibilityService : AccessibilityService() {
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
+                    handler.post { onScreenshotReady(android.os.SystemClock.elapsedRealtime() - invocationAt) }
                     var hardware: HardwareBuffer? = null
                     try {
                         hardware = screenshot.hardwareBuffer
