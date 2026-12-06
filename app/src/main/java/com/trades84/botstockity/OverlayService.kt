@@ -302,12 +302,14 @@ class OverlayService : Service() {
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
                         var reason = failure
                         var candleLine = ""
+                        var capturedWidth = 0
+                        var capturedHeight = 0
                         if (resultBitmap != null) {
                             reason = validateCaptureBitmap(resultBitmap)
                             if (reason == null) {
                                 val original = resultBitmap
-                                val capturedWidth = original.width
-                                val capturedHeight = original.height
+                                capturedWidth = original.width
+                                capturedHeight = original.height
                                 val saved = saveCaptureToGallery(original)
                                 if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
