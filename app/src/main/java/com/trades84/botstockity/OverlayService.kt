@@ -47,6 +47,8 @@ class OverlayService : Service() {
     private var captureResultText = "Belum ada tangkapan"
     private var captureBitmap: Bitmap? = null
     private var scanInProgress = false
+    private var lastMarketReadAt = 0L
+    private var lastScanDebug = "SCAN belum dijalankan"
     private var layoutAuditSummary = "Audit belum berjalan"
     private val marketFilterViews = mutableMapOf<String, TextView>()
     private var buyTimerBase: Int? = null
@@ -55,6 +57,7 @@ class OverlayService : Service() {
     private lateinit var handler: Handler
     private val timerTick = object : Runnable {
         override fun run() {
+            updateMarketFreshness()
             if (marketActive) refreshMarketFilterTimers()
             handler.postDelayed(this, 1000L)
         }
@@ -73,6 +76,7 @@ class OverlayService : Service() {
                     payout = nextPayout
                     buyTime = nextBuyTime
                     expiryTime = nextExpiryTime
+                    lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                     marketActive = true
                     buyTimerBase = parseTimerSeconds(buyTime)
                     expiryTimerBase = parseTimerSeconds(expiryTime)
@@ -82,18 +86,10 @@ class OverlayService : Service() {
                 }
                 StockityAccessibilityService.ACTION_STATUS -> {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
-                    if (status == nextStatus) return
+                    if (hasFreshMarketRead()) return
                     status = nextStatus
-                    marketActive = nextStatus == "Market terbaca"
-                    if (!marketActive) {
-                        market = if (nextStatus.contains("Stockity tidak aktif", true)) "Stockity tidak aktif" else "Belum terbaca"
-                        payout = "--"
-                        buyTime = "tidak terbaca"
-                        expiryTime = "tidak terbaca"
-                        buyTimerBase = null
-                        expiryTimerBase = null
-                        if (expanded) refreshExpandedPanel() else refreshCompactBar()
-                    } else statusTextView?.text = status
+                    marketActive = false
+                    if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
             }
         }
@@ -190,12 +186,12 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, factorCard, 3.0f, gap)
             val buySeconds = parseTimerSeconds(buyTime); val expirySeconds = parseTimerSeconds(expiryTime)
-            val age = buySeconds?.let { (60 - (it % 60)).coerceIn(0, 60).toString() + " detik" } ?: "—"
+            val age = buySeconds?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "—"
             val marketFilter = card("MARKET FILTER").apply {
                 val row = horizontalRow()
                 val left = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
                 val right = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
-                addFactor(left, "Status", if (marketActive) "Market terbaca" else "Stockity tidak aktif")
+                addFactor(left, "Status", marketStatusLabel()).also { marketFilterViews["status"] = it }
                 addFactor(left, "Umur candle", if (marketActive) age else "—").also { marketFilterViews["age"] = it }
                 addFactor(right, "Kedaluwarsa", if (marketActive) expiryTime else "—").also { marketFilterViews["expiry"] = it }
                 addFactor(right, "Durasi jika beli sekarang", if (marketActive) expiryTime else "—").also { marketFilterViews["duration"] = it }
@@ -208,8 +204,8 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, marketFilter, 1.2f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply { maxLines = 2; includeFontPadding = false }
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(58)
+                captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply { maxLines = 2; minHeight = dp(42); includeFontPadding = false }
                 addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
                 captureThumbnail = ImageView(this@OverlayService).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
@@ -229,41 +225,38 @@ class OverlayService : Service() {
                 setOnClickListener {
                     if (!marketActive) { status = if (market == "Stockity tidak aktif") "SCAN ditolak: Stockity tidak aktif" else "SCAN ditolak: market belum terbaca"; statusTextView?.text = status; return@setOnClickListener }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
+                    val scanStartedAt = SystemClock.elapsedRealtime()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
-                    captureStatusView?.text = "Menyiapkan tangkapan layar..."
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
-                    if (target == null || service == null || params == null) { finishScanUi(this, label, progress, "Gagal: panel/layanan screenshot tidak tersedia"); return@setOnClickListener }
-                    try { wm.removeView(target) } catch (e: Exception) { finishScanUi(this, label, progress, "Gagal melepas panel: ${e.message ?: "WindowManager error"}"); return@setOnClickListener }
-                    handler.postDelayed({
-                        service.captureDisplay { bitmap, failure ->
-                            // Simpan hasil lebih dulu; view panel bisa dibuat ulang saat panel dipasang kembali.
-                            handler.post {
-                                var resultBitmap = bitmap?.takeUnless { it.isRecycled }
-                                var resultText: String
-                                if (resultBitmap != null) {
-                                    resultText = "OK • ${resultBitmap.width} × ${resultBitmap.height} px"
-                                } else {
-                                    resultText = "GAGAL • ${failure ?: "Bitmap kosong"}"
-                                }
-                                try {
-                                    if (panel === target && target.parent == null) wm.addView(target, params)
-                                } catch (e: Exception) {
-                                    Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
-                                    resultBitmap = null
-                                    resultText = "GAGAL • Panel gagal dipasang kembali: ${e.message ?: "WindowManager error"}"
-                                }
-                                captureBitmap?.takeUnless { it.isRecycled }?.recycle()
-                                captureBitmap = resultBitmap
-                                captureResultText = resultText
-                                status = if (resultBitmap != null) "Tangkapan berhasil" else resultText
-                                bindCaptureResult()
-                                progress.visibility = View.GONE
-                                label.text = "SCAN"
-                                isEnabled = true
-                                scanInProgress = false
-                            }
+                    if (target == null || service == null || params == null) {
+                        captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
+                        bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
+                        finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
+                    }
+                    val hiddenAt: Long
+                    try { wm.removeView(target); hiddenAt = SystemClock.elapsedRealtime() } catch (e: Exception) {
+                        captureResultText = "GAGAL: melepas panel: ${e.message ?: "WindowManager error"}"; captureBitmap = null
+                        bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
+                        finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
+                    }
+                    service.captureDisplay { bitmap, failure, captureCallMs ->
+                        handler.post {
+                            var resultBitmap = bitmap?.takeUnless { it.isRecycled }
+                            try { if (panel === target && target.parent == null) wm.addView(target, params) }
+                            catch (e: Exception) { Log.e("BotStockityCapture", "Gagal memasang kembali panel", e); resultBitmap = null }
+                            val hiddenMs = SystemClock.elapsedRealtime() - hiddenAt
+                            val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
+                            val resultText = if (resultBitmap != null) "OK ${resultBitmap.width}x${resultBitmap.height} • ${captureCallMs} ms"
+                                else "GAGAL: ${failure ?: "Panel gagal dipasang kembali atau bitmap kosong"}"
+                            captureBitmap?.takeUnless { it.isRecycled }?.recycle()
+                            captureBitmap = resultBitmap; captureResultText = resultText
+                            lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Pemanggilan tangkap layar: ${captureCallMs} ms • Total SCAN: ${totalMs} ms"
+                            bindCaptureResult()
+                            Log.i("BotStockityCapture", resultText)
+                            Log.i("BotStockityScanTiming", lastScanDebug)
+                            progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
                         }
-                    }, 100L)
+                    }
                 }
             }
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -272,7 +265,7 @@ class OverlayService : Service() {
             (header.getChildAt(1) as TextView).setOnLongClickListener {
                 val m = resources.displayMetrics; val d = m.density; val available = root.height; val content = body.height
                 AlertDialog.Builder(this@OverlayService).setTitle("Debug Layout")
-                    .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$layoutAuditSummary")
+                    .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$lastScanDebug\n\n$layoutAuditSummary")
                     .setPositiveButton("Tutup", null).show(); true
             }
         } else {
@@ -345,12 +338,14 @@ class OverlayService : Service() {
     private fun refreshExpandedPanel() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
-        statusTextView?.text = status
+        statusTextView?.text = marketStatusLabel()
+        marketFilterViews["status"]?.text = marketStatusLabel()
         timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
         refreshMarketFilterTimers()
     }
 
     private fun refreshMarketFilterTimers() {
+        marketFilterViews["status"]?.text = marketStatusLabel()
         if (!marketActive) {
             marketFilterViews.values.forEach { it.text = "—" }
             return
@@ -359,13 +354,28 @@ class OverlayService : Service() {
         val buy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         val expiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val age = buy?.let { (60 - (it % 60)).coerceIn(0, 60).toString() + " detik" } ?: "—"
+        val age = buy?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "—"
         val difference = if (buy != null && expiry != null) kotlin.math.abs(buy - expiry).toString() + " detik" else "—"
         marketFilterViews["age"]?.text = age
         marketFilterViews["expiry"]?.text = clock(expiry)
         marketFilterViews["difference"]?.text = difference
         marketFilterViews["duration"]?.text = clock(expiry)
         timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+    }
+
+    private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 3000L
+
+    private fun marketStatusLabel(): String = when {
+        hasFreshMarketRead() -> "Market terbaca"
+        lastMarketReadAt > 0L -> "Data usang"
+        market.contains("Stockity tidak aktif", true) -> "Stockity tidak aktif"
+        else -> "Menunggu pembacaan"
+    }
+
+    private fun updateMarketFreshness() {
+        val fresh = hasFreshMarketRead()
+        if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
+        marketFilterViews["status"]?.text = marketStatusLabel()
     }
 
     private fun bindCaptureResult() {
@@ -388,7 +398,7 @@ class OverlayService : Service() {
 
     private fun refreshCompactBar() {
         compactInfoTextView?.apply {
-            text = if (marketActive) market + "  •  PAYOUT " + payout else "Stockity tidak aktif  •  PAYOUT --"
+            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
             setTextColor(MUTED)
         }
     }
