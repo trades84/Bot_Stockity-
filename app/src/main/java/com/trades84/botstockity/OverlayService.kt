@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ContentValues
 import android.graphics.Color
 import android.graphics.Bitmap
 import android.util.Log
@@ -18,6 +19,13 @@ import android.os.Handler
 import android.os.SystemClock
 import android.os.IBinder
 import android.provider.Settings
+import android.provider.MediaStore
+import android.os.Environment
+import android.net.Uri
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -46,6 +54,7 @@ class OverlayService : Service() {
     private var captureThumbnail: ImageView? = null
     private var captureResultText = "Belum ada tangkapan"
     private var captureBitmap: Bitmap? = null
+    private var lastCaptureFile = "—"
     private var scanInProgress = false
     private var lastMarketReadAt = 0L
     private var lastScanDebug = "SCAN belum dijalankan"
@@ -208,8 +217,8 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, marketFilter, 1.2f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(58)
-                captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply { maxLines = 2; minHeight = dp(42); includeFontPadding = false }
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(76)
+                captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply { maxLines = 3; minHeight = dp(54); includeFontPadding = false }
                 addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
                 captureThumbnail = ImageView(this@OverlayService).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
@@ -251,37 +260,59 @@ class OverlayService : Service() {
                     }
                     var hiddenMsAtReattach = -1L
                     var screenshotCallMs = 0L
+                    val completed = AtomicBoolean(false)
+                    lateinit var timeout: Runnable
                     fun reattachPanel() {
                         if (panel === target && target.parent == null) {
                             try {
                                 wm.addView(target, params)
                                 hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
-                            } catch (e: Exception) {
-                                Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
-                            }
+                            } catch (e: Exception) { Log.e("BotStockityCapture", "Gagal memasang kembali panel", e) }
                         }
                     }
+                    fun finishCapture(bitmap: Bitmap?, failure: String?, captureMs: Long) {
+                        if (!completed.compareAndSet(false, true)) {
+                            bitmap?.takeUnless { it.isRecycled }?.recycle()
+                            return
+                        }
+                        handler.removeCallbacks(timeout)
+                        reattachPanel()
+                        val hiddenMs = if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
+                        val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
+                        var resultBitmap = bitmap?.takeUnless { it.isRecycled }
+                        var reason = failure
+                        if (resultBitmap != null) {
+                            reason = validateCaptureBitmap(resultBitmap)
+                            if (reason == null) {
+                                val saved = saveCaptureToGallery(resultBitmap)
+                                if (saved.first == null) reason = saved.second
+                                else lastCaptureFile = saved.first!!
+                            }
+                        }
+                        val resultText = if (resultBitmap != null && reason == null) {
+                            "OK • ${resultBitmap.width}x${resultBitmap.height} • ${captureMs} ms • $lastCaptureFile"
+                        } else {
+                            resultBitmap?.takeUnless { it.isRecycled }?.recycle()
+                            resultBitmap = null
+                            "GAGAL: ${reason ?: "hasil tangkapan tidak tersedia"}"
+                        }
+                        captureBitmap?.takeUnless { it.isRecycled }?.recycle()
+                        captureBitmap = resultBitmap?.let { Bitmap.createScaledBitmap(it, dp(62), (dp(62) * it.height / it.width).coerceAtLeast(1), true) }
+                        captureResultText = resultText
+                        lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Waktu tangkap: ${captureMs} ms • Total SCAN: ${totalMs} ms • File: $lastCaptureFile"
+                        bindCaptureResult()
+                        Log.i("BotStockityCapture", resultText)
+                        Log.i("BotStockityScanTiming", lastScanDebug)
+                        progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
+                    }
+                    timeout = Runnable {
+                        finishCapture(null, "tidak ada respons dari API screenshot dalam 2 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                    }
+                    handler.postDelayed(timeout, 2000L)
                     service.captureDisplay(onScreenshotReady = { apiMs ->
-                        handler.post {
-                            screenshotCallMs = apiMs
-                            reattachPanel()
-                        }
+                        handler.post { screenshotCallMs = apiMs; reattachPanel() }
                     }) { bitmap, failure, captureCallMs ->
-                        handler.post {
-                            var resultBitmap = bitmap?.takeUnless { it.isRecycled }
-                            reattachPanel()
-                            val hiddenMs = if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
-                            val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
-                            val resultText = if (resultBitmap != null) "OK ${resultBitmap.width}x${resultBitmap.height} • ${captureCallMs} ms"
-                                else "GAGAL: ${failure ?: "Panel gagal dipasang kembali atau bitmap kosong"}"
-                            captureBitmap?.takeUnless { it.isRecycled }?.recycle()
-                            captureBitmap = resultBitmap; captureResultText = resultText
-                            lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Pemanggilan tangkap layar: ${if (screenshotCallMs > 0L) screenshotCallMs else captureCallMs} ms • Total SCAN: ${totalMs} ms"
-                            bindCaptureResult()
-                            Log.i("BotStockityCapture", resultText)
-                            Log.i("BotStockityScanTiming", lastScanDebug)
-                            progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
-                        }
+                        handler.post { finishCapture(bitmap, failure, captureCallMs) }
                     }
                 }
             }
@@ -402,6 +433,65 @@ class OverlayService : Service() {
         val fresh = hasFreshMarketRead()
         if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
         marketFilterViews["status"]?.text = marketStatusLabel()
+    }
+
+    private fun validateCaptureBitmap(bitmap: Bitmap): String? {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return "gambar kosong (ukuran 0)"
+        val metrics = resources.displayMetrics
+        if (kotlin.math.abs(bitmap.width - metrics.widthPixels) > 2 || kotlin.math.abs(bitmap.height - metrics.heightPixels) > 2) {
+            return "ukuran gambar tidak sesuai layar: ${bitmap.width}x${bitmap.height}, layar ${metrics.widthPixels}x${metrics.heightPixels}"
+        }
+        var sum = 0.0; var sumSq = 0.0; var count = 0; var panelLike = 0
+        val panelColors = intArrayOf(Color.rgb(9, 15, 27), Color.rgb(22, 34, 52), Color.rgb(34, 52, 76), Color.rgb(35, 205, 220))
+        val sx = (bitmap.width / 80).coerceAtLeast(1); val sy = (bitmap.height / 80).coerceAtLeast(1)
+        for (y in 0 until bitmap.height step sy) for (x in 0 until bitmap.width step sx) {
+            val c = bitmap.getPixel(x, y)
+            val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000.0
+            sum += lum; sumSq += lum * lum; count++
+            if (panelColors.any { p -> kotlin.math.abs(Color.red(c)-Color.red(p)) <= 8 && kotlin.math.abs(Color.green(c)-Color.green(p)) <= 8 && kotlin.math.abs(Color.blue(c)-Color.blue(p)) <= 8 }) panelLike++
+        }
+        if (count == 0) return "gambar kosong (tidak ada piksel)"
+        val avg = sum / count; val variance = sumSq / count - avg * avg
+        if (avg < 4.0 && variance < 3.0) return "gambar hitam/kosong (kecerahan ${"%.1f".format(avg)}, variasi ${"%.1f".format(variance)})"
+        if (variance < 2.0) return "gambar hampir seragam/kosong (variasi ${"%.1f".format(variance)})"
+        if (panelLike.toDouble() / count > 0.38) return "panel aplikasi terdeteksi ikut tertangkap"
+        return null
+    }
+
+    private fun saveCaptureToGallery(bitmap: Bitmap): Pair<String?, String?> {
+        if (Build.VERSION.SDK_INT < 29) return null to "penyimpanan Galeri tanpa izin tambahan memerlukan Android 10+"
+        val filename = "tangkapan_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BotStockity")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return null to "MediaStore gagal membuat file Galeri"
+        try {
+            val stream = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("stream Galeri tidak tersedia")
+            stream.use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it)) throw IllegalStateException("kompresi JPEG gagal") }
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            pruneCaptureGallery()
+            return filename to null
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            return null to "gagal menyimpan ke Galeri: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private fun pruneCaptureGallery() {
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Images.Media._ID)
+        val selection = MediaStore.Images.Media.RELATIVE_PATH + "=?"
+        val args = arrayOf(Environment.DIRECTORY_PICTURES + "/BotStockity/")
+        val found = mutableListOf<Uri>()
+        contentResolver.query(collection, projection, selection, args, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { cursor ->
+            val id = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            while (cursor.moveToNext()) found.add(Uri.withAppendedPath(collection, cursor.getLong(id).toString()))
+        }
+        found.drop(10).forEach { contentResolver.delete(it, null, null) }
     }
 
     private fun bindCaptureResult() {
