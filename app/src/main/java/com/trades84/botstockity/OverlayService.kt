@@ -264,11 +264,14 @@ class OverlayService : Service() {
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
                     }
-                    val hiddenAt: Long
-                    try { wm.removeView(target); hiddenAt = SystemClock.elapsedRealtime() } catch (e: Exception) {
-                        captureResultText = "GAGAL: melepas panel: ${e.message ?: "WindowManager error"}"; captureBitmap = null
-                        bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
-                        finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
+                    val useWindowCapture = Build.VERSION.SDK_INT >= 34
+                    val hiddenAt = SystemClock.elapsedRealtime()
+                    if (!useWindowCapture) {
+                        try { wm.removeView(target) } catch (e: Exception) {
+                            captureResultText = "GAGAL: menyiapkan panel untuk screenshot: ${e.message ?: "WindowManager error"}"; captureBitmap = null
+                            bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
+                            finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
+                        }
                     }
                     var hiddenMsAtReattach = -1L
                     var screenshotCallMs = 0L
@@ -276,7 +279,7 @@ class OverlayService : Service() {
                     lateinit var timeout: Runnable
                     lateinit var processingTimeout: Runnable
                     fun reattachPanel() {
-                        if (panel === target && target.parent == null) {
+                        if (!useWindowCapture && panel === target && target.parent == null) {
                             try {
                                 wm.addView(target, params)
                                 hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
@@ -291,7 +294,7 @@ class OverlayService : Service() {
                         handler.removeCallbacks(timeout)
                         handler.removeCallbacks(processingTimeout)
                         reattachPanel()
-                        val hiddenMs = if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
+                        val hiddenMs = if (useWindowCapture) 0L else if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
                         var reason = failure
@@ -299,7 +302,7 @@ class OverlayService : Service() {
                             reason = validateCaptureBitmap(resultBitmap)
                             if (reason == null) {
                                 val saved = saveCaptureToGallery(resultBitmap)
-                                if (saved.first == null) reason = saved.second
+                                if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
                             }
                         }
@@ -470,23 +473,21 @@ class OverlayService : Service() {
     private fun validateCaptureBitmap(bitmap: Bitmap): String? {
         if (bitmap.width <= 0 || bitmap.height <= 0) return "gambar kosong (ukuran 0)"
         val metrics = resources.displayMetrics
-        if (kotlin.math.abs(bitmap.width - metrics.widthPixels) > 2 || kotlin.math.abs(bitmap.height - metrics.heightPixels) > 2) {
-            return "ukuran gambar tidak sesuai layar: ${bitmap.width}x${bitmap.height}, layar ${metrics.widthPixels}x${metrics.heightPixels}"
+        if (bitmap.width < 100 || bitmap.height < 100 ||
+            bitmap.width > metrics.widthPixels * 2 || bitmap.height > metrics.heightPixels * 2) {
+            return "ukuran gambar tidak wajar: ${bitmap.width}x${bitmap.height}"
         }
-        var sum = 0.0; var sumSq = 0.0; var count = 0; var panelLike = 0
-        val panelColors = intArrayOf(Color.rgb(9, 15, 27), Color.rgb(22, 34, 52), Color.rgb(34, 52, 76), Color.rgb(35, 205, 220))
+        var sum = 0.0; var sumSq = 0.0; var count = 0
         val sx = (bitmap.width / 80).coerceAtLeast(1); val sy = (bitmap.height / 80).coerceAtLeast(1)
         for (y in 0 until bitmap.height step sy) for (x in 0 until bitmap.width step sx) {
             val c = bitmap.getPixel(x, y)
             val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000.0
             sum += lum; sumSq += lum * lum; count++
-            if (panelColors.any { p -> kotlin.math.abs(Color.red(c)-Color.red(p)) <= 8 && kotlin.math.abs(Color.green(c)-Color.green(p)) <= 8 && kotlin.math.abs(Color.blue(c)-Color.blue(p)) <= 8 }) panelLike++
         }
         if (count == 0) return "gambar kosong (tidak ada piksel)"
         val avg = sum / count; val variance = sumSq / count - avg * avg
         if (avg < 4.0 && variance < 3.0) return "gambar hitam/kosong (kecerahan ${"%.1f".format(avg)}, variasi ${"%.1f".format(variance)})"
         if (variance < 2.0) return "gambar hampir seragam/kosong (variasi ${"%.1f".format(variance)})"
-        if (panelLike.toDouble() / count > 0.38) return "panel aplikasi terdeteksi ikut tertangkap"
         return null
     }
 
