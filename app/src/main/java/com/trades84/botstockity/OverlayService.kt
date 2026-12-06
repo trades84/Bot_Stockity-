@@ -55,6 +55,7 @@ class OverlayService : Service() {
     private var captureResultText = "Belum ada tangkapan"
     private var detectionFile = "—"
     private var captureBitmap: Bitmap? = null
+    private var detectionBitmap: Bitmap? = null
     private var lastCaptureFile = "—"
     private var scanInProgress = false
     private var lastMarketReadAt = 0L
@@ -314,6 +315,8 @@ class OverlayService : Service() {
                                 candleLine = detection.summary()
                                 if (detection.annotated != null) {
                                     val annotated = detection.annotated
+                                    detectionBitmap?.takeUnless { it.isRecycled }?.recycle()
+                                    detectionBitmap = annotated.copy(Bitmap.Config.ARGB_8888, false)
                                     val evidenceSaved = saveDetectionToGallery(annotated)
                                     detectionFile = if (evidenceSaved.first != null) {
                                         "Pictures/BotStockity/${evidenceSaved.first}"
@@ -323,6 +326,8 @@ class OverlayService : Service() {
                                     resultBitmap = annotated
                                     original.recycle()
                                 } else {
+                                    detectionBitmap?.takeUnless { it.isRecycled }?.recycle()
+                                    detectionBitmap = null
                                     detectionFile = "Bukti tidak dibuat: ${detection.error ?: "deteksi gagal"}"
                                 }
                             }
@@ -341,7 +346,7 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
-                        lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Waktu tangkap: ${captureMs} ms • Total SCAN: ${totalMs} ms • File: $lastCaptureFile"
+                        lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Waktu tangkap: ${captureMs} ms • Total SCAN: ${totalMs} ms • File: $lastCaptureFile • Bukti: $detectionFile"
                         bindCaptureResult()
                         Log.i("BotStockityCapture", resultText)
                         Log.i("BotStockityScanTiming", lastScanDebug)
@@ -603,7 +608,7 @@ class OverlayService : Service() {
     }
 
     private fun showDetectionDialog() {
-        val bitmap = captureBitmap?.takeUnless { it.isRecycled } ?: return
+        val bitmap = detectionBitmap?.takeUnless { it.isRecycled } ?: return
         val image = ImageView(this).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
