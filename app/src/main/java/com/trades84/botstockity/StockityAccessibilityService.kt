@@ -132,7 +132,7 @@ class StockityAccessibilityService : AccessibilityService() {
                         Thread({
                             try {
                                 val copy = wrapped.copy(Bitmap.Config.ARGB_8888, false)
-                                handler.post { callback(copy, if (copy == null) "Gagal menyalin bitmap tangkapan" else null, android.os.SystemClock.elapsedRealtime() - invocationAt) }
+                                handler.post { callback(copy, if (copy == null) "Gagal menyalin bitmap tangkapan" else null, screenshotCallMs) }
                             } catch (e: Exception) {
                                 handler.post { callback(null, "Gagal mengolah bitmap: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt) }
                             } finally {
