@@ -71,7 +71,11 @@ class OverlayService : Service() {
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
-                    if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") return
+                    if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") {
+                        lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
+                        marketActive = true
+                        return
+                    }
                     market = nextMarket
                     payout = nextPayout
                     buyTime = nextBuyTime
@@ -159,7 +163,7 @@ class OverlayService : Service() {
                 row.addView(marketTextView, LinearLayout.LayoutParams(0, -2, 1f))
                 val info = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
                 payoutTextView = text("PAYOUT $payout", 11, GREEN).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
-                statusTextView = text(status, 11, MUTED).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
+                statusTextView = text(marketStatusLabel(), 11, MUTED).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
                 info.addView(payoutTextView); info.addView(statusTextView)
                 row.addView(info, LinearLayout.LayoutParams(dp(148), -2)); addView(row)
             }
