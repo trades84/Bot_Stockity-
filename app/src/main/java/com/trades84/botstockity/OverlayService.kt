@@ -863,7 +863,7 @@ class OverlayService : Service() {
             val count = factorNeutralCounts[name] ?: 0
             "$name ${"%.1f".format(Locale.US, count * 100.0 / totalFactorScans)}%"
         } + " (n=$totalFactorScans; netral jika |strength| < 0.05)"
-    }"
+    }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
         val valueView = text(value, if (name == "Candle" || name == "Status") 10 else 11, MUTED).apply {
