@@ -266,34 +266,23 @@ class OverlayService : Service() {
                     }
                     val useWindowCapture = Build.VERSION.SDK_INT >= 34
                     val hiddenAt = SystemClock.elapsedRealtime()
-                    if (!useWindowCapture) {
-                        try {
-                            // Android 11–13: lepaskan overlay secara sinkron agar status attached
-                            // sudah pasti berubah sebelum screenshot display dimulai.
-                            wm.removeViewImmediate(target)
-                        } catch (e: Exception) {
-                            captureResultText = "GAGAL: menyiapkan panel untuk screenshot: ${e.message ?: "WindowManager error"}"; captureBitmap = null
-                            bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
-                            finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
-                        }
-                    }
+                    val originalVisibility = target.visibility
                     var hiddenMsAtReattach = -1L
                     var screenshotCallMs = 0L
                     val completed = AtomicBoolean(false)
-                    val panelRestoreAttempted = AtomicBoolean(false)
+                    val panelRestored = AtomicBoolean(false)
                     lateinit var timeout: Runnable
                     lateinit var processingTimeout: Runnable
-                    fun reattachPanel() {
-                        if (!useWindowCapture && panel === target && panelRestoreAttempted.compareAndSet(false, true)) {
+                    fun restorePanel() {
+                        if (!useWindowCapture && panelRestored.compareAndSet(false, true)) {
                             try {
-                                if (!target.isAttachedToWindow) {
-                                    wm.addView(target, params)
-                                }
+                                // Keep the overlay window attached. Only hide its drawing surface
+                                // for the Android 11–13 display screenshot, then restore visibility.
+                                target.visibility = originalVisibility
                                 hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
                             } catch (e: Exception) {
-                                Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
-                                // Izinkan pemulihan ulang dari jalur penyelesaian jika addView gagal sementara.
-                                panelRestoreAttempted.set(false)
+                                panelRestored.set(false)
+                                Log.e("BotStockityCapture", "Gagal menampilkan kembali panel", e)
                             }
                         }
                     }
@@ -304,7 +293,7 @@ class OverlayService : Service() {
                         }
                         handler.removeCallbacks(timeout)
                         handler.removeCallbacks(processingTimeout)
-                        reattachPanel()
+                        restorePanel()
                         val hiddenMs = if (useWindowCapture) 0L else if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
@@ -344,16 +333,33 @@ class OverlayService : Service() {
                     }
                     handler.postDelayed(timeout, 2000L)
                     try {
-                        service.captureDisplay(onScreenshotReady = { apiMs ->
-                            handler.post {
-                                // Timeout 2 detik hanya untuk menunggu respons API, bukan penyalinan Bitmap.
-                                handler.removeCallbacks(timeout)
-                                screenshotCallMs = apiMs
-                                reattachPanel()
-                                if (!completed.get()) handler.postDelayed(processingTimeout, 8000L)
+                        val startScreenshot = {
+                            try {
+                                service.captureDisplay(onScreenshotReady = { apiMs ->
+                                    handler.post {
+                                        // Screenshot display sudah diambil; tampilkan panel lagi
+                                        // sebelum proses penyalinan bitmap berjalan di background.
+                                        handler.removeCallbacks(timeout)
+                                        screenshotCallMs = apiMs
+                                        restorePanel()
+                                        if (!completed.get()) handler.postDelayed(processingTimeout, 8000L)
+                                    }
+                                }) { bitmap, failure, captureCallMs ->
+                                    handler.post { finishCapture(bitmap, failure, captureCallMs) }
+                                }
+                            } catch (e: Exception) {
+                                handler.post {
+                                    finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                                }
                             }
-                        }) { bitmap, failure, captureCallMs ->
-                            handler.post { finishCapture(bitmap, failure, captureCallMs) }
+                        }
+                        if (!useWindowCapture) {
+                            // Sembunyikan isi panel saja, bukan melepas window dari WindowManager.
+                            // Beri satu jeda frame agar Android 11 sempat menggambar chart tanpa overlay.
+                            target.visibility = View.INVISIBLE
+                            handler.postDelayed({ if (!completed.get()) startScreenshot() }, 90L)
+                        } else {
+                            startScreenshot()
                         }
                     } catch (e: Exception) {
                         handler.post {
