@@ -181,7 +181,8 @@ object CandleDetector {
             val rectTop = max(0f, bodyTop - 2f)
             val rectBottom = min((source.height - 1).toFloat(), max(bodyTop + 1f, bodyBottom + 2f))
             box.color = color
-            canvas.drawRect(x1, rectTop, x2, rectBottom, box)
+            canvas.drawRect(max(0f, x1 - 1f), max(0f, rectTop - 1f), min((source.width - 1).toFloat(), x2 + 1f), min((source.height - 1).toFloat(), rectBottom + 1f), box)
+            // Outline pucat di bagian dalam menjaga kontras tanpa menutupi warna arah candle.
             canvas.drawRect(x1, rectTop, x2, rectBottom, outline)
             if (showNumber) {
                 var labelY = (candle.topY - 4).coerceAtLeast(10).toFloat()
