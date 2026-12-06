@@ -373,7 +373,7 @@ class OverlayService : Service() {
     private fun refreshMarketFilterTimers() {
         marketFilterViews["status"]?.text = marketStatusLabel()
         if (!marketActive) {
-            marketFilterViews.values.forEach { it.text = "—" }
+            listOf("age", "expiry", "duration", "difference").forEach { marketFilterViews[it]?.text = "—" }
             return
         }
         val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
