@@ -44,6 +44,8 @@ class OverlayService : Service() {
     private var timingTextView: TextView? = null
     private var captureStatusView: TextView? = null
     private var captureThumbnail: ImageView? = null
+    private var captureResultText = "Belum ada tangkapan"
+    private var captureBitmap: Bitmap? = null
     private var scanInProgress = false
     private var layoutAuditSummary = "Audit belum berjalan"
     private val marketFilterViews = mutableMapOf<String, TextView>()
@@ -179,7 +181,7 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to "Bullish", "Price Action" to "Netral", "Support / Resistance" to "Netral", "Momentum" to "Netral", "Candlestick" to "Netral", "Bollinger + EMA" to "Netral")
+                val factors = listOf("Trend" to "Belum dipindai", "Price Action" to "Belum dipindai", "Support / Resistance" to "Belum dipindai", "Momentum" to "Belum dipindai", "Candlestick" to "Belum dipindai", "Bollinger + EMA" to "Belum dipindai")
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
                     pair.forEach { (name, label) -> row.addView(factorTile(name, label, compact), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
@@ -207,9 +209,14 @@ class OverlayService : Service() {
             addWeightedCard(body, marketFilter, 1.2f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                captureStatusView = text("Belum ada tangkapan", 10, MUTED).apply { maxLines = 2; includeFontPadding = false }
+                captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply { maxLines = 2; includeFontPadding = false }
                 addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
-                captureThumbnail = ImageView(this@OverlayService).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
+                captureThumbnail = ImageView(this@OverlayService).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    visibility = if (captureBitmap != null && captureBitmap?.isRecycled == false) View.VISIBLE else View.GONE
+                    setImageBitmap(captureBitmap?.takeUnless { it.isRecycled })
+                    contentDescription = "Thumbnail hasil tangkapan layar"
+                }
                 addView(captureThumbnail, LinearLayout.LayoutParams(dp(if (compact) 48 else 62), -1).apply { marginStart = dp(5) })
             }
             addWeightedCard(body, captureCard, 1.0f, gap)
@@ -220,7 +227,7 @@ class OverlayService : Service() {
                 val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE); visibility = View.GONE }
                 addView(label); addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
                 setOnClickListener {
-                    if (!marketActive) { status = if (market == "Stockity tidak aktif") "SCAN ditolak: Stockity tidak aktif" else "SCAN ditolak: market belum terbaca"; captureStatusView?.text = status; return@setOnClickListener }
+                    if (!marketActive) { status = if (market == "Stockity tidak aktif") "SCAN ditolak: Stockity tidak aktif" else "SCAN ditolak: market belum terbaca"; statusTextView?.text = status; return@setOnClickListener }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
                     captureStatusView?.text = "Menyiapkan tangkapan layar..."
@@ -229,15 +236,32 @@ class OverlayService : Service() {
                     try { wm.removeView(target) } catch (e: Exception) { finishScanUi(this, label, progress, "Gagal melepas panel: ${e.message ?: "WindowManager error"}"); return@setOnClickListener }
                     handler.postDelayed({
                         service.captureDisplay { bitmap, failure ->
-                            try { if (panel === target && target.parent == null) wm.addView(target, params) } catch (e: Exception) { Log.e("BotStockityCapture", "Gagal memasang kembali panel", e) }
-                            if (bitmap != null && !bitmap.isRecycled) {
-                                captureThumbnail?.setImageBitmap(bitmap); captureThumbnail?.visibility = View.VISIBLE
-                                captureStatusView?.text = "OK • ${bitmap.width} × ${bitmap.height} px"; status = "Tangkapan berhasil • ${bitmap.width} × ${bitmap.height} px"
-                            } else {
-                                captureStatusView?.text = "GAGAL • ${failure ?: "Bitmap kosong"}"; captureThumbnail?.visibility = View.GONE
-                                status = "Tangkapan gagal: ${failure ?: "Bitmap kosong"}"
+                            // Simpan hasil lebih dulu; view panel bisa dibuat ulang saat panel dipasang kembali.
+                            handler.post {
+                                var resultBitmap = bitmap?.takeUnless { it.isRecycled }
+                                var resultText: String
+                                if (resultBitmap != null) {
+                                    resultText = "OK • ${resultBitmap.width} × ${resultBitmap.height} px"
+                                } else {
+                                    resultText = "GAGAL • ${failure ?: "Bitmap kosong"}"
+                                }
+                                try {
+                                    if (panel === target && target.parent == null) wm.addView(target, params)
+                                } catch (e: Exception) {
+                                    Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
+                                    resultBitmap = null
+                                    resultText = "GAGAL • Panel gagal dipasang kembali: ${e.message ?: "WindowManager error"}"
+                                }
+                                captureBitmap?.takeUnless { it.isRecycled }?.recycle()
+                                captureBitmap = resultBitmap
+                                captureResultText = resultText
+                                status = if (resultBitmap != null) "Tangkapan berhasil" else resultText
+                                bindCaptureResult()
+                                progress.visibility = View.GONE
+                                label.text = "SCAN"
+                                isEnabled = true
+                                scanInProgress = false
                             }
-                            progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
                         }
                     }, 100L)
                 }
@@ -342,6 +366,14 @@ class OverlayService : Service() {
         marketFilterViews["difference"]?.text = difference
         marketFilterViews["duration"]?.text = clock(expiry)
         timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+    }
+
+    private fun bindCaptureResult() {
+        captureStatusView?.text = captureResultText
+        captureStatusView?.setTextColor(if (captureResultText.startsWith("OK")) GREEN else MUTED)
+        val bitmap = captureBitmap?.takeUnless { it.isRecycled }
+        captureThumbnail?.setImageBitmap(bitmap)
+        captureThumbnail?.visibility = if (bitmap != null) View.VISIBLE else View.GONE
     }
 
     private fun finishScanUi(button: View, label: TextView, progress: ProgressBar, message: String) {
