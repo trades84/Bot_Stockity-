@@ -209,32 +209,27 @@ class OverlayService : Service() {
                 }
             }
             addWeightedCard(body, factorCard, 3.0f, gap)
-            val buySeconds = parseTimerSeconds(buyTime); val expirySeconds = parseTimerSeconds(expiryTime)
-            val age = buySeconds?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: if (marketActive) "timer tidak terbaca" else "—"
+            val buySeconds = parseTimerSeconds(buyTime)
+            val expirySeconds = parseTimerSeconds(expiryTime)
+            val liveAge = buySeconds?.let { Math.floorMod(30 - it, 60) }
             val marketFilter = card("MARKET FILTER").apply {
-                addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel())).also { marketFilterViews["status"] = it }
-                val timingRow = horizontalRow()
-                val left = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
-                val right = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
-                addFactor(left, "Umur candle", age).also { marketFilterViews["age"] = it }
-                addFactor(right, "Kedaluwarsa", if (marketActive) expiryTime else "—").also { marketFilterViews["expiry"] = it }
-                timingRow.addView(left, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-                timingRow.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
-                addView(timingRow, LinearLayout.LayoutParams(-1, -2))
-                val detailRow = horizontalRow()
-                val detailLeft = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
-                val detailRight = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
-                addFactor(detailLeft, "Sementara", lastAnalysis?.temporaryDecision ?: if (marketActive) "Menunggu SCAN" else "—").also { marketFilterViews["temporary"] = it }
-                addFactor(detailRight, "Durasi jika beli sekarang", if (marketActive) expiryTime else "—").also { marketFilterViews["duration"] = it }
-                detailRow.addView(detailLeft, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-                detailRow.addView(detailRight, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
-                addView(detailRow, LinearLayout.LayoutParams(-1, -2))
+                addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel()))
+                    .also { marketFilterViews["status"] = it }
+                addFactor(this, "Candle", candleStatusText(lastAnalysis, liveAge, marketActive))
+                    .also { marketFilterViews["candle"] = it }
                 setOnClickListener {
                     val analysis = lastAnalysis
-                    val fullReason = analysis?.filterReason ?: marketStatusLabel()
+                    val currentBuy = currentTimerSeconds(buyTimerBase)
+                    val currentExpiry = currentTimerSeconds(expiryTimerBase)
                     val message = buildString {
-                        append("Status: ").append(fullReason)
-                        append("\nUmur candle: ").append(analysis?.candleAgeSeconds?.let { "$it detik" } ?: "timer tidak terbaca")
+                        append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
+                        append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
+                        append("\nKedaluwarsa: ").append(currentExpiry?.let { formatTimer(it) } ?: "timer tidak terbaca")
+                        append("\nSelisih timer: ").append(
+                            if (currentBuy != null && currentExpiry != null) "${kotlin.math.abs(currentBuy - currentExpiry)} detik" else "tidak terbaca"
+                        )
+                        append("\nUmur candle saat ini: ").append(liveAge?.let { "${it} detik" } ?: "timer tidak terbaca")
+                        append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "timer tidak terbaca")
                         append("\nKeputusan candle: ").append(analysis?.temporaryDecision ?: "Belum dipindai")
                         if (analysis != null) {
                             append("\nATR: ").append("%.3f".format(Locale.US, analysis.atr))
@@ -534,12 +529,8 @@ class OverlayService : Service() {
         val buy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         val expiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val age = buy?.let { Math.floorMod(30 - it, 60).toString() + " detik" } ?: "timer tidak terbaca"
-        val difference = if (buy != null && expiry != null) kotlin.math.abs(buy - expiry).toString() + " detik" else "—"
-        marketFilterViews["age"]?.text = age
-        marketFilterViews["expiry"]?.text = clock(expiry)
-        marketFilterViews["difference"]?.text = difference
-        marketFilterViews["duration"]?.text = clock(expiry)
+        val age = buy?.let { Math.floorMod(30 - it, 60) }
+        marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
 
@@ -790,8 +781,23 @@ class OverlayService : Service() {
     private fun applyStage5A(result: MarketAnalysisResult) {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
-        marketFilterViews["temporary"]?.text = result.temporaryDecision
+        val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
+        marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
     }
+
+    private fun candleStatusText(result: MarketAnalysisResult?, liveAge: Int?, active: Boolean): String {
+        val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk" } ?: "live timer tidak terbaca"
+        val scanDecision = result?.temporaryDecision ?: "menunggu SCAN"
+        return "$live • SCAN: $scanDecision"
+    }
+
+    private fun currentTimerSeconds(base: Int?): Int? {
+        if (base == null) return null
+        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
+        return (base - elapsed).coerceAtLeast(0)
+    }
+
+    private fun formatTimer(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
 
     private fun compactFilterStatus(result: MarketAnalysisResult?, fallback: String): String {
         if (result == null) return fallback
@@ -809,11 +815,19 @@ class OverlayService : Service() {
 
     private fun filterScanStats(): String {
         if (totalFilterScans == 0) return "belum ada data"
-        val held = filterScanCounts.filterKeys { it != "Lolos" }
-        if (held.isEmpty()) return "0% tertahan"
-        return held.entries.sortedByDescending { it.value }.joinToString(", ") { (reason, count) ->
-            "$reason ${"%.1f".format(Locale.US, count * 100.0 / totalFilterScans)}%"
-        } + " (n=$totalFilterScans)"
+        val reasons = listOf(
+            "Data candle kurang" to "data kurang",
+            "Pasar sideways" to "sideways",
+            "Volatilitas terlalu rendah" to "vol rendah",
+            "Volatilitas terlalu tinggi" to "vol tinggi",
+            "timer tidak terbaca" to "timer"
+        )
+        val held = reasons.joinToString(", ") { (key, label) ->
+            val count = filterScanCounts[key] ?: 0
+            "$label ${"%.1f".format(Locale.US, count * 100.0 / totalFilterScans)}%"
+        }
+        val heldCount = filterScanCounts.filterKeys { it != "Lolos" }.values.sum()
+        return "$held (total tertahan ${"%.1f".format(Locale.US, heldCount * 100.0 / totalFilterScans)}%, n=$totalFilterScans)"
     }
 
     private fun stage5ALog(result: MarketAnalysisResult, detectedCount: Int): String =
@@ -824,7 +838,12 @@ class OverlayService : Service() {
             "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}"
 
     private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
-        val valueView = text(value, 11, MUTED).apply { gravity = Gravity.END; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false }
+        val valueView = text(value, if (name == "Candle" || name == "Status") 10 else 11, MUTED).apply {
+            gravity = Gravity.END; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 26 && (name == "Candle" || name == "Status")) {
+                setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
