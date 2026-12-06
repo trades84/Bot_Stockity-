@@ -14,7 +14,7 @@ data class FactorReading(
 data class MarketAnalysisResult(
     val trend: FactorReading?, val momentum: FactorReading?,
     val filterPassed: Boolean, val filterReason: String, val candleCount: Int,
-    val temporaryDecision: String, val candleAgeSeconds: Int?, val atr: Double, val adx: Double?
+    val temporaryDecision: String, val candleAgeSeconds: Int?, val atr: Double, val medianAtr: Double, val adx: Double?
 )
 
 object MarketAnalysis {
@@ -23,6 +23,7 @@ object MarketAnalysis {
         val emaFlatSlopeAtr: Double = 0.035,
         val adxSidewaysThreshold: Double = 16.0,
         val atrHighMultiple: Double = 2.5,
+        val atrLowMedianRatio: Double = 0.50,
         val trendWeight: Double = 0.25,
         val momentumWeight: Double = 0.15
     )
@@ -41,7 +42,7 @@ object MarketAnalysis {
             else -> "sementara dibuang (${age} dtk < ${config.temporaryMinAgeSeconds})"
         }
         if (usable.size < 25) return MarketAnalysisResult(null, null, false, "Data candle kurang",
-            usable.size, decision, age, 0.0, null)
+            usable.size, decision, age, 0.0, 0.0, null)
 
         val bars = usable.map { c ->
             // Sumbu Y terbalik: topY lebih kecil = harga lebih tinggi, sehingga high = -topY.
@@ -59,6 +60,7 @@ object MarketAnalysis {
         val atrSeries = tr.indices.filter { it >= 13 }.map { i -> tr.subList(i - 13, i + 1).average() }
         val atr = atrSeries.lastOrNull() ?: 0.0
         val averageAtr = atrSeries.average().takeIf { it > 0.0 } ?: atr
+        val medianAtr = median(atrSeries).takeIf { it > 0.0 } ?: atr
         val adx = calculateAdx(bars)
         val closes = bars.map { it.close }
         val e8 = ema(closes, 8); val e21 = ema(closes, 21)
@@ -72,28 +74,39 @@ object MarketAnalysis {
         val trend = FactorReading(trendStrength, trendLabel, trendBuy, 100 - trendBuy, config.trendWeight,
             "EMA 8: ${fmt(e8.last())}\nEMA 21: ${fmt(e21.last())}\nSlope EMA 21: ${fmt(slope)}\nATR: ${fmt(atr)}")
 
-        val rsi = rsi(closes, 7)
-        val momentumStrength = tanh((rsi - 50.0) / 18.0).coerceIn(-1.0, 1.0)
+        // RSI-7 dirata-ratakan dari tiga pembacaan terakhir untuk meredam noise acak.
+        val rsiSamples = (closes.lastIndex - 2..closes.lastIndex).map { end ->
+            rsi(closes.take(end + 1), 7)
+        }
+        val rsi = rsiSamples.average()
+        // Pemetaan lebih landai: denominator 25 menjaga tren jelas tetap kuat tanpa cepat jenuh.
+        val momentumStrength = tanh((rsi - 50.0) / 25.0).coerceIn(-1.0, 1.0)
         val momentumLabel = when {
-            rsi >= 80.0 || rsi <= 20.0 -> "Jenuh"
+            rsi >= 90.0 || rsi <= 10.0 -> "Jenuh"
             momentumStrength > 0 -> "Bullish"
             momentumStrength < 0 -> "Bearish"
             else -> "Netral"
         }
         val momentumBuy = percent(momentumStrength)
         val momentum = FactorReading(momentumStrength, momentumLabel, momentumBuy, 100 - momentumBuy,
-            config.momentumWeight, "RSI 7: ${fmt(rsi)}\nClose terakhir: ${fmt(closes.last())}")
+            config.momentumWeight, "RSI 7 (rata-rata 3): ${fmt(rsi)}\nClose terakhir: ${fmt(closes.last())}")
 
-        val atrRank = if (atrSeries.isEmpty()) 0.0 else atrSeries.count { it <= atr + 1e-9 }.toDouble() / atrSeries.size
         val reason = when {
             !timerReadable || age == null -> "timer tidak terbaca"
             abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold -> "Pasar sideways"
-            atr <= 0.0 || (atrRank <= 0.25 && atrSeries.distinct().size > 1) -> "Volatilitas terlalu rendah"
+            atr <= 0.0 || (medianAtr > 0.0 && atr < medianAtr * config.atrLowMedianRatio) -> "Volatilitas terlalu rendah"
             atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
             else -> "Lolos"
         }
         return MarketAnalysisResult(trend, momentum, reason == "Lolos", reason, usable.size,
-            decision, age, atr, adx)
+            decision, age, atr, medianAtr, adx)
+    }
+
+    private fun median(values: List<Double>): Double {
+        if (values.isEmpty()) return 0.0
+        val sorted = values.sorted()
+        val middle = sorted.size / 2
+        return if (sorted.size % 2 == 0) (sorted[middle - 1] + sorted[middle]) / 2.0 else sorted[middle]
     }
 
     private fun ema(v: List<Double>, p: Int): List<Double> {
