@@ -53,6 +53,7 @@ class OverlayService : Service() {
     private var captureStatusView: TextView? = null
     private var captureThumbnail: ImageView? = null
     private var captureResultText = "Belum ada tangkapan"
+    private var detectionFile = "—"
     private var captureBitmap: Bitmap? = null
     private var lastCaptureFile = "—"
     private var scanInProgress = false
@@ -225,7 +226,7 @@ class OverlayService : Service() {
                     gravity = Gravity.CENTER_VERTICAL
                     captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        maxLines = 3
+                        maxLines = 5
                         minHeight = dp(54)
                         includeFontPadding = false
                     }
@@ -234,7 +235,8 @@ class OverlayService : Service() {
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         visibility = if (captureBitmap != null && captureBitmap?.isRecycled == false) View.VISIBLE else View.GONE
                         setImageBitmap(captureBitmap?.takeUnless { it.isRecycled })
-                        contentDescription = "Thumbnail hasil tangkapan layar"
+                        contentDescription = "Thumbnail hasil deteksi candle"
+                        setOnClickListener { showDetectionDialog() }
                     }
                     addView(captureThumbnail, LinearLayout.LayoutParams(dp(if (compact) 48 else 62), dp(if (compact) 48 else 62)).apply { marginStart = dp(5) })
                 }
@@ -298,16 +300,36 @@ class OverlayService : Service() {
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
                         var reason = failure
+                        var candleLine = ""
                         if (resultBitmap != null) {
                             reason = validateCaptureBitmap(resultBitmap)
                             if (reason == null) {
-                                val saved = saveCaptureToGallery(resultBitmap)
+                                val original = resultBitmap
+                                val saved = saveCaptureToGallery(original)
                                 if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
+
+                                // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
+                                val detection = CandleDetector.detect(original, buyTime)
+                                candleLine = detection.summary()
+                                if (detection.annotated != null) {
+                                    val annotated = detection.annotated
+                                    val evidenceSaved = saveDetectionToGallery(annotated)
+                                    detectionFile = if (evidenceSaved.first != null) {
+                                        "Pictures/BotStockity/${evidenceSaved.first}"
+                                    } else {
+                                        "Gagal simpan bukti: ${evidenceSaved.second ?: "tidak diketahui"}"
+                                    }
+                                    resultBitmap = annotated
+                                    original.recycle()
+                                } else {
+                                    detectionFile = "Bukti tidak dibuat: ${detection.error ?: "deteksi gagal"}"
+                                }
                             }
                         }
                         val resultText = if (resultBitmap != null && reason == null) {
-                            "OK • ${resultBitmap.width}x${resultBitmap.height} • ${captureMs} ms • $lastCaptureFile"
+                            "OK • ${bitmap!!.width}x${bitmap.height} • ${captureMs} ms • $lastCaptureFile" +
+                                if (candleLine.isNotBlank()) "\n$candleLine" else ""
                         } else {
                             resultBitmap?.takeUnless { it.isRecycled }?.recycle()
                             resultBitmap = null
@@ -542,6 +564,62 @@ class OverlayService : Service() {
             while (cursor.moveToNext()) found.add(Uri.withAppendedPath(collection, cursor.getLong(id).toString()))
         }
         found.drop(10).forEach { contentResolver.delete(it, null, null) }
+    }
+
+    private fun saveDetectionToGallery(bitmap: Bitmap): Pair<String?, String?> {
+        if (Build.VERSION.SDK_INT < 29) return null to "penyimpanan bukti memerlukan Android 10+"
+        val filename = "deteksi_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BotStockity")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return null to "MediaStore gagal membuat bukti"
+        try {
+            val stream = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("stream bukti tidak tersedia")
+            stream.use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) throw IllegalStateException("kompresi bukti gagal") }
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            pruneDetectionGallery()
+            return filename to null
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            return null to (e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private fun pruneDetectionGallery() {
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Images.Media._ID)
+        val selection = MediaStore.Images.Media.RELATIVE_PATH + "=? AND " + MediaStore.Images.Media.DISPLAY_NAME + " LIKE ?"
+        val args = arrayOf(Environment.DIRECTORY_PICTURES + "/BotStockity/", "deteksi_%")
+        val found = mutableListOf<Uri>()
+        contentResolver.query(collection, projection, selection, args, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { cursor ->
+            val id = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            while (cursor.moveToNext()) found.add(Uri.withAppendedPath(collection, cursor.getLong(id).toString()))
+        }
+        found.drop(10).forEach { contentResolver.delete(it, null, null) }
+    }
+
+    private fun showDetectionDialog() {
+        val bitmap = captureBitmap?.takeUnless { it.isRecycled } ?: return
+        val image = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Bukti deteksi candle")
+            .setView(image)
+            .setPositiveButton("Tutup", null)
+            .create()
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun bindCaptureResult() {
