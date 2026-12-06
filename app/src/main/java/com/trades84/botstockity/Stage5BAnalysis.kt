@@ -14,8 +14,7 @@ object Stage5BAnalysis {
     fun evaluate(detected: List<DetectedCandle>, atrInput: Double, temporaryIncluded: Boolean): Result {
         // Candle sementara tidak boleh menjadi pivot; jika dibuang oleh 5A, ia juga tidak masuk hitungan.
         val visible = if (detected.lastOrNull()?.temporary == true && !temporaryIncluded) detected.dropLast(1) else detected
-        val closed = visible.filterNot { it.temporary }
-        val bars = closed.mapIndexed { index, candle ->
+        val bars = visible.mapIndexed { index, candle ->
             // Sumbu Y terbalik: topY lebih kecil = harga lebih tinggi, maka high = -topY.
             val high = -candle.topY.toDouble()
             // Sumbu Y terbalik: bottomY lebih besar = harga lebih rendah, maka low = -bottomY.
@@ -24,10 +23,11 @@ object Stage5BAnalysis {
             val close = -candle.closeY.toDouble()
             Bar(high, low, close, index)
         }
+        val closedBars = bars.takeIf { visible.lastOrNull()?.temporary != true } ?: bars.dropLast(1)
         val fallbackAtr = bars.map { it.high - it.low }.filter { it > 0.0 }.average().takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val atr = atrInput.takeIf { it.isFinite() && it > 1e-9 } ?: fallbackAtr
-        val pivots = findPivots(bars)
-        return Result(priceAction(bars, pivots, atr), supportResistance(bars, pivots, atr))
+        val pivots = findPivots(closedBars)
+        return Result(priceAction(closedBars, pivots, atr), supportResistance(bars, pivots, atr))
     }
 
     private fun findPivots(bars: List<Bar>): List<Pivot> {
