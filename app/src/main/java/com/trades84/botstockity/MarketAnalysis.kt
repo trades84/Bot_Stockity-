@@ -59,12 +59,12 @@ object MarketAnalysis {
         val atrSeries = tr.indices.filter { it >= 13 }.map { i -> tr.subList(i - 13, i + 1).average() }
         val atr = atrSeries.lastOrNull() ?: 0.0
         val averageAtr = atrSeries.average().takeIf { it > 0.0 } ?: atr
-        val q25 = atrSeries.sorted().getOrNull(((atrSeries.size - 1).coerceAtLeast(0) * 0.25).toInt()) ?: 0.0
         val adx = calculateAdx(bars)
         val closes = bars.map { it.close }
         val e8 = ema(closes, 8); val e21 = ema(closes, 21)
         val slope = if (e21.size >= 4) (e21.last() - e21[e21.lastIndex - 3]) / 3.0 else 0.0
         val safeAtr = atr.coerceAtLeast(1e-9)
+        // Harga relatif = -Y: EMA 8 di atas EMA 21 berarti harga bergerak bullish.
         val trendStrength = tanh(((e8.last() - e21.last()) / safeAtr) * 0.72 +
             (slope / safeAtr) * 1.8).coerceIn(-1.0, 1.0)
         val trendLabel = when { trendStrength > 0 -> "Bullish"; trendStrength < 0 -> "Bearish"; else -> "Netral" }
@@ -118,6 +118,7 @@ object MarketAnalysis {
         val minus = mutableListOf<Double>()
         val ranges = mutableListOf<Double>()
         for (i in 1 until b.size) {
+            // High/low sudah dikonversi dari -Y: kenaikan nilai berarti kenaikan harga.
             val up = b[i].high - b[i - 1].high
             val down = b[i - 1].low - b[i].low
             plus.add(if (up > down && up > 0.0) up else 0.0)
