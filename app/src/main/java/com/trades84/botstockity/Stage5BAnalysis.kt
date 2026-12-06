@@ -86,17 +86,17 @@ object Stage5BAnalysis {
             else -> "Netral"
         }
         val pivotText = recent.joinToString("; ") { p ->
-            "c§{p.index + 1}[H=§{if (p.high.isFinite()) fmt(p.high) else "—"}, L=§{if (p.low.isFinite()) fmt(p.low) else "—"}]"
+            "c${p.index + 1}[H=${if (p.high.isFinite()) fmt(p.high) else "—"}, L=${if (p.low.isFinite()) fmt(p.low) else "—"}]"
         }.ifBlank { "belum terbentuk (perlu 2 candle kiri/kanan)" }
-        val detail = "Pivot terakhir: §{pivotText}\nStruktur: bullish=§{bullish} bearish=§{bearish} pembanding=§{comparisons}\n" +
-            "Breakout: §{when { upBreak -> "atas"; downBreak -> "bawah"; else -> "tidak ada" }}\nATR: §{fmt(atr)}\n" +
-            "Strength: §{fmt(strength)}\nDampak: §{fmt(strength * 0.20 / 2)}\nBobot: 20%"
+        val detail = "Pivot terakhir: ${pivotText}\nStruktur: bullish=${bullish} bearish=${bearish} pembanding=${comparisons}\n" +
+            "Breakout: ${when { upBreak -> "atas"; downBreak -> "bawah"; else -> "tidak ada" }}\nATR: ${fmt(atr)}\n" +
+            "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.20 / 2)}\nBobot: 20%"
         return reading(strength, label, 0.20, detail)
     }
 
     private fun supportResistance(bars: List<Bar>, pivots: List<Pivot>, atr: Double): FactorReading {
         if (bars.size < 6 || pivots.isEmpty()) return reading(0.0, "Tanpa zona", 0.15,
-            "Pivot/zona belum terbentuk\nATR: §{fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
+            "Pivot/zona belum terbentuk\nATR: ${fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
         val tolerance = atr * 0.30
         val raw = buildList {
             pivots.forEach { p ->
@@ -122,7 +122,7 @@ object Stage5BAnalysis {
             zone.copy(touches = touches)
         }.filter { it.touches >= 2 }
         if (counted.isEmpty()) return reading(0.0, "Tanpa zona", 0.15,
-            "Tidak ada zona dengan minimal 2 sentuhan\nToleransi zona: §{fmt(tolerance)} (§{fmt(tolerance / atr)} ATR)\nATR: §{fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
+            "Tidak ada zona dengan minimal 2 sentuhan\nToleransi zona: ${fmt(tolerance)} (${fmt(tolerance / atr)} ATR)\nATR: ${fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
         val last = bars.last()
         val previous = bars.getOrNull(bars.lastIndex - 1)
         val candidates = counted.map { zone ->
@@ -130,7 +130,7 @@ object Stage5BAnalysis {
             Triple(zone, distance / atr, zone.touches)
         }.filter { it.second <= 1.5 }.sortedBy { it.second }
         if (candidates.isEmpty()) return reading(0.0, "Tanpa zona", 0.15,
-            "Harga lebih jauh dari 1.5 ATR dari zona\nZona valid: §{counted.size}\nATR: §{fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
+            "Harga lebih jauh dari 1.5 ATR dari zona\nZona valid: ${counted.size}\nATR: ${fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
         val (zone, distanceAtr, touches) = candidates.first()
         val aboveResistance = zone.kind == "resistance" &&
             // Harga relatif = -Y: dua close di atas batas atas resistance mengonfirmasi breakout bullish.
@@ -159,13 +159,13 @@ object Stage5BAnalysis {
             else tanh(rawStrength * 1.35).coerceIn(-1.0, 1.0)
         val label = when {
             aboveResistance || belowSupport -> "Breakout"
-            zone.kind == "resistance" -> "Dekat resistance (§{touches}x)"
-            else -> "Dekat support (§{touches}x)"
+            zone.kind == "resistance" -> "Dekat resistance (${touches}x)"
+            else -> "Dekat support (${touches}x)"
         }
-        val detail = "Zona: §{zone.kind}\nNilai tengah: §{fmt(zone.center)}\nRentang: §{fmt(zone.lower)} – §{fmt(zone.upper)}\n" +
-            "Sentuhan: §{touches}x\nJarak: §{fmt(distanceAtr)} ATR\nATR: §{fmt(atr)}\n" +
-            "Penolakan: §{if (rejectionResistance || rejectionSupport) "ya" else "tidak"}\n" +
-            "Strength: §{fmt(strength)}\nDampak: §{fmt(strength * 0.15 / 2)}\nBobot: 15%"
+        val detail = "Zona: ${zone.kind}\nNilai tengah: ${fmt(zone.center)}\nRentang: ${fmt(zone.lower)} – ${fmt(zone.upper)}\n" +
+            "Sentuhan: ${touches}x\nJarak: ${fmt(distanceAtr)} ATR\nATR: ${fmt(atr)}\n" +
+            "Penolakan: ${if (rejectionResistance || rejectionSupport) "ya" else "tidak"}\n" +
+            "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.15 / 2)}\nBobot: 15%"
         return reading(strength, label, 0.15, detail)
     }
 
