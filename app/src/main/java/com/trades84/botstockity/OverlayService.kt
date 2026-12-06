@@ -274,6 +274,7 @@ class OverlayService : Service() {
                     var screenshotCallMs = 0L
                     val completed = AtomicBoolean(false)
                     lateinit var timeout: Runnable
+                    lateinit var processingTimeout: Runnable
                     fun reattachPanel() {
                         if (panel === target && target.parent == null) {
                             try {
@@ -288,6 +289,7 @@ class OverlayService : Service() {
                             return
                         }
                         handler.removeCallbacks(timeout)
+                        handler.removeCallbacks(processingTimeout)
                         reattachPanel()
                         val hiddenMs = if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
@@ -323,11 +325,26 @@ class OverlayService : Service() {
                     timeout = Runnable {
                         finishCapture(null, "tidak ada respons dari API screenshot dalam 2 detik", SystemClock.elapsedRealtime() - scanStartedAt)
                     }
+                    processingTimeout = Runnable {
+                        finishCapture(null, "API screenshot merespons, tetapi pemrosesan gambar tidak selesai dalam 8 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                    }
                     handler.postDelayed(timeout, 2000L)
-                    service.captureDisplay(onScreenshotReady = { apiMs ->
-                        handler.post { screenshotCallMs = apiMs; reattachPanel() }
-                    }) { bitmap, failure, captureCallMs ->
-                        handler.post { finishCapture(bitmap, failure, captureCallMs) }
+                    try {
+                        service.captureDisplay(onScreenshotReady = { apiMs ->
+                            handler.post {
+                                // Timeout 2 detik hanya untuk menunggu respons API, bukan penyalinan Bitmap.
+                                handler.removeCallbacks(timeout)
+                                screenshotCallMs = apiMs
+                                reattachPanel()
+                                if (!completed.get()) handler.postDelayed(processingTimeout, 8000L)
+                            }
+                        }) { bitmap, failure, captureCallMs ->
+                            handler.post { finishCapture(bitmap, failure, captureCallMs) }
+                        }
+                    } catch (e: Exception) {
+                        handler.post {
+                            finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                        }
                     }
                 }
             }
