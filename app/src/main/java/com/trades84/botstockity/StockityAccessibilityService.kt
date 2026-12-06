@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 class StockityAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
+    @Volatile private var lastSuccessfulReadAt = 0L
     private var lastStatus: String? = null
     private var lastMarket: String? = null
     private var lastMarketPackage: String? = null
@@ -88,15 +89,16 @@ class StockityAccessibilityService : AccessibilityService() {
         lastBuyTime = extractClock(lines, "Waktu untuk membeli")
         lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
         status("Market terbaca")
+        lastSuccessfulReadAt = android.os.SystemClock.elapsedRealtime()
         val fingerprint = parsed.market + "|" + parsed.payout + "|" + lastBuyTime + "|" + lastExpiryTime
-        if (fingerprint != lastMarket) {
-            lastMarket = fingerprint
-            sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
-                .putExtra("market", parsed.market)
-                .putExtra("payout", parsed.payout)
-                .putExtra("buy_time", lastBuyTime)
-                .putExtra("expiry_time", lastExpiryTime))
-        }
+        lastMarket = fingerprint
+        // Broadcast tiap pembacaan sukses agar UI dapat menghitung umur data secara akurat.
+        sendBroadcast(Intent(ACTION_MARKET).setPackage(packageName)
+            .putExtra("market", parsed.market)
+            .putExtra("payout", parsed.payout)
+            .putExtra("buy_time", lastBuyTime)
+            .putExtra("expiry_time", lastExpiryTime)
+            .putExtra("read_at", lastSuccessfulReadAt))
     }
 
 
@@ -105,9 +107,10 @@ class StockityAccessibilityService : AccessibilityService() {
         return lastBuyTime to lastExpiryTime
     }
 
-    fun captureDisplay(callback: (Bitmap?, String?) -> Unit) {
+    fun captureDisplay(callback: (Bitmap?, String?, Long) -> Unit) {
+        val invocationAt = android.os.SystemClock.elapsedRealtime()
         if (android.os.Build.VERSION.SDK_INT < 30) {
-            callback(null, "API screenshot tidak didukung (perlu Android 11+)")
+            callback(null, "API screenshot tidak didukung (perlu Android 11+)", android.os.SystemClock.elapsedRealtime() - invocationAt)
             return
         }
         try {
@@ -118,10 +121,21 @@ class StockityAccessibilityService : AccessibilityService() {
                         hardware = screenshot.hardwareBuffer
                         val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
                         if (wrapped == null) {
-                            callback(null, "Bitmap kosong dari layanan screenshot")
+                            callback(null, "Bitmap kosong dari layanan screenshot", android.os.SystemClock.elapsedRealtime() - invocationAt)
                             return
                         }
-                        callback(wrapped.copy(Bitmap.Config.ARGB_8888, false), null)
+                        // Salin bitmap di worker agar callback screenshot/main thread tidak tertahan proses piksel.
+                        Thread({
+                            try {
+                                val copy = wrapped.copy(Bitmap.Config.ARGB_8888, false)
+                                handler.post { callback(copy, if (copy == null) "Gagal menyalin bitmap tangkapan" else null, android.os.SystemClock.elapsedRealtime() - invocationAt) }
+                            } catch (e: Exception) {
+                                handler.post { callback(null, "Gagal mengolah bitmap: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt) }
+                            } finally {
+                                hardware?.close()
+                            }
+                        }, "ScreenshotBitmapCopy").start()
+                        hardware = null
                     } catch (_: Exception) {
                         callback(null, "Gagal mengolah bitmap tangkapan")
                     } finally {
@@ -137,13 +151,13 @@ class StockityAccessibilityService : AccessibilityService() {
                         ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "Layar Stockity menolak tangkapan (secure window)"
                         else -> "Screenshot gagal (kode $errorCode)"
                     }
-                    callback(null, reason)
+                    callback(null, reason, android.os.SystemClock.elapsedRealtime() - invocationAt)
                 }
             })
         } catch (_: SecurityException) {
-            callback(null, "Izin layanan aksesibilitas belum diberikan")
+            callback(null, "Izin layanan aksesibilitas belum diberikan", android.os.SystemClock.elapsedRealtime() - invocationAt)
         } catch (_: Exception) {
-            callback(null, "API screenshot tidak tersedia pada perangkat ini")
+            callback(null, "API screenshot tidak tersedia pada perangkat ini", android.os.SystemClock.elapsedRealtime() - invocationAt)
         }
     }
 
