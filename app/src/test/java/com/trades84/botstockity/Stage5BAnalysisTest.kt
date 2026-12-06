@@ -34,7 +34,7 @@ class Stage5BAnalysisTest {
             else listOf(203.0, 202.0, 201.5, 202.0, 202.5)
         }
         values += if (breakout) {
-            if (resistance) listOf(199.7, 199.8) else listOf(200.3, 200.2)
+            if (resistance) listOf(200.0, 200.1) else listOf(200.0, 199.9)
         } else if (rejection) {
             if (resistance) listOf(198.2, 198.4) else listOf(201.8, 201.6)
         } else {
@@ -54,11 +54,11 @@ class Stage5BAnalysisTest {
             "HH/HL" to eval(wave(true)), "LH/LL" to eval(wave(false)),
             "datar" to eval(List(40) { 200.0 }),
             "acak" to eval(run { var p = 200.0; val r = Random(7319); List(40) { p += r.nextDouble(-1.5, 1.5); p } }),
-            "resistance_3x" to eval(rangeSeries(true)), "support_3x" to eval(rangeSeries(false)),
+            "resistance_3x" to eval(rangeSeries(true)), "support_3x" to eval(rangeSeries(true).map { 400.0 - it }, mirror = true),
             "breakout_resistance" to eval(rangeSeries(true, breakout = true)),
-            "breakdown_support" to eval(rangeSeries(false, breakout = true)),
+            "breakdown_support" to eval(rangeSeries(true, breakout = true).map { 400.0 - it }, mirror = true),
             "rejection_resistance" to eval(rangeSeries(true, rejection = true)),
-            "rejection_support" to eval(rangeSeries(false, rejection = true)),
+            "rejection_support" to eval(rangeSeries(true, rejection = true).map { 400.0 - it }, mirror = true),
             "tanpa_zona" to eval(List(40) { 200.0 + it * 0.2 })
         )
         println("STAGE5B | case | PA strength/BUY/label | SR strength/BUY/label")
