@@ -151,8 +151,8 @@ object Stage5BAnalysis {
             belowSupport -> -0.95
             rejectionResistance -> -0.80
             rejectionSupport -> 0.80
-            zone.kind == "resistance" && last.close <= zone.center -> -proximity * zonePower
-            zone.kind == "support" && last.close >= zone.center -> proximity * zonePower
+            zone.kind == "resistance" -> -proximity * zonePower
+            zone.kind == "support" -> proximity * zonePower
             else -> 0.0
         }
         val strength = if (aboveResistance || belowSupport || rejectionResistance || rejectionSupport) rawStrength
