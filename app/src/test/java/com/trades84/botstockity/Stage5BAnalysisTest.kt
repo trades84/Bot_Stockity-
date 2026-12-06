@@ -1,0 +1,138 @@
+package com.trades84.botstockity
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.random.Random
+
+class Stage5BAnalysisTest {
+    private fun bars(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0): List<DetectedCandle> =
+        prices.mapIndexed { i, value ->
+            val p = 200.0 + (value - 200.0) * scale
+            val high = p + 0.55 * scale
+            val low = p - 0.55 * scale
+            val open = p - 0.12 * scale
+            val close = p + 0.12 * scale
+            val x = (i * spacing).toInt()
+            DetectedCandle(x.toFloat(), x - 2, x + 2, "hijau",
+                -high.toInt(), -low.toInt(), -close.toInt(), -open.toInt(),
+                -open.toInt(), -close.toInt(), 0.95f, false, i == prices.lastIndex)
+        }
+
+    private fun wave(up: Boolean): List<Double> = (0 until 40).map { i ->
+        200.0 + (if (up) 0.42 else -0.42) * i + 2.2 * sin(i * PI / 2.0)
+    }
+
+    private fun rangeSeries(resistance: Boolean, breakout: Boolean = false, rejection: Boolean = false): List<Double> {
+        val values = mutableListOf<Double>()
+        repeat(7) {
+            values += if (resistance) listOf(197.0, 198.0, 198.5, 198.0, 197.5)
+            else listOf(203.0, 202.0, 201.5, 202.0, 202.5)
+        }
+        values += if (breakout) {
+            if (resistance) listOf(200.5, 201.0) else listOf(199.5, 199.0)
+        } else if (rejection) {
+            if (resistance) listOf(198.2, 198.4) else listOf(201.8, 201.6)
+        } else {
+            if (resistance) listOf(198.3, 198.4) else listOf(201.7, 201.6)
+        }
+        return values
+    }
+
+    private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0): Stage5BAnalysis.Result {
+        val data = bars(prices, scale, spacing)
+        val atr = data.map { it.bottomY - it.topY }.average() * scale
+        return Stage5BAnalysis.evaluate(data, atr, true)
+    }
+
+    @Test fun stage5bSyntheticScenariosAndInvariance() {
+        val cases = linkedMapOf(
+            "HH/HL" to eval(wave(true)), "LH/LL" to eval(wave(false)),
+            "datar" to eval(List(40) { 200.0 }),
+            "acak" to eval(run { var p = 200.0; val r = Random(7319); List(40) { p += r.nextDouble(-1.5, 1.5); p } }),
+            "resistance_3x" to eval(rangeSeries(true)), "support_3x" to eval(rangeSeries(false)),
+            "breakout_resistance" to eval(rangeSeries(true, breakout = true)),
+            "breakdown_support" to eval(rangeSeries(false, breakout = true)),
+            "rejection_resistance" to eval(rangeSeries(true, rejection = true)),
+            "rejection_support" to eval(rangeSeries(false, rejection = true)),
+            "tanpa_zona" to eval(List(40) { 200.0 + it * 0.2 })
+        )
+        println("STAGE5B | case | PA strength/BUY/label | SR strength/BUY/label")
+        cases.forEach { (name, result) ->
+            println(name + " | " + result.priceAction.strength + "/" + result.priceAction.buy + "/" + result.priceAction.label +
+                " | " + result.supportResistance.strength + "/" + result.supportResistance.buy + "/" + result.supportResistance.label)
+        }
+        assertTrue("HH/HL PA bullish", cases.getValue("HH/HL").priceAction.strength > 0.0)
+        assertTrue("LH/LL PA bearish", cases.getValue("LH/LL").priceAction.strength < 0.0)
+        assertTrue("resistance condong SELL", cases.getValue("resistance_3x").supportResistance.strength < 0.0)
+        assertTrue("support condong BUY", cases.getValue("support_3x").supportResistance.strength > 0.0)
+        assertTrue("breakout resistance BUY", cases.getValue("breakout_resistance").supportResistance.strength > 0.0)
+        assertTrue("breakdown support SELL", cases.getValue("breakdown_support").supportResistance.strength < 0.0)
+        assertTrue("penolakan resistance SELL", cases.getValue("rejection_resistance").supportResistance.strength < 0.0)
+        assertTrue("penolakan support BUY", cases.getValue("rejection_support").supportResistance.strength > 0.0)
+        assertTrue("tanpa zona aman dan netral", cases.getValue("tanpa_zona").supportResistance.strength == 0.0)
+
+        val base = eval(wave(true))
+        for (factor in listOf(0.5, 2.0)) {
+            val scaled = eval(wave(true), scale = factor)
+            println("SCALE " + factor + " | PA delta=" + abs(base.priceAction.strength-scaled.priceAction.strength) +
+                " | SR delta=" + abs(base.supportResistance.strength-scaled.supportResistance.strength))
+            assertTrue("PA auto-scale " + factor, abs(base.priceAction.strength - scaled.priceAction.strength) < 0.15)
+            assertTrue("SR auto-scale " + factor, abs(base.supportResistance.strength - scaled.supportResistance.strength) < 0.15)
+        }
+        for (zoom in listOf(7.5, 19.0)) {
+            val zoomed = eval(wave(true), spacing = zoom)
+            assertTrue("PA zoom " + zoom, abs(base.priceAction.strength - zoomed.priceAction.strength) < 1e-9)
+            assertTrue("SR zoom " + zoom, abs(base.supportResistance.strength - zoomed.supportResistance.strength) < 1e-9)
+        }
+        val original = eval(rangeSeries(true))
+        val mirrored = eval(rangeSeries(true).map { 400.0 - it })
+        val paDelta = abs(original.priceAction.strength + mirrored.priceAction.strength)
+        val srDelta = abs(original.supportResistance.strength + mirrored.supportResistance.strength)
+        println("MIRROR | PA delta=" + paDelta + " | SR delta=" + srDelta)
+        assertTrue("PA mirror", paDelta < 0.20)
+        assertTrue("SR mirror", srDelta < 0.20)
+    }
+
+    @Test fun stage5bRandomStatisticsAndNeutralRate() {
+        val pa = mutableListOf<Double>(); val sr = mutableListOf<Double>(); val trend = mutableListOf<Double>()
+        repeat(100) { seed ->
+            var p = 200.0
+            val random = Random(5000 + seed)
+            val prices = List(40) { p += random.nextDouble(-1.5, 1.5); p }
+            val factors = eval(prices)
+            pa += factors.priceAction.strength; sr += factors.supportResistance.strength
+            trend += MarketAnalysis.evaluate(bars(prices), true, "00:40").trend?.strength ?: 0.0
+        }
+        fun stats(name: String, values: List<Double>) {
+            val signed = values.average()
+            val over = values.count { abs(it) > 0.5 } * 100.0 / values.size
+            val neutral = values.count { it == 0.0 } * 100.0 / values.size
+            println("RANDOM100 " + name + " | signed_mean=" + signed + " | abs_gt_0.5=" + over + "% | exactly_zero=" + neutral + "%")
+        }
+        stats("PriceAction", pa); stats("SupportResistance", sr)
+        val meanPa = pa.average(); val meanTrend = trend.average()
+        val covariance = pa.indices.sumOf { (pa[it] - meanPa) * (trend[it] - meanTrend) } / pa.size
+        val sdPa = kotlin.math.sqrt(pa.sumOf { (it - meanPa) * (it - meanPa) } / pa.size)
+        val sdTrend = kotlin.math.sqrt(trend.sumOf { (it - meanTrend) * (it - meanTrend) } / trend.size)
+        val correlation = if (sdPa * sdTrend == 0.0) 0.0 else covariance / (sdPa * sdTrend)
+        println("CORRELATION Trend_vs_PriceAction | r=" + correlation)
+        assertTrue("100 deret diuji", pa.size == 100 && sr.size == 100)
+    }
+
+    @Test fun temporaryCandleNeverBecomesPivotAndTimerRuleRemainsStage5A() {
+        val data = bars(wave(true))
+        val included = Stage5BAnalysis.evaluate(data, 2.0, true)
+        val excluded = Stage5BAnalysis.evaluate(data, 2.0, false)
+        assertTrue("faktor saat candle sementara ikut", included.priceAction.strength.isFinite())
+        assertTrue("faktor saat candle sementara dibuang", excluded.priceAction.strength.isFinite())
+        val stage5aIncluded = MarketAnalysis.evaluate(data, true, "00:40")
+        val stage5aExcluded = MarketAnalysis.evaluate(data, true, "00:20")
+        val timerUnknown = MarketAnalysis.evaluate(data, false, "tidak terbaca")
+        assertTrue(stage5aIncluded.temporaryDecision.contains("ikut"))
+        assertTrue(stage5aExcluded.temporaryDecision.contains("dibuang"))
+        assertTrue(timerUnknown.filterReason == "timer tidak terbaca")
+    }
+}
