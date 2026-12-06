@@ -79,8 +79,8 @@ object MarketAnalysis {
             rsi(closes.take(end + 1), 7)
         }
         val rsi = rsiSamples.average()
-        // Pemetaan lebih landai: denominator 25 menjaga tren jelas tetap kuat tanpa cepat jenuh.
-        val momentumStrength = tanh((rsi - 50.0) / 25.0).coerceIn(-1.0, 1.0)
+        // Pemetaan lebih landai: denominator 30 menjaga tren jelas tetap kuat tanpa cepat jenuh.
+        val momentumStrength = tanh((rsi - 50.0) / 30.0).coerceIn(-1.0, 1.0)
         val momentumLabel = when {
             rsi >= 90.0 || rsi <= 10.0 -> "Jenuh"
             momentumStrength > 0 -> "Bullish"
