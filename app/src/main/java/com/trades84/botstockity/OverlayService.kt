@@ -324,8 +324,8 @@ class OverlayService : Service() {
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
             (header.getChildAt(1) as TextView).setOnLongClickListener {
                 val m = resources.displayMetrics; val d = m.density; val available = root.height; val content = body.height
-                AlertDialog.Builder(this@OverlayService).setTitle("Debug Layout")
-                    .setMessage("Layar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$lastScanDebug\n\n$layoutAuditSummary")
+                AlertDialog.Builder(this@OverlayService).setTitle("Debug SCAN")
+                    .setMessage("$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\nLayar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$layoutAuditSummary")
                     .setPositiveButton("Tutup", null).show(); true
             }
         } else {
