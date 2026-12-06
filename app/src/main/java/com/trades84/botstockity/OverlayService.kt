@@ -62,6 +62,10 @@ class OverlayService : Service() {
     private var lastScanDebug = "SCAN belum dijalankan"
     private var layoutAuditSummary = "Audit belum berjalan"
     private val marketFilterViews = mutableMapOf<String, TextView>()
+    private val factorValueViews = mutableMapOf<String, TextView>()
+    private val factorLabelViews = mutableMapOf<String, TextView>()
+    private val factorDetails = mutableMapOf<String, String>()
+    private var lastAnalysis: MarketAnalysisResult? = null
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
@@ -137,6 +141,9 @@ class OverlayService : Service() {
         captureStatusView = null
         captureThumbnail = null
         marketFilterViews.clear()
+        factorValueViews.clear()
+        factorLabelViews.clear()
+        factorDetails.clear()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -192,10 +199,10 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to "Belum dipindai", "Price Action" to "Belum dipindai", "Support / Resistance" to "Belum dipindai", "Momentum" to "Belum dipindai", "Candlestick" to "Belum dipindai", "Bollinger + EMA" to "Belum dipindai")
+                val factors = listOf("Trend" to true, "Price Action" to false, "Support / Resistance" to false, "Momentum" to true, "Candlestick" to false, "Bollinger + EMA" to false)
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
-                    pair.forEach { (name, label) -> row.addView(factorTile(name, label, compact), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
                     addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }
             }
@@ -207,7 +214,7 @@ class OverlayService : Service() {
                 val left = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
                 val right = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL }
                 addFactor(left, "Status", marketStatusLabel()).also { marketFilterViews["status"] = it }
-                addFactor(left, "Umur candle", if (marketActive) age else "—").also { marketFilterViews["age"] = it }
+                addFactor(left, "Sementara", lastAnalysis?.temporaryDecision ?: if (marketActive) "Menunggu SCAN" else "—").also { marketFilterViews["temporary"] = it }
                 addFactor(right, "Kedaluwarsa", if (marketActive) expiryTime else "—").also { marketFilterViews["expiry"] = it }
                 addFactor(right, "Durasi jika beli sekarang", if (marketActive) expiryTime else "—").also { marketFilterViews["duration"] = it }
                 row.addView(left, LinearLayout.LayoutParams(0, -1, 1f).apply { marginEnd = dp(5) })
@@ -322,6 +329,9 @@ class OverlayService : Service() {
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
+                                lastAnalysis = MarketAnalysis.evaluate(detection.candles, detection.timerReadable, buyTime)
+                                applyStage5A(lastAnalysis!!)
+                                Log.i("BotStockityStage5A", stage5ALog(lastAnalysis!!, detection.candles.size))
                                 Log.i("BotStockityCandleValidation", detectionValidation)
                                 if (detection.annotated != null) {
                                     val annotated = detection.annotated
@@ -716,15 +726,50 @@ class OverlayService : Service() {
         addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
     }
-    private fun factorTile(name: String, label: String, compact: Boolean) = LinearLayout(this).apply {
+    private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; setPadding(dp(4), dp(2), dp(4), dp(2))
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
         addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text("BUY -- | SELL --", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(label, 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if (compact) View.GONE else View.VISIBLE })
-        setOnClickListener { AlertDialog.Builder(this@OverlayService).setTitle(name).setMessage("Label: $label\nDampak: belum tersedia sebelum hasil analisis diisi\nBobot: mengikuti konfigurasi faktor").setPositiveButton("Tutup", null).show() }
+        val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
+        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if (compact || !active) View.GONE else View.VISIBLE }
+        factorValueViews[name] = value; factorLabelViews[name] = label
+        addView(value); addView(label)
+        if (active) updateFactorTile(name, lastAnalysis)
+        setOnClickListener {
+            if (active) AlertDialog.Builder(this@OverlayService).setTitle(name)
+                .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
+                .setPositiveButton("Tutup", null).show()
+        }
     }
+
+    private fun updateFactorTile(name: String, result: MarketAnalysisResult?) {
+        val reading = when (name) { "Trend" -> result?.trend; "Momentum" -> result?.momentum; else -> null }
+        val value = factorValueViews[name] ?: return
+        val label = factorLabelViews[name]
+        if (reading == null) {
+            value.text = "BUY -- | SELL --"; label?.text = "Belum dipindai"
+            factorDetails[name] = "Data candle belum cukup untuk menghitung faktor."
+            return
+        }
+        value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        label?.text = reading.label
+        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
+            "\\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
+            "\\nBobot: ${(reading.weight * 100).toInt()}%"
+    }
+
+    private fun applyStage5A(result: MarketAnalysisResult) {
+        updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
+        marketFilterViews["status"]?.text = if (result.filterPassed) "Lolos" else "WAIT • ${result.filterReason}"
+        marketFilterViews["temporary"]?.text = result.temporaryDecision
+    }
+
+    private fun stage5ALog(result: MarketAnalysisResult, detectedCount: Int): String =
+        "waktu=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}, candle=${result.candleCount}/${detectedCount}, " +
+            "umur=${result.candleAgeSeconds?.toString() ?: "tidak terbaca"}, sementara=${result.temporaryDecision}, " +
+            "trend=${result.trend?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
+            "momentum=${result.momentum?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, filter=${result.filterReason}"
 
     private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
         val valueView = text(value, 11, MUTED).apply { gravity = Gravity.END }
