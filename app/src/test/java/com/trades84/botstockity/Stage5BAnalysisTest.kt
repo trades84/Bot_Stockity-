@@ -27,7 +27,9 @@ class Stage5BAnalysisTest {
 
     private fun rangeSeries(resistance: Boolean, breakout: Boolean = false, rejection: Boolean = false): List<Double> {
         val values = mutableListOf<Double>()
-        repeat(7) {
+        // 23 candle awal membentuk rentang jauh; tiga puncak/lembah berikutnya memberi tepat 3 sentuhan.
+        repeat(23) { values += if (resistance) 195.0 else 205.0 }
+        repeat(3) {
             values += if (resistance) listOf(197.0, 198.0, 198.5, 198.0, 197.5)
             else listOf(203.0, 202.0, 201.5, 202.0, 202.5)
         }
