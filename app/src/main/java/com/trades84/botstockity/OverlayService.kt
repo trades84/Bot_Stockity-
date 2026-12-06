@@ -243,18 +243,34 @@ class OverlayService : Service() {
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
                     }
-                    service.captureDisplay { bitmap, failure, captureCallMs ->
+                    var hiddenMsAtReattach = -1L
+                    var screenshotCallMs = 0L
+                    fun reattachPanel() {
+                        if (panel === target && target.parent == null) {
+                            try {
+                                wm.addView(target, params)
+                                hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
+                            } catch (e: Exception) {
+                                Log.e("BotStockityCapture", "Gagal memasang kembali panel", e)
+                            }
+                        }
+                    }
+                    service.captureDisplay(onScreenshotReady = { apiMs ->
+                        handler.post {
+                            screenshotCallMs = apiMs
+                            reattachPanel()
+                        }
+                    }) { bitmap, failure, captureCallMs ->
                         handler.post {
                             var resultBitmap = bitmap?.takeUnless { it.isRecycled }
-                            try { if (panel === target && target.parent == null) wm.addView(target, params) }
-                            catch (e: Exception) { Log.e("BotStockityCapture", "Gagal memasang kembali panel", e); resultBitmap = null }
-                            val hiddenMs = SystemClock.elapsedRealtime() - hiddenAt
+                            reattachPanel()
+                            val hiddenMs = if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
                             val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                             val resultText = if (resultBitmap != null) "OK ${resultBitmap.width}x${resultBitmap.height} • ${captureCallMs} ms"
                                 else "GAGAL: ${failure ?: "Panel gagal dipasang kembali atau bitmap kosong"}"
                             captureBitmap?.takeUnless { it.isRecycled }?.recycle()
                             captureBitmap = resultBitmap; captureResultText = resultText
-                            lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Pemanggilan tangkap layar: ${captureCallMs} ms • Total SCAN: ${totalMs} ms"
+                            lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Pemanggilan tangkap layar: ${if (screenshotCallMs > 0L) screenshotCallMs else captureCallMs} ms • Total SCAN: ${totalMs} ms"
                             bindCaptureResult()
                             Log.i("BotStockityCapture", resultText)
                             Log.i("BotStockityScanTiming", lastScanDebug)
