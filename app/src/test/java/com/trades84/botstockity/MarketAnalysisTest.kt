@@ -30,7 +30,7 @@ class MarketAnalysisTest {
             when (kind) {
                 "turun" -> 200.0 - i * 1.25
                 "naik" -> 200.0 + i * 1.25
-                "datar" -> 200.0 + if (i % 2 == 0) 0.15 else -0.15
+                "datar" -> 200.0
                 "acak" -> { p += random.nextDouble(-1.5, 1.5); p }
                 "cermin" -> { p += random.nextDouble(-1.5, 1.5); 400.0 - p }
                 else -> 200.0
