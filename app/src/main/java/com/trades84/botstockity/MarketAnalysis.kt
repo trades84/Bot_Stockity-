@@ -113,14 +113,24 @@ object MarketAnalysis {
     }
     private fun calculateAdx(b: List<Bar>): Double {
         if (b.size < 16) return 0.0
-        val dx = (1 until b.size).map { i ->
-            val up = b[i].high - b[i - 1].high; val down = b[i - 1].low - b[i].low
-            val plus = if (up > down && up > 0) up else 0.0
-            val minus = if (down > up && down > 0) down else 0.0
-            val tr = max(b[i].high - b[i].low, max(abs(b[i].high - b[i - 1].close),
-                abs(b[i].low - b[i - 1].close))).coerceAtLeast(1e-9)
-            val p = plus / tr * 100; val m = minus / tr * 100
-            abs(p - m) / (p + m).coerceAtLeast(1e-9) * 100
+        val plus = mutableListOf<Double>()
+        val minus = mutableListOf<Double>()
+        val ranges = mutableListOf<Double>()
+        for (i in 1 until b.size) {
+            val up = b[i].high - b[i - 1].high
+            val down = b[i - 1].low - b[i].low
+            plus.add(if (up > down && up > 0.0) up else 0.0)
+            minus.add(if (down > up && down > 0.0) down else 0.0)
+            ranges.add(max(b[i].high - b[i].low, max(abs(b[i].high - b[i - 1].close),
+                abs(b[i].low - b[i - 1].close))))
+        }
+        val dx = (13 until plus.size).map { i ->
+            val p = plus.subList(i - 13, i + 1).sum()
+            val m = minus.subList(i - 13, i + 1).sum()
+            val tr = ranges.subList(i - 13, i + 1).sum().coerceAtLeast(1e-9)
+            val pdi = p / tr * 100.0
+            val mdi = m / tr * 100.0
+            abs(pdi - mdi) / (pdi + mdi).coerceAtLeast(1e-9) * 100.0
         }
         return dx.takeLast(14).average()
     }
