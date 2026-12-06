@@ -286,7 +286,7 @@ class OverlayService : Service() {
                             if (reason == null) {
                                 val saved = saveCaptureToGallery(resultBitmap)
                                 if (saved.first == null) reason = saved.second
-                                else lastCaptureFile = saved.first!!
+                                else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
                             }
                         }
                         val resultText = if (resultBitmap != null && reason == null) {
@@ -297,7 +297,10 @@ class OverlayService : Service() {
                             "GAGAL: ${reason ?: "hasil tangkapan tidak tersedia"}"
                         }
                         captureBitmap?.takeUnless { it.isRecycled }?.recycle()
-                        captureBitmap = resultBitmap?.let { Bitmap.createScaledBitmap(it, dp(62), (dp(62) * it.height / it.width).coerceAtLeast(1), true) }
+                        captureBitmap = resultBitmap?.let { source ->
+                            Bitmap.createScaledBitmap(source, dp(62), (dp(62) * source.height / source.width).coerceAtLeast(1), true)
+                                .also { if (it !== source) source.recycle() }
+                        }
                         captureResultText = resultText
                         lastScanDebug = "Panel tersembunyi: ${hiddenMs} ms • Waktu tangkap: ${captureMs} ms • Total SCAN: ${totalMs} ms • File: $lastCaptureFile"
                         bindCaptureResult()
