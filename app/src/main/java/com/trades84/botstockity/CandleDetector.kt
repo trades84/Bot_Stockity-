@@ -187,7 +187,7 @@ object CandleDetector {
             if (showNumber) {
                 var labelY = (candle.topY - 4).coerceAtLeast(10).toFloat()
                 if (abs(labelY - previousLabelY) < 11f) labelY = previousLabelY - 11f
-                if (labelY < 10f) labelY = (candle.bottomY + 12).coerceAtMost((source.height - 2).toFloat())
+                if (labelY < 10f) labelY = (candle.bottomY + 12).toFloat().coerceAtMost((source.height - 2).toFloat())
                 label.color = if (candle.temporary) Color.YELLOW else Color.WHITE
                 canvas.drawText((index + 1).toString(), candle.centerX - 3f, labelY, label)
                 previousLabelY = labelY
