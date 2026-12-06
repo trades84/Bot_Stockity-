@@ -855,7 +855,7 @@ class OverlayService : Service() {
             "momentum=${result.momentum?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
             "priceAction=${result.priceAction?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
             "supportResistance=${result.supportResistance?.strength?.let { "%.4f".format(Locale.US, it) } ?: "n/a"}, " +
-            "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}
+            "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}"
 
     private fun factorNeutralStats(): String {
         if (totalFactorScans == 0) return "belum ada data"
