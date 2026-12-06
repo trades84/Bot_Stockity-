@@ -125,6 +125,8 @@ class StockityAccessibilityService : AccessibilityService() {
                             return
                         }
                         // Salin bitmap di worker agar callback screenshot/main thread tidak tertahan proses piksel.
+                        val bufferForCopy = hardware
+                        hardware = null
                         Thread({
                             try {
                                 val copy = wrapped.copy(Bitmap.Config.ARGB_8888, false)
@@ -132,10 +134,9 @@ class StockityAccessibilityService : AccessibilityService() {
                             } catch (e: Exception) {
                                 handler.post { callback(null, "Gagal mengolah bitmap: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt) }
                             } finally {
-                                hardware?.close()
+                                bufferForCopy?.close()
                             }
                         }, "ScreenshotBitmapCopy").start()
-                        hardware = null
                     } catch (_: Exception) {
                         callback(null, "Gagal mengolah bitmap tangkapan")
                     } finally {
