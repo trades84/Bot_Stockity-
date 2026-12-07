@@ -7,7 +7,7 @@ import kotlin.math.tanh
 /** Stage 5B: Price Action dan Support/Resistance dari candle yang benar-benar terlihat. */
 object Stage5BAnalysis {
     data class Result(val priceAction: FactorReading, val supportResistance: FactorReading)
-    private data class Bar(val high: Double, val low: Double, val close: Double, val index: Int)
+    private data class Bar(val high: Double, val low: Double, val open: Double, val close: Double, val index: Int)
     private data class Pivot(val index: Int, val high: Double, val low: Double)
     private data class Zone(val center: Double, val lower: Double, val upper: Double, val touches: Int, val kind: String)
 
@@ -20,8 +20,9 @@ object Stage5BAnalysis {
             // Sumbu Y terbalik: bottomY lebih besar = harga lebih rendah, maka low = -bottomY.
             val low = -candle.bottomY.toDouble()
             // Sumbu Y terbalik: closeY lebih kecil = harga lebih tinggi, maka close = -closeY.
+            val open = -candle.openY.toDouble()
             val close = -candle.closeY.toDouble()
-            Bar(high, low, close, index)
+            Bar(high, low, open, close, index)
         }
         val closedBars = bars.takeIf { visible.lastOrNull()?.temporary != true } ?: bars.dropLast(1)
         val fallbackAtr = bars.map { it.high - it.low }.filter { it > 0.0 }.average().takeIf { it.isFinite() && it > 0.0 } ?: 1.0
@@ -57,39 +58,28 @@ object Stage5BAnalysis {
         var comparisons = 0
         for (i in 1 until highPivots.size) {
             comparisons++
-            // Harga relatif = -Y: high lebih besar berarti higher-high (bullish).
             if (highPivots[i].high > highPivots[i - 1].high) bullish++
             else if (highPivots[i].high < highPivots[i - 1].high) bearish++
         }
         for (i in 1 until lowPivots.size) {
             comparisons++
-            // Harga relatif = -Y: low lebih besar berarti higher-low (bullish).
             if (lowPivots[i].low > lowPivots[i - 1].low) bullish++
             else if (lowPivots[i].low < lowPivots[i - 1].low) bearish++
         }
+        // Price Action hanya menilai struktur HH/HL versus LH/LL.
+        // Breakout zona sepenuhnya menjadi tanggung jawab Support/Resistance.
         val structure = if (comparisons == 0) 0.0 else (bullish - bearish).toDouble() / comparisons
-        val last = bars.last()
-        val previousFive = bars.takeLast(6).dropLast(1)
-        val priorHigh = previousFive.maxOfOrNull { it.high } ?: last.high
-        val priorLow = previousFive.minOfOrNull { it.low } ?: last.low
-        // Harga relatif = -Y: close lebih besar dari high sebelumnya adalah breakout ke atas.
-        val upBreak = last.close > priorHigh
-        // Harga relatif = -Y: close lebih kecil dari low sebelumnya adalah breakout ke bawah.
-        val downBreak = last.close < priorLow
-        val breakout = when { upBreak -> 1.0; downBreak -> -1.0; else -> 0.0 }
-        val normalizedStructure = tanh(structure * 1.7)
-        val strength = tanh((normalizedStructure * 0.78 + breakout * 0.22) * 1.25).coerceIn(-1.0, 1.0)
+        val strength = tanh(structure * 1.55).coerceIn(-0.85, 0.85)
         val label = when {
-            upBreak || downBreak -> "Breakout"
-            strength > 0.06 -> "Bullish"
-            strength < -0.06 -> "Bearish"
+            strength > 0.06 -> "Bullish (HH/HL)"
+            strength < -0.06 -> "Bearish (LH/LL)"
             else -> "Netral"
         }
         val pivotText = recent.joinToString("; ") { p ->
             "c${p.index + 1}[H=${if (p.high.isFinite()) fmt(p.high) else "—"}, L=${if (p.low.isFinite()) fmt(p.low) else "—"}]"
         }.ifBlank { "belum terbentuk (perlu 2 candle kiri/kanan)" }
-        val detail = "Pivot terakhir: ${pivotText}\nStruktur: bullish=${bullish} bearish=${bearish} pembanding=${comparisons}\n" +
-            "Breakout: ${when { upBreak -> "atas"; downBreak -> "bawah"; else -> "tidak ada" }}\nATR: ${fmt(atr)}\n" +
+        val detail = "Pivot terakhir: $pivotText\nStruktur: bullish=$bullish bearish=$bearish pembanding=$comparisons\n" +
+            "Breakout zona: dinilai di Support/Resistance (tidak dihitung ulang di Price Action)\nATR: ${fmt(atr)}\n" +
             "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.20 / 2)}\nBobot: 20%"
         return reading(strength, label, 0.20, detail)
     }
@@ -126,46 +116,57 @@ object Stage5BAnalysis {
         val last = bars.last()
         val previous = bars.getOrNull(bars.lastIndex - 1)
         val candidates = counted.map { zone ->
-            val distance = if (zone.kind == "resistance") abs(zone.center - last.close) else abs(last.close - zone.center)
+            val distance = abs(last.close - zone.center)
             Triple(zone, distance / atr, zone.touches)
         }.filter { it.second <= 1.5 }.sortedBy { it.second }
         if (candidates.isEmpty()) return reading(0.0, "Tanpa zona", 0.15,
             "Harga lebih jauh dari 1.5 ATR dari zona\nZona valid: ${counted.size}\nATR: ${fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
         val (zone, distanceAtr, touches) = candidates.first()
-        val aboveResistance = zone.kind == "resistance" &&
-            // Harga relatif = -Y: dua close di atas batas atas resistance mengonfirmasi breakout bullish.
-            last.close > zone.upper && previous != null && previous.close > zone.upper
-        val belowSupport = zone.kind == "support" &&
-            // Harga relatif = -Y: dua close di bawah batas bawah support mengonfirmasi breakout bearish.
-            last.close < zone.lower && previous != null && previous.close < zone.lower
-        val rejectionResistance = zone.kind == "resistance" &&
-            // Harga relatif = -Y: wick high masuk zona, tetapi close kembali di bawah zona.
-            last.high >= zone.lower && last.close < zone.lower
-        val rejectionSupport = zone.kind == "support" &&
-            // Harga relatif = -Y: wick low masuk zona, tetapi close kembali di atas zona.
-            last.low <= zone.upper && last.close > zone.upper
-        val proximity = (1.5 - distanceAtr).coerceAtLeast(0.0) / 1.5
-        val zonePower = (1.0 - kotlin.math.exp(-touches / 2.0)).coerceIn(0.0, 1.0)
-        val rawStrength = when {
-            aboveResistance -> 0.95
-            belowSupport -> -0.95
-            rejectionResistance -> -0.80
-            rejectionSupport -> 0.80
-            zone.kind == "resistance" -> -proximity * zonePower
-            zone.kind == "support" -> proximity * zonePower
-            else -> 0.0
+        val aboveResistance = zone.kind == "resistance" && last.close > zone.upper
+        val belowSupport = zone.kind == "support" && last.close < zone.lower
+        val heldBeyond = previous != null && if (zone.kind == "resistance") previous.close > zone.upper else previous.close < zone.lower
+        val breakout = (aboveResistance || belowSupport) && heldBeyond
+        val rejectionResistance = zone.kind == "resistance" && last.high >= zone.lower && last.close < zone.lower
+        val rejectionSupport = zone.kind == "support" && last.low <= zone.upper && last.close > zone.upper
+
+        // Kekuatan zona naik bertahap menurut sentuhan; tidak ada angka tetap per kategori.
+        val zonePower = (0.55 + 0.45 * (1.0 - kotlin.math.exp(-(touches - 1).coerceAtLeast(0) / 3.0))).coerceIn(0.0, 1.0)
+        val penetrationAtr = when (zone.kind) {
+            "resistance" -> ((last.close - zone.upper) / atr).coerceAtLeast(0.0)
+            else -> ((zone.lower - last.close) / atr).coerceAtLeast(0.0)
         }
-        val strength = if (aboveResistance || belowSupport || rejectionResistance || rejectionSupport) rawStrength
-            else tanh(rawStrength * 1.35).coerceIn(-1.0, 1.0)
+        val wickAtr = when (zone.kind) {
+            "resistance" -> ((last.high - zone.lower) / atr).coerceAtLeast(0.0)
+            else -> ((zone.upper - last.low) / atr).coerceAtLeast(0.0)
+        }
+        val bodyAtr = abs(last.close - last.open) / atr
+        val wickShare = wickAtr / (wickAtr + bodyAtr + 1e-9)
+        val breakoutStrength = (0.18 + 0.42 * (1.0 - kotlin.math.exp(-penetrationAtr / 0.75)) +
+            if (heldBeyond) 0.16 else 0.0) * zonePower
+        val rejectionStrength = (0.12 + 0.38 * (1.0 - kotlin.math.exp(-wickAtr / 0.65)) +
+            0.18 * wickShare) * zonePower
+        val proximity = (1.0 - distanceAtr / 1.5).coerceIn(0.0, 1.0)
+        val proximityStrength = 0.62 * proximity * zonePower
+        val direction = if (zone.kind == "resistance") 1.0 else -1.0
+        val rawStrength = when {
+            breakout -> direction * breakoutStrength
+            rejectionResistance -> -rejectionStrength
+            rejectionSupport -> rejectionStrength
+            zone.kind == "resistance" -> -proximityStrength
+            else -> proximityStrength
+        }
+        val strength = rawStrength.coerceIn(-0.85, 0.85)
         val label = when {
-            aboveResistance || belowSupport -> "Breakout"
+            breakout -> "Breakout terkonfirmasi"
+            rejectionResistance || rejectionSupport -> "Penolakan zona"
             zone.kind == "resistance" -> "Dekat resistance (${touches}x)"
             else -> "Dekat support (${touches}x)"
         }
         val detail = "Zona: ${zone.kind}\nNilai tengah: ${fmt(zone.center)}\nRentang: ${fmt(zone.lower)} – ${fmt(zone.upper)}\n" +
-            "Sentuhan: ${touches}x\nJarak: ${fmt(distanceAtr)} ATR\nATR: ${fmt(atr)}\n" +
-            "Penolakan: ${if (rejectionResistance || rejectionSupport) "ya" else "tidak"}\n" +
-            "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.15 / 2)}\nBobot: 15%"
+            "Sentuhan: ${touches}x (faktor zona ${fmt(zonePower)})\nJarak: ${fmt(distanceAtr)} ATR\n" +
+            "Penetrasi breakout: ${fmt(penetrationAtr)} ATR\nBertahan >1 candle: ${if (heldBeyond) "ya" else "tidak"}\n" +
+            "Wick masuk zona: ${fmt(wickAtr)} ATR; body: ${fmt(bodyAtr)} ATR; rasio wick: ${fmt(wickShare)}\n" +
+            "ATR: ${fmt(atr)}\nStrength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.15 / 2)}\nBobot: 15%"
         return reading(strength, label, 0.15, detail)
     }
 
