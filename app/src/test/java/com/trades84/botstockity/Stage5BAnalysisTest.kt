@@ -49,7 +49,7 @@ class Stage5BAnalysisTest {
 
     private fun eval(prices: List<Double>, scale: Double = 1.0, spacing: Double = 8.0, mirror: Boolean = false, wickBoost: Double = 0.55): Stage5BAnalysis.Result {
         val data = bars(prices, scale, spacing, mirror, wickBoost)
-        val atr = data.map { it.bottomY - it.topY }.average()
+        val atr = data.map { it.bottomYPrecise - it.topYPrecise }.average()
         return Stage5BAnalysis.evaluate(data, atr, true)
     }
 
