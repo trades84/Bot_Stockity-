@@ -15,7 +15,10 @@ data class DetectedCandle(
     val topY: Int, val bottomY: Int,
     val bodyTopY: Int, val bodyBottomY: Int,
     val openY: Int, val closeY: Int,
-    val confidence: Float, val clipped: Boolean, val temporary: Boolean
+    val confidence: Float, val clipped: Boolean, val temporary: Boolean,
+    val topYPrecise: Double = Double.NaN, val bottomYPrecise: Double = Double.NaN,
+    val bodyTopYPrecise: Double = Double.NaN, val bodyBottomYPrecise: Double = Double.NaN,
+    val openYPrecise: Double = Double.NaN, val closeYPrecise: Double = Double.NaN
 )
 
 data class CandleDetectionResult(
@@ -33,7 +36,8 @@ data class CandleDetectionResult(
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
         "min=${"%.2f".format(java.util.Locale.US, minSpacing)} px, max=${"%.2f".format(java.util.Locale.US, maxSpacing)} px, " +
-        "bertumpuk=$hasOverlap, tepiKiriTerpotong=$leftClipped, wickTerbaca=$wickCount"
+        "bertumpuk=$hasOverlap, tepiKiriTerpotong=$leftClipped, wickTerbaca=$wickCount/${candles.size} " +
+        "(${if (candles.isEmpty()) "0.0" else "%.1f".format(java.util.Locale.US, wickCount * 100.0 / candles.size)}%)"
 }
 
 object CandleDetector {
@@ -61,7 +65,8 @@ object CandleDetector {
 
         for (cx in 0 until roiWidth) for (row in 0 until roiHeight) {
             Color.colorToHSV(pixels[(top + row) * width + cx], hsv)
-            if (hsv[1] < 0.25f || hsv[2] < 0.25f) continue
+            // Wick Stockity sering hanya 1–2 px dan lebih pucat daripada body.
+            if (hsv[1] < 0.12f || hsv[2] < 0.16f) continue
             val hue = hsv[0]
             // Hijau bullish: rentang hue hijau HSV dengan toleransi saturasi/kecerahan.
             if (hue in 75f..165f) {
@@ -125,7 +130,8 @@ object CandleDetector {
             }
             val isGreen = green >= red
             val groupWidth = group.last - group.first + 1
-            val bodyThreshold = max(2, ceil(groupWidth * 0.35).toInt())
+            // Wick 1–2 kolom tidak boleh ikut dianggap body; body perlu dukungan lintas kolom.
+            val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
@@ -143,6 +149,9 @@ object CandleDetector {
                 topY = top + topRow, bottomY = top + bottomRow,
                 bodyTopY = top + bodyTop, bodyBottomY = top + bodyBottom,
                 openY = top + openY, closeY = top + closeY,
+                topYPrecise = (top + topRow).toDouble(), bottomYPrecise = (top + bottomRow).toDouble(),
+                bodyTopYPrecise = (top + bodyTop).toDouble(), bodyBottomYPrecise = (top + bodyBottom).toDouble(),
+                openYPrecise = (top + openY).toDouble(), closeYPrecise = (top + closeY).toDouble(),
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
                 clipped = group.first == left, temporary = index == groups.lastIndex
             )
@@ -161,7 +170,8 @@ object CandleDetector {
     private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float): Bitmap {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
-        val wick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f; color = Color.rgb(255, 242, 150) }
+        val wickOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.BLACK }
+        val wick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f; color = Color.rgb(255, 245, 80) }
         val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f }
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = Color.WHITE; setShadowLayer(2f, 0f, 0f, Color.BLACK) }
@@ -175,9 +185,15 @@ object CandleDetector {
             val bodyTop = min(candle.bodyTopY, candle.bodyBottomY).toFloat()
             val bodyBottom = max(candle.bodyTopY, candle.bodyBottomY).toFloat()
             // Y lebih kecil adalah harga lebih tinggi: wick atas berada di antara topY dan bodyTopY.
-            if (candle.topY < bodyTop.toInt()) canvas.drawLine(candle.centerX, candle.topY.toFloat(), candle.centerX, bodyTop, wick)
+            if (candle.topY < bodyTop.toInt()) {
+                canvas.drawLine(candle.centerX, candle.topY.toFloat(), candle.centerX, bodyTop, wickOutline)
+                canvas.drawLine(candle.centerX, candle.topY.toFloat(), candle.centerX, bodyTop, wick)
+            }
             // Y lebih besar adalah harga lebih rendah: wick bawah berada di antara bodyBottomY dan bottomY.
-            if (candle.bottomY > bodyBottom.toInt()) canvas.drawLine(candle.centerX, bodyBottom, candle.centerX, candle.bottomY.toFloat(), wick)
+            if (candle.bottomY > bodyBottom.toInt()) {
+                canvas.drawLine(candle.centerX, bodyBottom, candle.centerX, candle.bottomY.toFloat(), wickOutline)
+                canvas.drawLine(candle.centerX, bodyBottom, candle.centerX, candle.bottomY.toFloat(), wick)
+            }
             val rectTop = max(0f, bodyTop - 2f)
             val rectBottom = min((source.height - 1).toFloat(), max(bodyTop + 1f, bodyBottom + 2f))
             box.color = color
