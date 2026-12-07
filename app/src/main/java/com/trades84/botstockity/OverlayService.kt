@@ -25,6 +25,8 @@ import android.net.Uri
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 import android.view.Gravity
 import android.view.View
@@ -69,7 +71,9 @@ class OverlayService : Service() {
     private var totalFilterScans = 0
     private val filterScanCounts = mutableMapOf<String, Int>()
     private var totalFactorScans = 0
-    private val factorNeutralCounts = mutableMapOf<String, Int>()
+    private val factorZeroCounts = mutableMapOf<String, Int>()
+    private val factorScanCounts = mutableMapOf<String, Int>()
+    private var lastDetectedCandles: List<DetectedCandle> = emptyList()
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
@@ -349,6 +353,7 @@ class OverlayService : Service() {
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
                                 val detection = CandleDetector.detect(original, buyTime)
+                                lastDetectedCandles = detection.candles.toList()
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
@@ -362,7 +367,12 @@ class OverlayService : Service() {
                                 totalFactorScans++
                                 listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                     "Price Action" to lastAnalysis!!.priceAction, "Support / Resistance" to lastAnalysis!!.supportResistance)
-                                    .forEach { (name, reading) -> if (reading == null || kotlin.math.abs(reading.strength) < 0.05) factorNeutralCounts[name] = (factorNeutralCounts[name] ?: 0) + 1 }
+                                    .forEach { (name, reading) ->
+                                        if (reading != null) {
+                                            factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
+                                            if (reading.strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
+                                        }
+                                    }
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
@@ -457,7 +467,14 @@ class OverlayService : Service() {
                 val m = resources.displayMetrics; val d = m.density; val available = root.height; val content = body.height
                 AlertDialog.Builder(this@OverlayService).setTitle("Debug SCAN")
                     .setMessage("$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\nLayar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$layoutAuditSummary")
-                    .setPositiveButton("Tutup", null).show(); true
+                    .setNeutralButton("Simpan data candle", null)
+                    .setPositiveButton("Tutup", null).show().also { dialog ->
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                            val saved = saveLastScanCandlesJson()
+                            AlertDialog.Builder(this@OverlayService).setMessage(saved)
+                                .setPositiveButton("Tutup", null).show()
+                        }
+                    }; true
             }
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
@@ -831,6 +848,59 @@ class OverlayService : Service() {
         return "WAIT: $shortReason"
     }
 
+    private fun saveLastScanCandlesJson(): String {
+        if (lastDetectedCandles.isEmpty()) return "Gagal: belum ada data candle dari SCAN terakhir."
+        if (Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
+        val root = JSONObject()
+        root.put("schema", "BotStockity.ScanCandles.v1")
+        root.put("savedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()))
+        root.put("market", market)
+        root.put("payout", payout)
+        root.put("buyTimeAtScan", buyTime)
+        root.put("expiryTimeAtScan", expiryTime)
+        root.put("atr", lastAnalysis?.atr ?: JSONObject.NULL)
+        val candles = JSONArray()
+        lastDetectedCandles.forEach { candle ->
+            candles.put(JSONObject().apply {
+                put("x", candle.centerX.toDouble())
+                put("direction", candle.direction)
+                put("topY", candle.topY)
+                put("bottomY", candle.bottomY)
+                put("bodyTopY", candle.bodyTopY)
+                put("bodyBottomY", candle.bodyBottomY)
+                put("openY", candle.openY)
+                put("closeY", candle.closeY)
+                put("temporary", candle.temporary)
+            })
+        }
+        root.put("candles", candles)
+        val factors = JSONObject()
+        val result = lastAnalysis
+        factors.put("Trend", result?.trend?.strength ?: JSONObject.NULL)
+        factors.put("Momentum", result?.momentum?.strength ?: JSONObject.NULL)
+        factors.put("PriceAction", result?.priceAction?.strength ?: JSONObject.NULL)
+        factors.put("SupportResistance", result?.supportResistance?.strength ?: JSONObject.NULL)
+        root.put("factorStrengths", factors)
+        val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BotStockity")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return "Gagal membuat berkas JSON di Download/BotStockity."
+        return try {
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(root.toString(2)) }
+                ?: throw IllegalStateException("stream berkas tidak tersedia")
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            "JSON tersimpan: Download/BotStockity/$filename\nCandle: ${lastDetectedCandles.size}\nKekuatan faktor: Trend, Momentum, Price Action, Support/Resistance."
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            "Gagal menyimpan JSON: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
     private fun filterScanStats(): String {
         if (totalFilterScans == 0) return "belum ada data"
         val reasons = listOf(
@@ -858,11 +928,12 @@ class OverlayService : Service() {
             "ATR=${"%.4f".format(Locale.US, result.atr)}, medianATR=${"%.4f".format(Locale.US, result.medianAtr)}, filter=${result.filterReason}"
 
     private fun factorNeutralStats(): String {
-        if (totalFactorScans == 0) return "belum ada data"
+        if (totalFactorScans == 0) return "belum ada SCAN nyata"
         return listOf("Trend", "Momentum", "Price Action", "Support / Resistance").joinToString(", ") { name ->
-            val count = factorNeutralCounts[name] ?: 0
-            "$name ${"%.1f".format(Locale.US, count * 100.0 / totalFactorScans)}%"
-        } + " (n=$totalFactorScans; netral jika |strength| < 0.05)"
+            val n = factorScanCounts[name] ?: 0
+            val zero = factorZeroCounts[name] ?: 0
+            "$name ${if (n == 0) "—" else "%.1f".format(Locale.US, zero * 100.0 / n)}% (0 tepat; n=$n)"
+        } + " | total SCAN nyata=$totalFactorScans"
     }
 
     private fun addFactor(parent: LinearLayout, name: String, value: String): TextView {
