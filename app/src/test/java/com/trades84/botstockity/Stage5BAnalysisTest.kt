@@ -111,26 +111,55 @@ class Stage5BAnalysisTest {
         }
     }
 
+    private fun zoneFixture(touches: Int, breakoutAtr: Double? = null, rejectionWickAtr: Double? = null, nearDistanceAtr: Double? = null): List<DetectedCandle> {
+        val peaks = (0 until touches).map { 3 + it * 5 }.toSet()
+        return (0 until 40).map { i ->
+            val (high, low, open, close) = when {
+                breakoutAtr != null && i >= 38 -> {
+                    val closePrice = 103.0 + breakoutAtr * 10.0
+                    listOf(closePrice + 0.5, closePrice - 9.5, closePrice - 0.5, closePrice)
+                }
+                rejectionWickAtr != null && i == 39 -> listOf(97.0 + rejectionWickAtr * 10.0, 90.0, 96.5, 96.0)
+                nearDistanceAtr != null && i == 39 -> {
+                    val closePrice = 100.0 + nearDistanceAtr * 10.0
+                    listOf(closePrice + 0.5, closePrice - 0.5, closePrice - 0.2, closePrice)
+                }
+                i in peaks -> listOf(100.0, 90.0, 95.0, 95.0)
+                else -> listOf(95.0, 90.0, 92.0, 92.0)
+            }
+            DetectedCandle(i.toFloat(), i * 8, i * 8 + 4, "hijau",
+                -high.toInt(), -low.toInt(), -close.toInt(), -open.toInt(),
+                -open.toInt(), -close.toInt(), 0.99f, false, i == 39)
+        }
+    }
+
     @Test fun supportResistanceStrengthVariesByAtrTouchesAndWick() {
-        val breakoutResults = mutableListOf<Pair<String, Double>>()
+        val breakoutResults = mutableListOf<Double>()
         for (penetration in listOf(0.3, 1.0)) for (touches in listOf(2, 3, 5)) {
-            val strength = eval(rangeSeries(true, breakout = true, touchCount = touches, breakoutAtr = penetration))
+            val strength = Stage5BAnalysis.evaluate(zoneFixture(touches, breakoutAtr = penetration), 10.0, true)
                 .supportResistance.strength
-            val key = "breakout ${penetration}ATR/${touches}touch"
-            breakoutResults += key to strength
-            println("SR_VARIATION | $key | strength=$strength")
+            breakoutResults += strength
+            println("SR_VARIATION | breakout | penetration=${penetration}ATR | touches=$touches | strength=$strength")
         }
-        val rejectionResults = mutableListOf<Pair<String, Double>>()
+        val rejectionResults = mutableListOf<Double>()
         for (wick in listOf(0.25, 1.5)) for (touches in listOf(2, 3, 5)) {
-            val strength = eval(rangeSeries(true, rejection = true, touchCount = touches), wickBoost = wick)
+            val strength = Stage5BAnalysis.evaluate(zoneFixture(touches, rejectionWickAtr = wick), 10.0, true)
                 .supportResistance.strength
-            val key = "rejection wick=${wick}ATR/${touches}touch"
-            rejectionResults += key to strength
-            println("SR_VARIATION | $key | strength=$strength")
+            rejectionResults += strength
+            println("SR_VARIATION | rejection | wick=${wick}ATR | touches=$touches | strength=$strength")
         }
-        assertTrue("breakout 0.3 vs 1 ATR berbeda", abs(breakoutResults[0].second - breakoutResults[3].second) > 1e-4)
-        assertTrue("jumlah sentuhan memengaruhi breakout", breakoutResults.map { it.second }.distinct().size >= 3)
-        assertTrue("panjang wick memengaruhi rejection", rejectionResults.map { it.second }.distinct().size >= 3)
+        val nearResults = listOf(0.3, 1.0).map { distance ->
+            val strength = Stage5BAnalysis.evaluate(zoneFixture(3, nearDistanceAtr = distance), 10.0, true)
+                .supportResistance.strength
+            println("SR_VARIATION | proximity | distance=${distance}ATR | touches=3 | strength=$strength")
+            strength
+        }
+        assertTrue("breakout 0.3 vs 1 ATR berbeda", abs(breakoutResults[0] - breakoutResults[3]) > 1e-4)
+        assertTrue("jumlah sentuhan memengaruhi breakout", breakoutResults.take(3).distinct().size == 3)
+        assertTrue("jumlah sentuhan memengaruhi penolakan", rejectionResults.take(3).distinct().size == 3)
+        assertTrue("panjang wick memengaruhi rejection", abs(rejectionResults[0] - rejectionResults[3]) > 1e-4)
+        assertTrue("jarak zona memengaruhi proximity", abs(nearResults[0] - nearResults[1]) > 1e-4)
+        assertTrue("strength S/R tidak melewati 0.85", (breakoutResults + rejectionResults + nearResults).all { abs(it) <= 0.85 })
     }
 
     @Test fun stage5bRandomStatisticsAndNeutralRate() {
