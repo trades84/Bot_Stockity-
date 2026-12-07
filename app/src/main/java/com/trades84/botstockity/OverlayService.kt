@@ -411,7 +411,7 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
-                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan: ${filterScanStats()}\nFaktor netral: ${factorNeutralStats()}\n$detectionValidation"
+                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan: ${filterScanStats()}\nStrength tepat 0 per faktor: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
                         Log.i("BotStockityCapture", resultText)
                         Log.i("BotStockityScanTiming", lastScanDebug)
