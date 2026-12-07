@@ -141,7 +141,9 @@ class Stage5BAnalysisTest {
             val prices = List(40) { p += random.nextDouble(-1.5, 1.5); p }
             val factors = eval(prices)
             pa += factors.priceAction.strength; sr += factors.supportResistance.strength
-            val stage5a = MarketAnalysis.evaluate(bars(prices), true, "00:40")\n            trend += stage5a.trend?.strength ?: 0.0\n            momentum += stage5a.momentum?.strength ?: 0.0
+            val stage5a = MarketAnalysis.evaluate(bars(prices), true, "00:40")
+            trend += stage5a.trend?.strength ?: 0.0
+            momentum += stage5a.momentum?.strength ?: 0.0
         }
         fun medianAbs(values: List<Double>): Double {
             val sorted = values.map { abs(it) }.sorted()
