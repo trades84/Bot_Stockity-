@@ -223,7 +223,7 @@ class Stage5BAnalysisTest {
             Regex("\\\"$key\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").find(source)?.groupValues?.get(1) ?: fallback
         fun bool(source: String, key: String): Boolean =
             Regex("\\\"$key\\\"\\s*:\\s*(true|false)").find(source)?.groupValues?.get(1) == "true"
-        val candleBlock = json.substringAfter(""""candles"\\s*:\\s*\\[""".toRegex(), "")
+        val candleBlock = json.substringAfter(""""candles"\s*:\s*\[""".toRegex(), "")
             .substringBeforeLast("]")
         val objects = Regex("\\{[^{}]*\\}").findAll(candleBlock).map { it.value }.toList()
         val candles = objects.map { o ->
