@@ -86,6 +86,14 @@ class OverlayService : Service() {
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
+    private var scanBuyTime = "tidak terbaca"
+    private var scanExpiryTime = "tidak terbaca"
+    private var scanStartedAtIso = "tidak terbaca"
+    private var lastBoundaryOriginalTop = 0
+    private var lastBoundaryOriginalBottom = 0
+    private var lastBoundsExpanded = false
+    private var lastStage5BDiagnostics: Map<String, Any> = emptyMap()
+    private var lastTemporaryAgeAtScan: Int? = null
     private lateinit var handler: Handler
     private val timerTick = object : Runnable {
         override fun run() {
@@ -317,6 +325,10 @@ class OverlayService : Service() {
                     }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
                     val scanStartedAt = SystemClock.elapsedRealtime()
+                    scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
+                    scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
+                    scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
+                    lastTemporaryAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(30 - it, 60) }
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
@@ -384,6 +396,9 @@ class OverlayService : Service() {
                                     if (nodeBoundsValid) "node" else "proporsi")
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
+                                lastBoundaryOriginalTop = detection.originalChartTop
+                                lastBoundaryOriginalBottom = detection.originalChartBottom
+                                lastBoundsExpanded = detection.boundsExpanded
                                 lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
                                 val factorCandles = detection.candles.filterNot { it.clippedTop || it.clippedBottom }
@@ -395,6 +410,7 @@ class OverlayService : Service() {
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
+                                lastStage5BDiagnostics = stage5b.diagnostics
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
@@ -979,6 +995,10 @@ class OverlayService : Service() {
             put("source", lastChartBoundsSource)
             put("top", lastChartTop)
             put("bottom", lastChartBottom)
+            put("originalTop", lastBoundaryOriginalTop)
+            put("originalBottom", lastBoundaryOriginalBottom)
+            put("batasDiperluas", lastBoundsExpanded)
+            put("nilaiBatasDiperluas", JSONObject().apply { put("top", lastChartTop); put("bottom", lastChartBottom) })
             put("left", 0)
             put("right", (lastBitmapWidth * 0.77f).toInt())
             put("coordinateSpace", "bitmap_px")
@@ -987,6 +1007,14 @@ class OverlayService : Service() {
             put("screenHeight", nodeScreenHeight)
         })
         root.put("savedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()))
+        root.put("scanAt", scanStartedAtIso)
+        root.put("scanBuyTime", scanBuyTime)
+        root.put("scanExpiryTime", scanExpiryTime)
+        root.put("saveBuyTime", currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
+        root.put("saveExpiryTime", currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
+        root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+        root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
+        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0) })
         root.put("market", market)
         root.put("payout", payout)
         root.put("buyTimeAtScan", buyTime)
@@ -1022,6 +1050,11 @@ class OverlayService : Service() {
         factors.put("PriceAction", result?.priceAction?.strength ?: JSONObject.NULL)
         factors.put("SupportResistance", result?.supportResistance?.strength ?: JSONObject.NULL)
         root.put("factorStrengths", factors)
+        val diagnostics = JSONObject()
+        result?.trendDiagnostics?.let { d -> diagnostics.put("trend", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
+        result?.momentumDiagnostics?.let { d -> diagnostics.put("momentum", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
+        diagnostics.put("stage5B", JSONObject().apply { lastStage5BDiagnostics.forEach { (k,v) -> put(k,v) } })
+        root.put("diagnostics", diagnostics)
         val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
