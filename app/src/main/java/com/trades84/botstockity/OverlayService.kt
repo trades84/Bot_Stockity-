@@ -164,7 +164,19 @@ class OverlayService : Service() {
         }
         header.addView(text("BOT STOCKITY", 14, CYAN).apply { includeFontPadding = false; maxLines = 1 },
             LinearLayout.LayoutParams(0, dp(28), 1f))
-        header.addView(text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply { gravity = Gravity.CENTER; includeFontPadding = false; setPadding(0, 0, dp(5), 0) })
+        val versionView = text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(dp(5), dp(4), dp(5), dp(4))
+            isClickable = true
+            isLongClickable = true
+            isFocusable = true
+            setOnLongClickListener {
+                showDebugScanDialog(root)
+                true
+            }
+        }
+        header.addView(versionView)
         header.addView(headerControl(if (expanded) "−" else "BUKA", if (expanded) "Minimalkan panel" else "Buka kembali panel") {
             if (expanded) minimizePanel() else expandPanel()
         }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(54), dp(32)).apply { marginStart = dp(5) })
@@ -463,19 +475,6 @@ class OverlayService : Service() {
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
             root.post { runLayoutAudit(root) }
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
-            (header.getChildAt(1) as TextView).setOnLongClickListener {
-                val m = resources.displayMetrics; val d = m.density; val available = root.height; val content = body.height
-                AlertDialog.Builder(this@OverlayService).setTitle("Debug SCAN")
-                    .setMessage("$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\nLayar: ${m.widthPixels} × ${m.heightPixels} px\nDensity: ${"%.2f".format(d)}\nTinggi tersedia: $available px (${(available / d).toInt()} dp)\nTinggi konten: $content px (${(content / d).toInt()} dp)\n\n$layoutAuditSummary")
-                    .setNeutralButton("Simpan data candle", null)
-                    .setPositiveButton("Tutup", null).show().also { dialog ->
-                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                            val saved = saveLastScanCandlesJson()
-                            AlertDialog.Builder(this@OverlayService).setMessage(saved)
-                                .setPositiveButton("Tutup", null).show()
-                        }
-                    }; true
-            }
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
                 maxLines = 1
@@ -532,6 +531,38 @@ class OverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
+    }
+
+    private fun showDebugScanDialog(root: View) {
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val available = root.height
+        val content = if (expanded && root is LinearLayout && root.childCount > 1) {
+            (root.getChildAt(1) as? View)?.height ?: 0
+        } else 0
+
+        AlertDialog.Builder(this)
+            .setTitle("Debug SCAN")
+            .setMessage(
+                "$lastScanDebug\\nLokasi file terakhir: $lastCaptureFile\\n\\n" +
+                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\\n" +
+                    "Density: ${"%.2f".format(density)}\\n" +
+                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\\n" +
+                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\\n\\n" +
+                    layoutAuditSummary
+            )
+            .setNeutralButton("Simpan data candle", null)
+            .setPositiveButton("Tutup", null)
+            .show()
+            .also { dialog ->
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                    val saved = saveLastScanCandlesJson()
+                    AlertDialog.Builder(this)
+                        .setMessage(saved)
+                        .setPositiveButton("Tutup", null)
+                        .show()
+                }
+            }
     }
 
     private fun parseTimerSeconds(value: String): Int? {
