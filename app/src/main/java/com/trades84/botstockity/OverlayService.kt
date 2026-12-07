@@ -386,12 +386,13 @@ class OverlayService : Service() {
                                 lastChartBottom = detection.chartBottom
                                 lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
+                                val factorCandles = detection.candles.filterNot { it.clippedTop || it.clippedBottom }
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
                                 val factorStartedAt = SystemClock.elapsedRealtime()
-                                lastAnalysis = MarketAnalysis.evaluate(detection.candles, detection.timerReadable, buyTime)
-                                val stage5b = Stage5BAnalysis.evaluate(detection.candles, lastAnalysis!!.atr,
+                                lastAnalysis = MarketAnalysis.evaluate(factorCandles, detection.timerReadable, buyTime)
+                                val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
