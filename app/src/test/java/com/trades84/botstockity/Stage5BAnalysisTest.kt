@@ -205,7 +205,7 @@ class Stage5BAnalysisTest {
         val correlation = if (sdPa * sdTrend == 0.0) 0.0 else covariance / (sdPa * sdTrend)
         println("RANDOM_GENERATOR | mean_increment_drift=${"%.5f".format(java.util.Locale.US, drifts.average())} price_units/step")
         println("CORRELATION Trend_vs_PriceAction | r=" + correlation)
-        println("TEST_BUILD | version=${BuildConfig.VERSION_NAME} | github_actions_run=${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}")
+        println("TEST_BUILD | version=${System.getenv("APP_VERSION") ?: "local"} | github_actions_run=${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}")
         assertTrue("1000 deret diuji", pa.size == 1000 && sr.size == 1000)
     }
 
@@ -223,8 +223,11 @@ class Stage5BAnalysisTest {
             Regex("\\\"$key\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").find(source)?.groupValues?.get(1) ?: fallback
         fun bool(source: String, key: String): Boolean =
             Regex("\\\"$key\\\"\\s*:\\s*(true|false)").find(source)?.groupValues?.get(1) == "true"
-        val candleBlock = json.substringAfter(""""candles"\s*:\s*\[""".toRegex(), "")
-            .substringBeforeLast("]")
+        val candlesKey = json.indexOf("\\"candles\\"")
+        require(candlesKey >= 0) { "JSON tidak memiliki properti candles" }
+        val candleArrayStart = json.indexOf('[', candlesKey)
+        require(candleArrayStart >= 0) { "Array candles tidak ditemukan" }
+        val candleBlock = json.substring(candleArrayStart + 1).substringBeforeLast("]")
         val objects = Regex("\\{[^{}]*\\}").findAll(candleBlock).map { it.value }.toList()
         val candles = objects.map { o ->
             val x = number(o, "x").toFloat()
