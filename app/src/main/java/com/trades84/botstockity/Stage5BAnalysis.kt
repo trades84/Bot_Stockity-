@@ -69,7 +69,8 @@ object Stage5BAnalysis {
         // Price Action hanya menilai struktur HH/HL versus LH/LL.
         // Breakout zona sepenuhnya menjadi tanggung jawab Support/Resistance.
         val structure = if (comparisons == 0) 0.0 else (bullish - bearish).toDouble() / comparisons
-        val strength = tanh(structure * 1.55).coerceIn(-0.85, 0.85)
+        // Skala lebih landai: random walk dengan sedikit pivot tidak langsung jenuh di dua kutub.
+        val strength = tanh(structure * 0.85).coerceIn(-0.75, 0.75)
         val label = when {
             strength > 0.06 -> "Bullish (HH/HL)"
             strength < -0.06 -> "Bearish (LH/LL)"
