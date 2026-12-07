@@ -223,7 +223,7 @@ class Stage5BAnalysisTest {
             Regex("\\\"$key\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").find(source)?.groupValues?.get(1) ?: fallback
         fun bool(source: String, key: String): Boolean =
             Regex("\\\"$key\\\"\\s*:\\s*(true|false)").find(source)?.groupValues?.get(1) == "true"
-        val candlesKey = json.indexOf("\\"candles\\"")
+        val candlesKey = json.indexOf("candles")
         require(candlesKey >= 0) { "JSON tidak memiliki properti candles" }
         val candleArrayStart = json.indexOf('[', candlesKey)
         require(candleArrayStart >= 0) { "Array candles tidak ditemukan" }
