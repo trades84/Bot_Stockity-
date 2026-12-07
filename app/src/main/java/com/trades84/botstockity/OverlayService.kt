@@ -608,6 +608,7 @@ class OverlayService : Service() {
                     layoutAuditSummary
             )
             .setNeutralButton("Simpan data candle", null)
+            .setNegativeButton("Reset statistik", null)
             .setPositiveButton("Tutup", null)
             .create()
 
@@ -967,6 +968,12 @@ class OverlayService : Service() {
                 put("bodyBottomY", candle.bodyBottomY)
                 put("openY", candle.openY)
                 put("closeY", candle.closeY)
+                put("topYPrecise", candle.topYPrecise.takeIf { it.isFinite() } ?: candle.topY.toDouble())
+                put("bottomYPrecise", candle.bottomYPrecise.takeIf { it.isFinite() } ?: candle.bottomY.toDouble())
+                put("bodyTopYPrecise", candle.bodyTopYPrecise.takeIf { it.isFinite() } ?: candle.bodyTopY.toDouble())
+                put("bodyBottomYPrecise", candle.bodyBottomYPrecise.takeIf { it.isFinite() } ?: candle.bodyBottomY.toDouble())
+                put("openYPrecise", candle.openYPrecise.takeIf { it.isFinite() } ?: candle.openY.toDouble())
+                put("closeYPrecise", candle.closeYPrecise.takeIf { it.isFinite() } ?: candle.closeY.toDouble())
                 put("temporary", candle.temporary)
             })
         }
