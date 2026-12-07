@@ -55,8 +55,8 @@ object CandleDetector {
         val right = (width * 0.77f).roundToInt().coerceIn(1, width)
         // Fallback mengikuti pane chart, bukan ROI lama 19%-64% yang memotong candle.
         // Nilai node (jika tersedia) sudah harus dalam koordinat bitmap.
-        val top = (chartTopInput ?: (height * 0.215f).roundToInt()).coerceIn(0, height - 2)
-        val bottom = (chartBottomInput ?: (height * 0.715f).roundToInt()).coerceIn(top + 1, height - 1)
+        val top = (chartTopInput ?: (height * 0.18f).roundToInt()).coerceIn(0, height - 2)
+        val bottom = (chartBottomInput ?: (height * 0.72f).roundToInt()).coerceIn(top + 1, height - 1)
         val roiWidth = right - left
         val roiHeight = bottom - top
         val pixels = IntArray(width * height)
@@ -94,7 +94,17 @@ object CandleDetector {
             groups.add(start..cx)
             cx++
         }
-        if (groups.size < 25) return failure("Data candle kurang: terdeteksi ${groups.size}, minimum 25")
+        // Node aksesibilitas dan screenshot dapat memakai origin/inset layar berbeda.
+        // Jika ROI node menghasilkan kurang dari minimum, ulangi sekali memakai fallback
+        // proporsional pada bitmap penuh agar salah skala node tidak mengosongkan deteksi.
+        if (groups.size < 25 && boundsSource == "node") {
+            android.util.Log.w("CandleDetector",
+                "ROI node tidak cukup: groups=${groups.size}, top=${top}, bottom=${bottom}, bitmap=${width}x${height}; retry proporsi")
+            return detect(source, buyTimer, null, null, "proporsi")
+        }
+        android.util.Log.i("CandleDetector",
+            "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
+        if (groups.size < 25) return failure("Data candle kurang: terdeteksi ${groups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
 
         val centers = groups.map { (it.first + it.last) / 2f }
         val spacing = centers.zipWithNext { a, b -> b - a }.sorted()
