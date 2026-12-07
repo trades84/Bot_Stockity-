@@ -26,7 +26,7 @@ class Stage5BAnalysisTest {
         200.0 + (if (up) 0.42 else -0.42) * i + 2.2 * sin(i * PI / 2.0)
     }
 
-    private fun rangeSeries(resistance: Boolean, breakout: Boolean = false, rejection: Boolean = false): List<Double> {
+    private fun rangeSeries(resistance: Boolean, breakout: Boolean = false, rejection: Boolean = false, touchCount: Int = 3, breakoutAtr: Double = 0.7): List<Double> {
         val values = mutableListOf<Double>()
         // 23 candle awal membentuk rentang jauh; tiga puncak/lembah berikutnya memberi tepat 3 sentuhan.
         repeat(23) { values += if (resistance) 195.0 else 205.0 }
@@ -35,7 +35,7 @@ class Stage5BAnalysisTest {
             else listOf(203.0, 202.0, 201.5, 202.0, 202.5)
         }
         values += if (breakout) {
-            if (resistance) listOf(200.0, 200.1) else listOf(200.0, 199.9)
+            if (resistance) { val target = 198.5 + 0.88 + 1.1 * breakoutAtr - 0.12; listOf(target, target) } else { val target = 201.5 - 0.88 - 1.1 * breakoutAtr + 0.12; listOf(target, target) }
         } else if (rejection) {
             if (resistance) listOf(198.2, 198.4) else listOf(201.8, 201.6)
         } else {
@@ -109,6 +109,28 @@ class Stage5BAnalysisTest {
             assertTrue("PA mirror series " + index, paMirrorError < 0.20)
             assertTrue("SR mirror series " + index, srMirrorError < 0.20)
         }
+    }
+
+    @Test fun supportResistanceStrengthVariesByAtrTouchesAndWick() {
+        val breakoutResults = mutableListOf<Pair<String, Double>>()
+        for (penetration in listOf(0.3, 1.0)) for (touches in listOf(2, 3, 5)) {
+            val strength = eval(rangeSeries(true, breakout = true, touchCount = touches, breakoutAtr = penetration))
+                .supportResistance.strength
+            val key = "breakout ${penetration}ATR/${touches}touch"
+            breakoutResults += key to strength
+            println("SR_VARIATION | $key | strength=$strength")
+        }
+        val rejectionResults = mutableListOf<Pair<String, Double>>()
+        for (wick in listOf(0.25, 1.5)) for (touches in listOf(2, 3, 5)) {
+            val strength = eval(rangeSeries(true, rejection = true, touchCount = touches), wickBoost = wick)
+                .supportResistance.strength
+            val key = "rejection wick=${wick}ATR/${touches}touch"
+            rejectionResults += key to strength
+            println("SR_VARIATION | $key | strength=$strength")
+        }
+        assertTrue("breakout 0.3 vs 1 ATR berbeda", abs(breakoutResults[0].second - breakoutResults[3].second) > 1e-4)
+        assertTrue("jumlah sentuhan memengaruhi breakout", breakoutResults.map { it.second }.distinct().size >= 3)
+        assertTrue("panjang wick memengaruhi rejection", rejectionResults.map { it.second }.distinct().size >= 3)
     }
 
     @Test fun stage5bRandomStatisticsAndNeutralRate() {
