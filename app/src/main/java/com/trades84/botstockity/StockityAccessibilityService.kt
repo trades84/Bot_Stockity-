@@ -160,7 +160,7 @@ class StockityAccessibilityService : AccessibilityService() {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(AccessibilityNodeInfo.obtain(root))
         var timerBottom = -1
-        var axisTop = Int.MAX_VALUE
+        val axisCandidates = mutableListOf<Int>()
         var visited = 0
         val axisPattern = Regex("\\d{1,2}[:.]\\d{2}")
         while (queue.isNotEmpty() && visited < 2500) {
@@ -176,9 +176,7 @@ class StockityAccessibilityService : AccessibilityService() {
                         label.contains("Hingga kedaluwarsa", true)) {
                         if (rect.bottom > 0) timerBottom = maxOf(timerBottom, rect.bottom)
                     }
-                    if (axisPattern.matches(label) && rect.top > timerBottom && rect.top > 0) {
-                        axisTop = minOf(axisTop, rect.top)
-                    }
+                    if (axisPattern.matches(label) && rect.top > 0) axisCandidates.add(rect.top)
                 }
                 for (i in 0 until node.childCount.coerceIn(0, 2500)) {
                     try { node.getChild(i)?.let(queue::addLast) } catch (_: Throwable) {}
@@ -186,7 +184,8 @@ class StockityAccessibilityService : AccessibilityService() {
             } finally { recycleNode(node) }
         }
         while (queue.isNotEmpty()) recycleNode(queue.removeFirst())
-        return if (timerBottom > 0 && axisTop != Int.MAX_VALUE && axisTop > timerBottom)
+        val axisTop = axisCandidates.filter { it > timerBottom }.minOrNull() ?: Int.MAX_VALUE
+        return if (timerBottom > 0 && axisTop != Int.MAX_VALUE)
             intArrayOf(timerBottom, axisTop) else null
     }
 
