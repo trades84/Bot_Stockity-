@@ -16,6 +16,7 @@ data class DetectedCandle(
     val bodyTopY: Int, val bodyBottomY: Int,
     val openY: Int, val closeY: Int,
     val confidence: Float, val clipped: Boolean, val temporary: Boolean,
+    val clippedTop: Boolean = false, val clippedBottom: Boolean = false,
     val topYPrecise: Double = Double.NaN, val bottomYPrecise: Double = Double.NaN,
     val bodyTopYPrecise: Double = Double.NaN, val bodyBottomYPrecise: Double = Double.NaN,
     val openYPrecise: Double = Double.NaN, val closeYPrecise: Double = Double.NaN
@@ -26,7 +27,8 @@ data class CandleDetectionResult(
     val minSpacing: Float, val maxSpacing: Float, val hasOverlap: Boolean,
     val wickCount: Int, val leftClipped: Boolean,
     val greenCount: Int, val redCount: Int, val lastAgeSeconds: Int?,
-    val timerReadable: Boolean, val error: String?, val annotated: Bitmap?
+    val timerReadable: Boolean, val error: String?, val annotated: Bitmap?,
+    val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi"
 ) {
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
@@ -41,7 +43,7 @@ data class CandleDetectionResult(
 }
 
 object CandleDetector {
-    fun detect(source: Bitmap, buyTimer: String): CandleDetectionResult {
+    fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi"): CandleDetectionResult {
         val width = source.width
         val height = source.height
         if (width < 200 || height < 300) return failure("Data candle kurang: gambar terlalu kecil")
@@ -51,8 +53,10 @@ object CandleDetector {
         // label waktu di bawah chart, dan tombol transaksi di bawahnya.
         val left = 0
         val right = (width * 0.77f).roundToInt().coerceIn(1, width)
-        val top = (height * 0.19f).roundToInt().coerceIn(0, height - 1)
-        val bottom = (height * 0.64f).roundToInt().coerceIn(top + 1, height)
+        // Fallback mengikuti pane chart, bukan ROI lama 19%-64% yang memotong candle.
+        // Nilai node (jika tersedia) sudah harus dalam koordinat bitmap.
+        val top = (chartTopInput ?: (height * 0.215f).roundToInt()).coerceIn(0, height - 2)
+        val bottom = (chartBottomInput ?: (height * 0.715f).roundToInt()).coerceIn(top + 1, height - 1)
         val roiWidth = right - left
         val roiHeight = bottom - top
         val pixels = IntArray(width * height)
@@ -155,7 +159,8 @@ object CandleDetector {
                 openYPrecise = if (isGreen) top + bodyBottom + 0.5 else top + bodyTop - 0.5,
                 closeYPrecise = if (isGreen) top + bodyTop - 0.5 else top + bodyBottom + 0.5,
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
-                clipped = group.first == left, temporary = index == groups.lastIndex
+                clipped = group.first == left, temporary = index == groups.lastIndex,
+                clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
             )
         }
         val wickCount = candles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
@@ -165,7 +170,7 @@ object CandleDetector {
             greenCount = candles.count { it.direction == "hijau" },
             redCount = candles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = parseSeconds(buyTimer) != null, error = null,
-            annotated = drawEvidence(source, candles, median)
+            annotated = drawEvidence(source, candles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource
         )
     }
 
