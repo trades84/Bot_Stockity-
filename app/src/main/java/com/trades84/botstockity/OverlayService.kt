@@ -1032,12 +1032,31 @@ class OverlayService : Service() {
     }
 
     private fun resetCumulativeStats() {
+        // Reset hanya statistik kumulatif; hasil SCAN terakhir dan file candle
+        // sengaja dipertahankan. Hapus seluruh key lama agar tidak terbaca lagi
+        // setelah service/aplikasi dimulai ulang.
         totalFilterScans = 0
         totalFactorScans = 0
         filterScanCounts.clear()
         factorScanCounts.clear()
         factorZeroCounts.clear()
-        statsPrefs().edit().clear().apply()
+        statsPrefs().edit().clear().commit()
+
+        // lastScanDebug menyimpan teks statistik dari SCAN sebelumnya.
+        // Perbarui snapshot itu juga supaya dialog Debug tidak menampilkan
+        // angka lama setelah penghitung sebenarnya sudah di-reset.
+        val retainedDebug = lastScanDebug.lineSequence()
+            .filterNot {
+                it.startsWith("Filter tertahan kumulatif:") ||
+                    it.startsWith("Strength tepat 0 kumulatif:")
+            }
+            .joinToString("\n")
+        lastScanDebug = buildString {
+            if (retainedDebug.isNotBlank()) append(retainedDebug).append("\n")
+            append("Filter tertahan kumulatif: ").append(filterScanStats()).append("\n")
+            append("Strength tepat 0 kumulatif: ").append(factorNeutralStats())
+        }
+        Log.i("BotStockityStats", "Statistik kumulatif di-reset; filter=0, SCAN nyata=0")
     }
 
     private fun filterScanStats(): String {
