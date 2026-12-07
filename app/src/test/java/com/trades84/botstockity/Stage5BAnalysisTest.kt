@@ -19,7 +19,10 @@ class Stage5BAnalysisTest {
             val x = (i * spacing).toInt()
             DetectedCandle(x.toFloat(), x - 2, x + 2, "hijau",
                 -high.toInt(), -low.toInt(), -close.toInt(), -open.toInt(),
-                -open.toInt(), -close.toInt(), 0.95f, false, i == prices.lastIndex)
+                -open.toInt(), -close.toInt(), 0.95f, false, i == prices.lastIndex,
+                topYPrecise = -high, bottomYPrecise = -low,
+                bodyTopYPrecise = -close, bodyBottomYPrecise = -open,
+                openYPrecise = -open, closeYPrecise = -close)
         }
 
     private fun wave(up: Boolean): List<Double> = (0 until 40).map { i ->
@@ -78,13 +81,13 @@ class Stage5BAnalysisTest {
         assertTrue("tanpa zona aman dan netral", cases.getValue("tanpa_zona").supportResistance.strength == 0.0)
 
         val base = eval(wave(true))
-        println("SCALE_NOTE | candle coordinates are integer pixels; each edge is rounded/truncated before ATR normalization. Tolerance for strength delta is <0.15.")
+        println("SCALE_NOTE | fractional coordinates retained as Double; ATR-normalized comparison target <0.05.")
         for (factor in listOf(0.5, 2.0)) {
             val scaled = eval(wave(true), scale = factor)
             println("SCALE " + factor + " | PA delta=" + abs(base.priceAction.strength-scaled.priceAction.strength) +
                 " | SR delta=" + abs(base.supportResistance.strength-scaled.supportResistance.strength))
-            assertTrue("PA auto-scale " + factor, abs(base.priceAction.strength - scaled.priceAction.strength) < 0.15)
-            assertTrue("SR auto-scale " + factor, abs(base.supportResistance.strength - scaled.supportResistance.strength) < 0.15)
+            assertTrue("PA auto-scale " + factor, abs(base.priceAction.strength - scaled.priceAction.strength) < 0.05)
+            assertTrue("SR auto-scale " + factor, abs(base.supportResistance.strength - scaled.supportResistance.strength) < 0.05)
         }
         for (zoom in listOf(7.5, 19.0)) {
             val zoomed = eval(wave(true), spacing = zoom)
@@ -130,7 +133,10 @@ class Stage5BAnalysisTest {
             }
             DetectedCandle(i.toFloat(), i * 8, i * 8 + 4, "hijau",
                 -high.toInt(), -low.toInt(), -close.toInt(), -open.toInt(),
-                -open.toInt(), -close.toInt(), 0.99f, false, i == 39)
+                -open.toInt(), -close.toInt(), 0.99f, false, i == 39,
+                topYPrecise = -high, bottomYPrecise = -low,
+                bodyTopYPrecise = -close, bodyBottomYPrecise = -open,
+                openYPrecise = -open, closeYPrecise = -close)
         }
     }
 
@@ -165,10 +171,13 @@ class Stage5BAnalysisTest {
 
     @Test fun stage5bRandomStatisticsAndNeutralRate() {
         val pa = mutableListOf<Double>(); val sr = mutableListOf<Double>(); val trend = mutableListOf<Double>(); val momentum = mutableListOf<Double>()
-        repeat(100) { seed ->
+        val drifts = mutableListOf<Double>()
+        repeat(1000) { seed ->
             var p = 200.0
             val random = Random(5000 + seed)
-            val prices = List(40) { p += random.nextDouble(-1.5, 1.5); p }
+            val increments = List(40) { random.nextDouble(-1.5, 1.5) }
+            drifts += increments.average()
+            val prices = increments.map { p += it; p }
             val factors = eval(prices)
             pa += factors.priceAction.strength; sr += factors.supportResistance.strength
             val stage5a = MarketAnalysis.evaluate(bars(prices), true, "00:40")
@@ -184,7 +193,9 @@ class Stage5BAnalysisTest {
             val over = values.count { abs(it) > 0.5 } * 100.0 / values.size
             val median = medianAbs(values)
             val exactlyZero = values.count { it == 0.0 } * 100.0 / values.size
-            println("RANDOM100 $name | signed_mean=$signed | abs_gt_0.5=${"%.1f".format(java.util.Locale.US, over)}% | median_abs=$median | exactly_zero=${"%.1f".format(java.util.Locale.US, exactlyZero)}% | n=${values.size}")
+            val sd = kotlin.math.sqrt(values.sumOf { (it - signed) * (it - signed) } / (values.size - 1))
+            val se = sd / kotlin.math.sqrt(values.size.toDouble())
+            println("RANDOM1000 $name | signed_mean=${"%.5f".format(java.util.Locale.US, signed)} | SE=${"%.5f".format(java.util.Locale.US, se)} | abs_gt_0.5=${"%.1f".format(java.util.Locale.US, over)}% | median_abs=${"%.5f".format(java.util.Locale.US, median)} | exactly_zero=${"%.1f".format(java.util.Locale.US, exactlyZero)}% | n=${values.size}")
         }
         stats("Trend", trend); stats("Momentum", momentum); stats("PriceAction", pa); stats("SupportResistance", sr)
         val meanPa = pa.average(); val meanTrend = trend.average()
@@ -192,8 +203,67 @@ class Stage5BAnalysisTest {
         val sdPa = kotlin.math.sqrt(pa.sumOf { (it - meanPa) * (it - meanPa) } / pa.size)
         val sdTrend = kotlin.math.sqrt(trend.sumOf { (it - meanTrend) * (it - meanTrend) } / trend.size)
         val correlation = if (sdPa * sdTrend == 0.0) 0.0 else covariance / (sdPa * sdTrend)
+        println("RANDOM_GENERATOR | mean_increment_drift=${"%.5f".format(java.util.Locale.US, drifts.average())} price_units/step")
         println("CORRELATION Trend_vs_PriceAction | r=" + correlation)
-        assertTrue("100 deret diuji", pa.size == 100 && sr.size == 100)
+        println("TEST_BUILD | version=${BuildConfig.VERSION_NAME} | github_actions_run=${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}")
+        assertTrue("1000 deret diuji", pa.size == 1000 && sr.size == 1000)
+    }
+
+
+    @Test fun exportedRealCandlesCanBeReplayedAndMirrored() {
+        val path = System.getProperty("stockity.candles.json") ?: System.getenv("STOCKITY_CANDLES_JSON")
+        if (path.isNullOrBlank()) {
+            println("REAL_JSON_RUNNER | SKIP: set -Dstockity.candles.json=/path/to/scan_candles.json (or STOCKITY_CANDLES_JSON)")
+            return
+        }
+        val json = java.io.File(path).readText()
+        fun number(source: String, key: String, fallback: Double = 0.0): Double =
+            Regex("\\\"$key\\\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(source)?.groupValues?.get(1)?.toDouble() ?: fallback
+        fun string(source: String, key: String, fallback: String = ""): String =
+            Regex("\\\"$key\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"").find(source)?.groupValues?.get(1) ?: fallback
+        fun bool(source: String, key: String): Boolean =
+            Regex("\\\"$key\\\"\\s*:\\s*(true|false)").find(source)?.groupValues?.get(1) == "true"
+        val candleBlock = json.substringAfter("\\"candles\\"\\s*:\\s*[".toRegex(), "")
+            .substringBeforeLast("]")
+        val objects = Regex("\\{[^{}]*\\}").findAll(candleBlock).map { it.value }.toList()
+        val candles = objects.map { o ->
+            val x = number(o, "x").toFloat()
+            val top = number(o, "topY").toInt(); val bottom = number(o, "bottomY").toInt()
+            val bodyTop = number(o, "bodyTopY").toInt(); val bodyBottom = number(o, "bodyBottomY").toInt()
+            val open = number(o, "openY").toInt(); val close = number(o, "closeY").toInt()
+            DetectedCandle(x, x.toInt()-2, x.toInt()+2, string(o, "direction", "hijau"),
+                top, bottom, bodyTop, bodyBottom, open, close, 1f, false, bool(o, "temporary"),
+                number(o, "topYPrecise", top.toDouble()), number(o, "bottomYPrecise", bottom.toDouble()),
+                number(o, "bodyTopYPrecise", bodyTop.toDouble()), number(o, "bodyBottomYPrecise", bodyBottom.toDouble()),
+                number(o, "openYPrecise", open.toDouble()), number(o, "closeYPrecise", close.toDouble()))
+        }
+        val atr = number(json, "atr", 0.0)
+        val stage5a = MarketAnalysis.evaluate(candles, true, "00:45")
+        val stage5b = Stage5BAnalysis.evaluate(candles, atr.takeIf { it > 0.0 } ?: stage5a.atr,
+            stage5a.temporaryDecision.contains("ikut"))
+        val mirrored = candles.map { c ->
+            c.copy(direction = if (c.direction == "hijau") "merah" else "hijau",
+                topY = -c.bottomY, bottomY = -c.topY,
+                bodyTopY = -c.bodyBottomY, bodyBottomY = -c.bodyTopY,
+                openY = -c.closeY, closeY = -c.openY,
+                topYPrecise = -c.bottomYPrecise, bottomYPrecise = -c.topYPrecise,
+                bodyTopYPrecise = -c.bodyBottomYPrecise, bodyBottomYPrecise = -c.bodyTopYPrecise,
+                openYPrecise = -c.closeYPrecise, closeYPrecise = -c.openYPrecise)
+        }
+        val mirror5a = MarketAnalysis.evaluate(mirrored, true, "00:45")
+        val mirror5b = Stage5BAnalysis.evaluate(mirrored, atr.takeIf { it > 0.0 } ?: mirror5a.atr,
+            mirror5a.temporaryDecision.contains("ikut"))
+        println("REAL_JSON_RUNNER | candles=${candles.size} | ATR=${"%.5f".format(java.util.Locale.US, atr)}")
+        println("REAL_JSON | factor | original | mirrored | mirror_error")
+        val rows = listOf(
+            Triple("Trend", stage5a.trend?.strength ?: 0.0, mirror5a.trend?.strength ?: 0.0),
+            Triple("Momentum", stage5a.momentum?.strength ?: 0.0, mirror5a.momentum?.strength ?: 0.0),
+            Triple("Price Action", stage5b.priceAction.strength, mirror5b.priceAction.strength),
+            Triple("Support/Resistance", stage5b.supportResistance.strength, mirror5b.supportResistance.strength))
+        rows.forEach { (name, original, reverse) ->
+            println("$name | ${"%.5f".format(java.util.Locale.US, original)} | ${"%.5f".format(java.util.Locale.US, reverse)} | ${"%.5f".format(java.util.Locale.US, kotlin.math.abs(original + reverse))}")
+        }
+        assertTrue("JSON harus memuat minimal 25 candle", candles.size >= 25)
     }
 
     @Test fun temporaryCandleNeverBecomesPivotAndTimerRuleRemainsStage5A() {
