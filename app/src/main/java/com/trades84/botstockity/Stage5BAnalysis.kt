@@ -16,12 +16,12 @@ object Stage5BAnalysis {
         val visible = if (detected.lastOrNull()?.temporary == true && !temporaryIncluded) detected.dropLast(1) else detected
         val bars = visible.mapIndexed { index, candle ->
             // Sumbu Y terbalik: topY lebih kecil = harga lebih tinggi, maka high = -topY.
-            val high = -candle.topY.toDouble()
+            val high = -(candle.topYPrecise.takeIf { it.isFinite() } ?: candle.topY.toDouble())
             // Sumbu Y terbalik: bottomY lebih besar = harga lebih rendah, maka low = -bottomY.
-            val low = -candle.bottomY.toDouble()
+            val low = -(candle.bottomYPrecise.takeIf { it.isFinite() } ?: candle.bottomY.toDouble())
             // Sumbu Y terbalik: closeY lebih kecil = harga lebih tinggi, maka close = -closeY.
-            val open = -candle.openY.toDouble()
-            val close = -candle.closeY.toDouble()
+            val open = -(candle.openYPrecise.takeIf { it.isFinite() } ?: candle.openY.toDouble())
+            val close = -(candle.closeYPrecise.takeIf { it.isFinite() } ?: candle.closeY.toDouble())
             Bar(high, low, open, close, index)
         }
         val closedBars = bars.takeIf { visible.lastOrNull()?.temporary != true } ?: bars.dropLast(1)
