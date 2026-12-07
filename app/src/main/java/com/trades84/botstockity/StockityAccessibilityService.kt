@@ -3,6 +3,7 @@ package com.trades84.botstockity
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.view.Display
 import android.os.Handler
@@ -21,6 +22,7 @@ class StockityAccessibilityService : AccessibilityService() {
     private var lastMarketPackage: String? = null
     private var lastBuyTime = "tidak terbaca"
     private var lastExpiryTime = "tidak terbaca"
+    private var lastChartBounds: IntArray? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -115,6 +117,7 @@ class StockityAccessibilityService : AccessibilityService() {
                 return
             }
 
+            lastChartBounds = findChartVerticalBounds(root)
             val lines = collectSafely(root)
             if (lines.isEmpty()) {
                 if (knownMarketPackage != null) setInactive("Stockity tidak aktif — teks layar tidak tersedia")
@@ -140,10 +143,51 @@ class StockityAccessibilityService : AccessibilityService() {
                 .putExtra("payout", parsed.payout)
                 .putExtra("buy_time", lastBuyTime)
                 .putExtra("expiry_time", lastExpiryTime)
-                .putExtra("read_at", lastSuccessfulReadAt))
+                .putExtra("read_at", lastSuccessfulReadAt)
+                .putExtra("chart_top_screen", lastChartBounds?.get(0) ?: -1)
+                .putExtra("chart_bottom_screen", lastChartBounds?.get(1) ?: -1)
+                .putExtra("screen_width", resources.displayMetrics.widthPixels)
+                .putExtra("screen_height", resources.displayMetrics.heightPixels))
         } finally {
             recycleNode(root)
         }
+    }
+
+
+    // Batas vertikal chart dibaca dari node timer di atas dan label waktu sumbu X di bawah.
+    // Nilai dikirim dalam koordinat layar; OverlayService menskalakannya ke bitmap SCAN.
+    private fun findChartVerticalBounds(root: AccessibilityNodeInfo): IntArray? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(AccessibilityNodeInfo.obtain(root))
+        var timerBottom = -1
+        var axisTop = Int.MAX_VALUE
+        var visited = 0
+        val axisPattern = Regex("\\d{1,2}[:.]\\d{2}")
+        while (queue.isNotEmpty() && visited < 2500) {
+            val node = queue.removeFirst()
+            visited++
+            try {
+                val label = sequenceOf(node.text?.toString(), node.contentDescription?.toString())
+                    .filterNotNull().joinToString(" ").trim()
+                if (label.isNotEmpty()) {
+                    val rect = Rect()
+                    node.getBoundsInScreen(rect)
+                    if (label.contains("Waktu untuk membeli", true) ||
+                        label.contains("Hingga kedaluwarsa", true)) {
+                        if (rect.bottom > 0) timerBottom = maxOf(timerBottom, rect.bottom)
+                    }
+                    if (axisPattern.matches(label) && rect.top > timerBottom && rect.top > 0) {
+                        axisTop = minOf(axisTop, rect.top)
+                    }
+                }
+                for (i in 0 until node.childCount.coerceIn(0, 2500)) {
+                    try { node.getChild(i)?.let(queue::addLast) } catch (_: Throwable) {}
+                }
+            } finally { recycleNode(node) }
+        }
+        while (queue.isNotEmpty()) recycleNode(queue.removeFirst())
+        return if (timerBottom > 0 && axisTop != Int.MAX_VALUE && axisTop > timerBottom)
+            intArrayOf(timerBottom, axisTop) else null
     }
 
     // Iteratif dan dibatasi agar hierarki aksesibilitas yang sangat dalam/besar
