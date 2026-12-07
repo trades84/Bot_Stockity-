@@ -58,11 +58,13 @@ object CandleDetector {
         // Nilai node (jika tersedia) sudah harus dalam koordinat bitmap.
         val originalTop = (chartTopInput ?: (height * 0.18f).roundToInt()).coerceIn(0, height - 2)
         val originalBottom = (chartBottomInput ?: (height * 0.72f).roundToInt()).coerceIn(originalTop + 1, height - 1)
+        val pixels = IntArray(width * height)
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
         val rowHasColor = BooleanArray(height)
         val probeHsv = FloatArray(3)
         for (y in 0 until height) {
             for (x in 0 until right) {
-                Color.colorToHSV(source.getPixel(x, y), probeHsv)
+                Color.colorToHSV(pixels[y * width + x], probeHsv)
                 if (probeHsv[1] >= 0.12f && probeHsv[2] >= 0.16f &&
                     (probeHsv[0] in 75f..165f || probeHsv[0] <= 22f || probeHsv[0] >= 338f)) {
                     rowHasColor[y] = true
@@ -84,8 +86,6 @@ object CandleDetector {
             " | expanded=" + top + ".." + bottom + " | boundsExpanded=" + (top != originalTop || bottom != originalBottom))
         val roiWidth = right - left
         val roiHeight = bottom - top
-        val pixels = IntArray(width * height)
-        source.getPixels(pixels, 0, width, 0, 0, width, height)
         val greenByColumn = Array(roiWidth) { IntArray(roiHeight) }
         val redByColumn = Array(roiWidth) { IntArray(roiHeight) }
         val greenColumns = IntArray(roiWidth)

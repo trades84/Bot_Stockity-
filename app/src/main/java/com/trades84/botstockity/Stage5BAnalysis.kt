@@ -37,8 +37,13 @@ object Stage5BAnalysis {
         raw.sortedBy { it.center }.forEach { z -> val ix = merged.indexOfFirst { it.kind == z.kind && abs(it.center-z.center) <= tolerance }; if (ix < 0) merged.add(z) else { val center=(merged[ix].center+z.center)/2.0; merged[ix]=Zone(center,center-tolerance,center+tolerance,0,z.kind) } }
         val zoneHits = merged.map { z -> val hits=bars.mapIndexedNotNull { i,bar -> if (if (z.kind == "resistance") abs(bar.high-z.center)<=tolerance else abs(bar.low-z.center)<=tolerance) i else null }; z to hits }
         val zones = zoneHits.filter { it.second.size >= 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"lower" to z.lower,"upper" to z.upper,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"distanceAtr" to (if (bars.isEmpty() || atr<=1e-9) 0.0 else abs(bars.last().close-z.center)/atr),"strengthReason" to sr.detail) }
-        val rejected = zoneHits.filter { it.second.size < 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"reason" to "sentuhan kurang dari 2") }
-        return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "supportResistanceZones" to zones, "rejectedPivots" to rejected, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
+        val rejectedZones = zoneHits.filter { it.second.size < 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"reason" to "sentuhan kurang dari 2") }
+        val pivotIndices = pivots.map { it.index }.toSet()
+        val rejectedPivots = closedBars.mapIndexedNotNull { index, bar ->
+            if (index in pivotIndices) null else mapOf("index" to index, "high" to bar.high, "low" to bar.low,
+                "reason" to if (index < 2 || index >= closedBars.size - 2) "tidak memiliki dua candle tetangga kiri/kanan" else "bukan ekstrem dibanding dua candle kiri dan dua candle kanan")
+        }
+        return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "supportResistanceZones" to zones, "rejectedPivots" to rejectedPivots, "rejectedZones" to rejectedZones, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
     }
 
     private fun findPivots(bars: List<Bar>): List<Pivot> {
