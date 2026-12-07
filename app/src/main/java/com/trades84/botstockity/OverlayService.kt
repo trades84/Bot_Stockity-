@@ -1003,6 +1003,7 @@ class OverlayService : Service() {
             put("right", (lastBitmapWidth * 0.77f).toInt())
             put("coordinateSpace", "bitmap_px")
             put("fallbackReason", if (lastChartBoundsSource == "node") JSONObject.NULL else "Node timer/sumbu X tidak ditemukan lengkap; gunakan proporsi layar 21.5%-71.5%")
+            put("nodeAccessMissing", JSONArray().apply { if (nodeChartTopScreen < 0) put("timer chart (Waktu untuk membeli / Hingga kedaluwarsa) atau landmark atas"); if (nodeChartBottomScreen < 0) put("label waktu sumbu X (format mm:ss) atau landmark bawah"); if (nodeScreenWidth <= 0) put("screen_width"); if (nodeScreenHeight <= 0) put("screen_height") })
             put("screenWidth", nodeScreenWidth)
             put("screenHeight", nodeScreenHeight)
         })
