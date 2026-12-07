@@ -74,6 +74,11 @@ class OverlayService : Service() {
     private val factorZeroCounts = mutableMapOf<String, Int>()
     private val factorScanCounts = mutableMapOf<String, Int>()
     private var lastDetectedCandles: List<DetectedCandle> = emptyList()
+    private var lastBitmapWidth = 0
+    private var lastBitmapHeight = 0
+    private var lastChartTop = 0
+    private var lastChartBottom = 0
+    private var lastChartBoundsSource = "proporsi"
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
@@ -356,6 +361,8 @@ class OverlayService : Service() {
                                 val original = resultBitmap
                                 capturedWidth = original.width
                                 capturedHeight = original.height
+                                lastBitmapWidth = original.width
+                                lastBitmapHeight = original.height
                                 val saved = saveCaptureToGallery(original)
                                 if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
                                 else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
@@ -363,6 +370,9 @@ class OverlayService : Service() {
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
                                 val detection = CandleDetector.detect(original, buyTime)
+                                lastChartTop = detection.chartTop
+                                lastChartBottom = detection.chartBottom
+                                lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
@@ -950,7 +960,16 @@ class OverlayService : Service() {
         if (lastDetectedCandles.isEmpty()) return "Gagal: belum ada data candle dari SCAN terakhir."
         if (Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
         val root = JSONObject()
-        root.put("schema", "BotStockity.ScanCandles.v1")
+        root.put("schema", "BotStockity.ScanCandles.v2")
+        root.put("bitmap", JSONObject().apply { put("width", lastBitmapWidth); put("height", lastBitmapHeight) })
+        root.put("chartBounds", JSONObject().apply {
+            put("source", lastChartBoundsSource)
+            put("top", lastChartTop)
+            put("bottom", lastChartBottom)
+            put("left", 0)
+            put("right", (lastBitmapWidth * 0.77f).toInt())
+            put("coordinateSpace", "bitmap_px")
+        })
         root.put("savedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()))
         root.put("market", market)
         root.put("payout", payout)
@@ -975,6 +994,8 @@ class OverlayService : Service() {
                 put("openYPrecise", candle.openYPrecise.takeIf { it.isFinite() } ?: candle.openY.toDouble())
                 put("closeYPrecise", candle.closeYPrecise.takeIf { it.isFinite() } ?: candle.closeY.toDouble())
                 put("temporary", candle.temporary)
+                put("terpotongAtas", candle.clippedTop)
+                put("terpotongBawah", candle.clippedBottom)
             })
         }
         root.put("candles", candles)
