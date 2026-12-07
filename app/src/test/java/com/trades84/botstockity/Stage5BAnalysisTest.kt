@@ -78,6 +78,7 @@ class Stage5BAnalysisTest {
         assertTrue("tanpa zona aman dan netral", cases.getValue("tanpa_zona").supportResistance.strength == 0.0)
 
         val base = eval(wave(true))
+        println("SCALE_NOTE | candle coordinates are integer pixels; each edge is rounded/truncated before ATR normalization. Tolerance for strength delta is <0.15.")
         for (factor in listOf(0.5, 2.0)) {
             val scaled = eval(wave(true), scale = factor)
             println("SCALE " + factor + " | PA delta=" + abs(base.priceAction.strength-scaled.priceAction.strength) +
