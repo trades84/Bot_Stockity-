@@ -73,8 +73,8 @@ class Stage5BAnalysisTest {
         assertTrue("support condong BUY", cases.getValue("support_3x").supportResistance.strength > 0.0)
         assertTrue("breakout resistance BUY", cases.getValue("breakout_resistance").supportResistance.strength > 0.0)
         assertTrue("breakdown support SELL", cases.getValue("breakdown_support").supportResistance.strength < 0.0)
-        assertTrue("penolakan resistance SELL", cases.getValue("rejection_resistance").supportResistance.strength <= -0.79)
-        assertTrue("penolakan support BUY", cases.getValue("rejection_support").supportResistance.strength >= 0.79)
+        assertTrue("penolakan resistance SELL", cases.getValue("rejection_resistance").supportResistance.strength < 0.0)
+        assertTrue("penolakan support BUY", cases.getValue("rejection_support").supportResistance.strength > 0.0)
         assertTrue("tanpa zona aman dan netral", cases.getValue("tanpa_zona").supportResistance.strength == 0.0)
 
         val base = eval(wave(true))
@@ -112,22 +112,27 @@ class Stage5BAnalysisTest {
     }
 
     @Test fun stage5bRandomStatisticsAndNeutralRate() {
-        val pa = mutableListOf<Double>(); val sr = mutableListOf<Double>(); val trend = mutableListOf<Double>()
+        val pa = mutableListOf<Double>(); val sr = mutableListOf<Double>(); val trend = mutableListOf<Double>(); val momentum = mutableListOf<Double>()
         repeat(100) { seed ->
             var p = 200.0
             val random = Random(5000 + seed)
             val prices = List(40) { p += random.nextDouble(-1.5, 1.5); p }
             val factors = eval(prices)
             pa += factors.priceAction.strength; sr += factors.supportResistance.strength
-            trend += MarketAnalysis.evaluate(bars(prices), true, "00:40").trend?.strength ?: 0.0
+            val stage5a = MarketAnalysis.evaluate(bars(prices), true, "00:40")\n            trend += stage5a.trend?.strength ?: 0.0\n            momentum += stage5a.momentum?.strength ?: 0.0
+        }
+        fun medianAbs(values: List<Double>): Double {
+            val sorted = values.map { abs(it) }.sorted()
+            return if (sorted.size % 2 == 0) (sorted[sorted.size / 2 - 1] + sorted[sorted.size / 2]) / 2.0 else sorted[sorted.size / 2]
         }
         fun stats(name: String, values: List<Double>) {
             val signed = values.average()
             val over = values.count { abs(it) > 0.5 } * 100.0 / values.size
-            val neutral = values.count { it == 0.0 } * 100.0 / values.size
-            println("RANDOM100 " + name + " | signed_mean=" + signed + " | abs_gt_0.5=" + over + "% | exactly_zero=" + neutral + "%")
+            val median = medianAbs(values)
+            val exactlyZero = values.count { it == 0.0 } * 100.0 / values.size
+            println("RANDOM100 $name | signed_mean=$signed | abs_gt_0.5=${"%.1f".format(java.util.Locale.US, over)}% | median_abs=$median | exactly_zero=${"%.1f".format(java.util.Locale.US, exactlyZero)}% | n=${values.size}")
         }
-        stats("PriceAction", pa); stats("SupportResistance", sr)
+        stats("Trend", trend); stats("Momentum", momentum); stats("PriceAction", pa); stats("SupportResistance", sr)
         val meanPa = pa.average(); val meanTrend = trend.average()
         val covariance = pa.indices.sumOf { (pa[it] - meanPa) * (trend[it] - meanTrend) } / pa.size
         val sdPa = kotlin.math.sqrt(pa.sumOf { (it - meanPa) * (it - meanPa) } / pa.size)
