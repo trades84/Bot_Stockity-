@@ -236,6 +236,7 @@ class Stage5BAnalysisTest {
             val open = number(o, "openY").toInt(); val close = number(o, "closeY").toInt()
             DetectedCandle(x, x.toInt()-2, x.toInt()+2, string(o, "direction", "hijau"),
                 top, bottom, bodyTop, bodyBottom, open, close, 1f, false, bool(o, "temporary"),
+                bool(o, "terpotongAtas"), bool(o, "terpotongBawah"),
                 number(o, "topYPrecise", top.toDouble()), number(o, "bottomYPrecise", bottom.toDouble()),
                 number(o, "bodyTopYPrecise", bodyTop.toDouble()), number(o, "bodyBottomYPrecise", bodyBottom.toDouble()),
                 number(o, "openYPrecise", open.toDouble()), number(o, "closeYPrecise", close.toDouble()))
