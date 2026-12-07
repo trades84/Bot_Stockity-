@@ -31,8 +31,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Run deterministic unit tests
-        run: gradle testDebugUnitTest
       - name: Set version
         id: version
         shell: bash
@@ -44,6 +42,11 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - name: Run deterministic unit tests
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: gradle testDebugUnitTest
       - name: Decode release signing key
         if: env.HAS_SIGNING_KEY == 'true'
         run: |
