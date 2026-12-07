@@ -126,6 +126,7 @@ class OverlayService : Service() {
         super.onCreate()
         handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        loadCumulativeStats()
         val filter = IntentFilter().apply {
             addAction(StockityAccessibilityService.ACTION_MARKET)
             addAction(StockityAccessibilityService.ACTION_STATUS)
@@ -341,7 +342,7 @@ class OverlayService : Service() {
                         handler.removeCallbacks(processingTimeout)
                         restorePanel()
                         val hiddenMs = if (useWindowCapture) 0L else if (hiddenMsAtReattach >= 0L) hiddenMsAtReattach else SystemClock.elapsedRealtime() - hiddenAt
-                        val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
+                        var factorMs = 0L
                         var resultBitmap = bitmap?.takeUnless { it.isRecycled }
                         var reason = failure
                         var candleLine = ""
@@ -366,10 +367,12 @@ class OverlayService : Service() {
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
+                                val factorStartedAt = SystemClock.elapsedRealtime()
                                 lastAnalysis = MarketAnalysis.evaluate(detection.candles, detection.timerReadable, buyTime)
                                 val stage5b = Stage5BAnalysis.evaluate(detection.candles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
+                                factorMs = SystemClock.elapsedRealtime() - factorStartedAt
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
                                 applyStage5A(lastAnalysis!!)
@@ -382,6 +385,7 @@ class OverlayService : Service() {
                                             if (reading.strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                         }
                                     }
+                                saveCumulativeStats()
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
@@ -420,11 +424,20 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
-                        lastScanDebug = "Waktu tangkap: ${captureMs} ms • Waktu deteksi: ${detectionMs} ms • Total SCAN: ${totalMs} ms\nFile tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan: ${filterScanStats()}\nStrength tepat 0 per faktor: ${factorNeutralStats()}\n$detectionValidation"
+                        val displayStartedAt = SystemClock.elapsedRealtime()
+                        progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
+                        lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=diukur saat render\n" +
+                            "Total SCAN (tombol sampai semua faktor tampil): menghitung…\n" +
+                            "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
+                        bindCaptureResult()
+                        val displayMs = SystemClock.elapsedRealtime() - displayStartedAt
+                        val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
+                        lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=${displayMs} ms\n" +
+                            "Total SCAN (tombol sampai semua faktor tampil): ${totalMs} ms\n" +
+                            "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
                         Log.i("BotStockityCapture", resultText)
                         Log.i("BotStockityScanTiming", lastScanDebug)
-                        progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
                     }
                     timeout = Runnable {
                         finishCapture(null, "tidak ada respons dari API screenshot dalam 2 detik", SystemClock.elapsedRealtime() - scanStartedAt)
@@ -587,11 +600,11 @@ class OverlayService : Service() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("Debug SCAN")
             .setMessage(
-                "$lastScanDebug\\nLokasi file terakhir: $lastCaptureFile\\n\\n" +
-                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\\n" +
-                    "Density: ${"%.2f".format(density)}\\n" +
-                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\\n" +
-                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\\n\\n" +
+                "$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\n" +
+                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\n" +
+                    "Density: ${"%.2f".format(density)}\n" +
+                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\n" +
+                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\n\n" +
                     layoutAuditSummary
             )
             .setNeutralButton("Simpan data candle", null)
@@ -602,6 +615,11 @@ class OverlayService : Service() {
         // memakai FLAG_NOT_FOCUSABLE.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+            resetCumulativeStats()
+            dialog.dismiss()
+            showDebugScanDialog(root)
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             val saved = saveLastScanCandlesJson()
             val resultDialog = AlertDialog.Builder(this)
@@ -978,6 +996,41 @@ class OverlayService : Service() {
             contentResolver.delete(uri, null, null)
             "Gagal menyimpan JSON: ${e.message ?: e.javaClass.simpleName}"
         }
+    }
+
+    private fun statsPrefs() = getSharedPreferences("stockity_cumulative_stats", MODE_PRIVATE)
+
+    private fun loadCumulativeStats() {
+        val prefs = statsPrefs()
+        totalFilterScans = prefs.getInt("totalFilterScans", 0)
+        totalFactorScans = prefs.getInt("totalFactorScans", 0)
+        listOf("Data candle kurang", "Pasar sideways", "Volatilitas terlalu rendah",
+            "Volatilitas terlalu tinggi", "timer tidak terbaca", "Lolos").forEach { key ->
+            filterScanCounts[key] = prefs.getInt("filter:$key", 0)
+        }
+        listOf("Trend", "Momentum", "Price Action", "Support / Resistance").forEach { key ->
+            factorScanCounts[key] = prefs.getInt("factorN:$key", 0)
+            factorZeroCounts[key] = prefs.getInt("factorZero:$key", 0)
+        }
+    }
+
+    private fun saveCumulativeStats() {
+        statsPrefs().edit().apply {
+            putInt("totalFilterScans", totalFilterScans)
+            putInt("totalFactorScans", totalFactorScans)
+            filterScanCounts.forEach { (key, value) -> putInt("filter:$key", value) }
+            factorScanCounts.forEach { (key, value) -> putInt("factorN:$key", value) }
+            factorZeroCounts.forEach { (key, value) -> putInt("factorZero:$key", value) }
+        }.apply()
+    }
+
+    private fun resetCumulativeStats() {
+        totalFilterScans = 0
+        totalFactorScans = 0
+        filterScanCounts.clear()
+        factorScanCounts.clear()
+        factorZeroCounts.clear()
+        statsPrefs().edit().clear().apply()
     }
 
     private fun filterScanStats(): String {
