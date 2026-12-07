@@ -149,9 +149,11 @@ object CandleDetector {
                 topY = top + topRow, bottomY = top + bottomRow,
                 bodyTopY = top + bodyTop, bodyBottomY = top + bodyBottom,
                 openY = top + openY, closeY = top + closeY,
-                topYPrecise = (top + topRow).toDouble(), bottomYPrecise = (top + bottomRow).toDouble(),
-                bodyTopYPrecise = (top + bodyTop).toDouble(), bodyBottomYPrecise = (top + bodyBottom).toDouble(),
-                openYPrecise = (top + openY).toDouble(), closeYPrecise = (top + closeY).toDouble(),
+                // Gunakan batas setengah-piksel, bukan pembulatan titik tengah piksel.
+                topYPrecise = top + topRow - 0.5, bottomYPrecise = top + bottomRow + 0.5,
+                bodyTopYPrecise = top + bodyTop - 0.5, bodyBottomYPrecise = top + bodyBottom + 0.5,
+                openYPrecise = if (isGreen) top + bodyBottom + 0.5 else top + bodyTop - 0.5,
+                closeYPrecise = if (isGreen) top + bodyTop - 0.5 else top + bodyBottom + 0.5,
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
                 clipped = group.first == left, temporary = index == groups.lastIndex
             )
