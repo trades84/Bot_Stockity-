@@ -28,7 +28,8 @@ data class CandleDetectionResult(
     val wickCount: Int, val leftClipped: Boolean,
     val greenCount: Int, val redCount: Int, val lastAgeSeconds: Int?,
     val timerReadable: Boolean, val error: String?, val annotated: Bitmap?,
-    val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi"
+    val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi",
+    val originalChartTop: Int = chartTop, val originalChartBottom: Int = chartBottom, val boundsExpanded: Boolean = false
 ) {
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
@@ -55,8 +56,32 @@ object CandleDetector {
         val right = (width * 0.77f).roundToInt().coerceIn(1, width)
         // Fallback mengikuti pane chart, bukan ROI lama 19%-64% yang memotong candle.
         // Nilai node (jika tersedia) sudah harus dalam koordinat bitmap.
-        val top = (chartTopInput ?: (height * 0.18f).roundToInt()).coerceIn(0, height - 2)
-        val bottom = (chartBottomInput ?: (height * 0.72f).roundToInt()).coerceIn(top + 1, height - 1)
+        val originalTop = (chartTopInput ?: (height * 0.18f).roundToInt()).coerceIn(0, height - 2)
+        val originalBottom = (chartBottomInput ?: (height * 0.72f).roundToInt()).coerceIn(originalTop + 1, height - 1)
+        val rowHasColor = BooleanArray(height)
+        val probeHsv = FloatArray(3)
+        for (y in 0 until height) {
+            for (x in 0 until right) {
+                Color.colorToHSV(source.getPixel(x, y), probeHsv)
+                if (probeHsv[1] >= 0.12f && probeHsv[2] >= 0.16f &&
+                    (probeHsv[0] in 75f..165f || probeHsv[0] <= 22f || probeHsv[0] >= 338f)) {
+                    rowHasColor[y] = true
+                    break
+                }
+            }
+        }
+        var top = originalTop
+        var bottom = originalBottom
+        var expanded = true
+        while (expanded) {
+            expanded = false
+            val topHit = if (top > 0) ((top - 30).coerceAtLeast(0) until top).filter { rowHasColor[it] }.minOrNull() else null
+            if (topHit != null && topHit < top) { top = topHit; expanded = true }
+            val bottomHit = if (bottom < height - 1) ((bottom + 1)..(bottom + 30).coerceAtMost(height - 1)).filter { rowHasColor[it] }.maxOrNull() else null
+            if (bottomHit != null && bottomHit > bottom) { bottom = bottomHit; expanded = true }
+        }
+        android.util.Log.i("CandleDetector", "BOUNDARY_CHECK | original=" + originalTop + ".." + originalBottom +
+            " | expanded=" + top + ".." + bottom + " | boundsExpanded=" + (top != originalTop || bottom != originalBottom))
         val roiWidth = right - left
         val roiHeight = bottom - top
         val pixels = IntArray(width * height)
@@ -180,7 +205,7 @@ object CandleDetector {
             greenCount = candles.count { it.direction == "hijau" },
             redCount = candles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = parseSeconds(buyTimer) != null, error = null,
-            annotated = drawEvidence(source, candles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource
+            annotated = drawEvidence(source, candles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom)
         )
     }
 
