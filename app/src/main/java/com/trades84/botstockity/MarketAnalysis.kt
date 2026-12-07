@@ -17,7 +17,8 @@ data class MarketAnalysisResult(
     val temporaryDecision: String, val candleAgeSeconds: Int?, val atr: Double, val medianAtr: Double, val adx: Double?,
     val emaSlopeAtr: Double = 0.0, val emaFlatSlopeAtrThreshold: Double = 0.035,
     val adxSidewaysThreshold: Double = 16.0,
-    val priceAction: FactorReading? = null, val supportResistance: FactorReading? = null
+    val priceAction: FactorReading? = null, val supportResistance: FactorReading? = null,
+    val trendDiagnostics: Map<String, Any> = emptyMap(), val momentumDiagnostics: Map<String, Any> = emptyMap()
 )
 
 object MarketAnalysis {
@@ -74,6 +75,7 @@ object MarketAnalysis {
             (slope / safeAtr) * 1.8).coerceIn(-1.0, 1.0)
         val trendLabel = when { trendStrength > 0 -> "Bullish"; trendStrength < 0 -> "Bearish"; else -> "Netral" }
         val trendBuy = percent(trendStrength)
+        val trendDiagnostics = mapOf<String, Any>("ema8" to e8.last(), "ema21" to e21.last(), "slope" to slope, "slopePerAtr" to (slope / safeAtr), "atr" to atr, "direction" to trendLabel, "candleCount" to usable.size)
         val trend = FactorReading(trendStrength, trendLabel, trendBuy, 100 - trendBuy, config.trendWeight,
             "EMA 8: ${fmt(e8.last())}\nEMA 21: ${fmt(e21.last())}\nSlope EMA 21: ${fmt(slope)}\nATR: ${fmt(atr)}")
 
@@ -82,6 +84,7 @@ object MarketAnalysis {
             rsi(closes.take(end + 1), 7)
         }
         val rsi = rsiSamples.average()
+        val momentumDiagnostics = mapOf<String, Any>("rsi7RawSamples" to rsiSamples, "rsi7Raw" to rsi, "smoothingSampleCount" to rsiSamples.size, "preNormalization" to ((rsi - 50.0) / 30.0), "strength" to tanh((rsi - 50.0) / 30.0), "candleCount" to usable.size)
         // Pemetaan lebih landai: denominator 30 menjaga tren jelas tetap kuat tanpa cepat jenuh.
         val momentumStrength = tanh((rsi - 50.0) / 30.0).coerceIn(-1.0, 1.0)
         val momentumLabel = when {
@@ -102,7 +105,8 @@ object MarketAnalysis {
             else -> "Lolos"
         }
         return MarketAnalysisResult(trend, momentum, reason == "Lolos", reason, usable.size,
-            decision, age, atr, medianAtr, adx, slope / safeAtr, config.emaFlatSlopeAtr, config.adxSidewaysThreshold)
+            decision, age, atr, medianAtr, adx, slope / safeAtr, config.emaFlatSlopeAtr, config.adxSidewaysThreshold,
+            trendDiagnostics = trendDiagnostics, momentumDiagnostics = momentumDiagnostics)
     }
 
     private fun median(values: List<Double>): Double {
