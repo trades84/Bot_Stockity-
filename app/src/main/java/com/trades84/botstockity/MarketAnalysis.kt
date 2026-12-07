@@ -49,11 +49,11 @@ object MarketAnalysis {
 
         val bars = usable.map { c ->
             // Sumbu Y terbalik: topY lebih kecil = harga lebih tinggi, sehingga high = -topY.
-            val high = -c.topY.toDouble()
+            val high = -(c.topYPrecise.takeIf { it.isFinite() } ?: c.topY.toDouble())
             // Sumbu Y terbalik: bottomY lebih besar = harga lebih rendah, sehingga low = -bottomY.
-            val low = -c.bottomY.toDouble()
+            val low = -(c.bottomYPrecise.takeIf { it.isFinite() } ?: c.bottomY.toDouble())
             // Sumbu Y terbalik: closeY lebih kecil = harga lebih tinggi, sehingga close = -closeY.
-            val close = -c.closeY.toDouble()
+            val close = -(c.closeYPrecise.takeIf { it.isFinite() } ?: c.closeY.toDouble())
             Bar(high, low, close)
         }
         val tr = bars.indices.map { i ->
