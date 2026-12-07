@@ -6,7 +6,7 @@ import kotlin.math.tanh
 
 /** Stage 5B: Price Action dan Support/Resistance dari candle yang benar-benar terlihat. */
 object Stage5BAnalysis {
-    data class Result(val priceAction: FactorReading, val supportResistance: FactorReading)
+    data class Result(val priceAction: FactorReading, val supportResistance: FactorReading, val diagnostics: Map<String, Any> = emptyMap())
     private data class Bar(val high: Double, val low: Double, val open: Double, val close: Double, val index: Int)
     private data class Pivot(val index: Int, val high: Double, val low: Double)
     private data class Zone(val center: Double, val lower: Double, val upper: Double, val touches: Int, val kind: String)
@@ -28,7 +28,17 @@ object Stage5BAnalysis {
         val fallbackAtr = bars.map { it.high - it.low }.filter { it > 0.0 }.average().takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val atr = atrInput.takeIf { it.isFinite() && it > 1e-9 } ?: fallbackAtr
         val pivots = findPivots(closedBars)
-        return Result(priceAction(closedBars, pivots, atr), supportResistance(bars, pivots, atr))
+        val pa = priceAction(closedBars, pivots, atr)
+        val sr = supportResistance(bars, pivots, atr)
+        val pivotRows = pivots.map { p -> mapOf("index" to p.index, "high" to (if (p.high.isFinite()) p.high else "tidak_ada"), "low" to (if (p.low.isFinite()) p.low else "tidak_ada")) }
+        val tolerance = atr * 0.30
+        val raw = pivots.flatMap { p -> listOfNotNull(if (p.high.isFinite()) Zone(p.high, p.high-tolerance, p.high+tolerance, 0, "resistance") else null, if (p.low.isFinite()) Zone(p.low, p.low-tolerance, p.low+tolerance, 0, "support") else null) }
+        val merged = mutableListOf<Zone>()
+        raw.sortedBy { it.center }.forEach { z -> val ix = merged.indexOfFirst { it.kind == z.kind && abs(it.center-z.center) <= tolerance }; if (ix < 0) merged.add(z) else { val center=(merged[ix].center+z.center)/2.0; merged[ix]=Zone(center,center-tolerance,center+tolerance,0,z.kind) } }
+        val zoneHits = merged.map { z -> val hits=bars.mapIndexedNotNull { i,bar -> if (if (z.kind == "resistance") abs(bar.high-z.center)<=tolerance else abs(bar.low-z.center)<=tolerance) i else null }; z to hits }
+        val zones = zoneHits.filter { it.second.size >= 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"lower" to z.lower,"upper" to z.upper,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"distanceAtr" to (if (bars.isEmpty() || atr<=1e-9) 0.0 else abs(bars.last().close-z.center)/atr),"strengthReason" to sr.detail) }
+        val rejected = zoneHits.filter { it.second.size < 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"reason" to "sentuhan kurang dari 2") }
+        return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "supportResistanceZones" to zones, "rejectedPivots" to rejected, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
     }
 
     private fun findPivots(bars: List<Bar>): List<Pivot> {
