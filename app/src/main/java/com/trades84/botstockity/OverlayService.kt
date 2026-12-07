@@ -79,6 +79,10 @@ class OverlayService : Service() {
     private var lastChartTop = 0
     private var lastChartBottom = 0
     private var lastChartBoundsSource = "proporsi"
+    private var nodeChartTopScreen = -1
+    private var nodeChartBottomScreen = -1
+    private var nodeScreenWidth = 0
+    private var nodeScreenHeight = 0
     private var buyTimerBase: Int? = null
     private var expiryTimerBase: Int? = null
     private var timerBaseAt = 0L
@@ -99,6 +103,10 @@ class OverlayService : Service() {
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
+                    nodeChartTopScreen = intent.getIntExtra("chart_top_screen", -1)
+                    nodeChartBottomScreen = intent.getIntExtra("chart_bottom_screen", -1)
+                    nodeScreenWidth = intent.getIntExtra("screen_width", 0)
+                    nodeScreenHeight = intent.getIntExtra("screen_height", 0)
                     if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") {
                         lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                         marketActive = true
@@ -369,7 +377,11 @@ class OverlayService : Service() {
 
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
-                                val detection = CandleDetector.detect(original, buyTime)
+                                val nodeBoundsValid = nodeChartTopScreen >= 0 && nodeChartBottomScreen > nodeChartTopScreen && nodeScreenHeight > 0
+                                val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
+                                val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
+                                val detection = CandleDetector.detect(original, buyTime, scaledTop, scaledBottom,
+                                    if (nodeBoundsValid) "node" else "proporsi")
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
                                 lastChartBoundsSource = detection.chartBoundsSource
@@ -969,6 +981,9 @@ class OverlayService : Service() {
             put("left", 0)
             put("right", (lastBitmapWidth * 0.77f).toInt())
             put("coordinateSpace", "bitmap_px")
+            put("fallbackReason", if (lastChartBoundsSource == "node") JSONObject.NULL else "Node timer/sumbu X tidak ditemukan lengkap; gunakan proporsi layar 21.5%-71.5%")
+            put("screenWidth", nodeScreenWidth)
+            put("screenHeight", nodeScreenHeight)
         })
         root.put("savedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()))
         root.put("market", market)
