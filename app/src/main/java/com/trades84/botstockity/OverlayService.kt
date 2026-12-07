@@ -167,15 +167,12 @@ class OverlayService : Service() {
         val versionView = text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setPadding(dp(5), dp(4), dp(5), dp(4))
+            setPadding(dp(8), dp(7), dp(8), dp(7))
             isClickable = true
             isLongClickable = true
             isFocusable = true
-            setOnLongClickListener {
-                showDebugScanDialog(root)
-                true
-            }
         }
+        installVersionDebugGesture(versionView, root)
         header.addView(versionView)
         header.addView(headerControl(if (expanded) "−" else "BUKA", if (expanded) "Minimalkan panel" else "Buka kembali panel") {
             if (expanded) minimizePanel() else expandPanel()
@@ -533,6 +530,52 @@ class OverlayService : Service() {
         wm.addView(root, params)
     }
 
+    private fun installVersionDebugGesture(versionView: TextView, root: View) {
+        val touchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var longPressTriggered = false
+        val longPressAction = Runnable {
+            longPressTriggered = true
+            versionView.isPressed = false
+            versionView.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            showDebugScanDialog(root)
+        }
+
+        versionView.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    longPressTriggered = false
+                    view.isPressed = true
+                    view.removeCallbacks(longPressAction)
+                    view.postDelayed(
+                        longPressAction,
+                        android.view.ViewConfiguration.getLongPressTimeout().toLong()
+                    )
+                    true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.x - downX) > touchSlop ||
+                        kotlin.math.abs(event.y - downY) > touchSlop
+                    ) {
+                        view.removeCallbacks(longPressAction)
+                        view.isPressed = false
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    view.removeCallbacks(longPressAction)
+                    view.isPressed = false
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
     private fun showDebugScanDialog(root: View) {
         val metrics = resources.displayMetrics
         val density = metrics.density
@@ -541,7 +584,7 @@ class OverlayService : Service() {
             (root.getChildAt(1) as? View)?.height ?: 0
         } else 0
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Debug SCAN")
             .setMessage(
                 "$lastScanDebug\\nLokasi file terakhir: $lastCaptureFile\\n\\n" +
@@ -553,16 +596,21 @@ class OverlayService : Service() {
             )
             .setNeutralButton("Simpan data candle", null)
             .setPositiveButton("Tutup", null)
-            .show()
-            .also { dialog ->
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                    val saved = saveLastScanCandlesJson()
-                    AlertDialog.Builder(this)
-                        .setMessage(saved)
-                        .setPositiveButton("Tutup", null)
-                        .show()
-                }
-            }
+            .create()
+
+        // Dialog harus menjadi jendela overlay tersendiri karena panel induk
+        // memakai FLAG_NOT_FOCUSABLE.
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            val saved = saveLastScanCandlesJson()
+            val resultDialog = AlertDialog.Builder(this)
+                .setMessage(saved)
+                .setPositiveButton("Tutup", null)
+                .create()
+            resultDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            resultDialog.show()
+        }
     }
 
     private fun parseTimerSeconds(value: String): Int? {
