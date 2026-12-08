@@ -76,7 +76,7 @@ class Stage5CAnalysisTest {
    val mirrored=candles.map{x->x.copy(direction=if(x.direction=="hijau")"merah" else "hijau",
     topY=-x.bottomY,bottomY=-x.topY,bodyTopY=-x.bodyBottomY,bodyBottomY=-x.bodyTopY,openY=-x.openY,closeY=-x.closeY,
     topYPrecise=-x.bottomYPrecise,bottomYPrecise=-x.topYPrecise,bodyTopYPrecise=-x.bodyBottomYPrecise,
-    bodyBottomYPrecise=-x.bodyTopYPrecise,openYPrecise=-x.closeYPrecise,closeYPrecise=-x.openYPrecise)}
+    bodyBottomYPrecise=-x.bodyTopYPrecise,openYPrecise=-x.openYPrecise,closeYPrecise=-x.closeYPrecise)}
    val m5a=MarketAnalysis.evaluate(mirrored,true,timer)
    val m5b=Stage5BAnalysis.evaluate(mirrored,num(json,"atr",m5a.atr),m5a.temporaryDecision.contains("ikut"))
    val m5c1=Stage5CAnalysis.candlestick(mirrored,m5a.candleAgeSeconds)
