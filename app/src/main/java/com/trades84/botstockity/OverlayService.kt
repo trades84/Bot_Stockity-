@@ -1058,14 +1058,14 @@ class OverlayService : Service() {
             put("timerReadablePassedToMarketAnalysis", lastTimerReadableAtScan)
             put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
-            put("temporaryAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+            put("temporaryAgeSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("temporaryAgeFormula", "(30 - buyTimerSeconds) mod 60")
             put("temporaryThresholdSeconds", 45)
         })
         root.put("temporaryCandleDecision", JSONObject().apply {
             val temporaryIndex = lastDetectedCandles.indexOfLast { it.temporary }
             put("detectedIndex", if (temporaryIndex >= 0) temporaryIndex else JSONObject.NULL)
-            put("ageSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+            put("ageSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("included", temporaryIncluded)
             put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
             put("reason", when { temporaryIndex < 0 -> "tidak ada candle sementara"; lastTemporaryAgeAtScan == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
