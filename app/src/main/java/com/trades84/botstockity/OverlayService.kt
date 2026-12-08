@@ -1316,16 +1316,17 @@ class OverlayService : Service() {
             .putInt("market:$market:SELL", prefs.getInt("market:$market:SELL", 0) + if (result.signal == "SELL") 1 else 0)
             .putInt("market:$market:WAIT", prefs.getInt("market:$market:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
             .apply()
-        pendingSignal = result.signal.takeIf { it == "BUY" || it == "SELL" }
-        pendingScanId = lastScanId
-        pendingMarket = market
-        pendingPayout = payout
-        pendingEntryPrice = lastScanPrice
-        val expirySeconds = parseTimerSeconds(scanExpiryTime)
-        pendingExpiryAt = if (pendingSignal != null && expirySeconds != null)
-            lastScanStartedElapsed + expirySeconds * 1000L else 0L
-        pendingManualReady = false
-        pendingOutcomeRecorded = false
+        if (result.signal == "BUY" || result.signal == "SELL") {
+            pendingSignal = result.signal
+            pendingScanId = lastScanId
+            pendingMarket = market
+            pendingPayout = payout
+            pendingEntryPrice = lastScanPrice
+            val expirySeconds = parseTimerSeconds(scanExpiryTime)
+            pendingExpiryAt = expirySeconds?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+            pendingManualReady = false
+            pendingOutcomeRecorded = false
+        }
     }
 
     private fun checkPendingSignalExpiry() {
