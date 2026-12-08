@@ -51,6 +51,7 @@ class OverlayService : Service() {
     private var statusTextView: TextView? = null
     private var compactInfoTextView: TextView? = null
     private var compactSignalTextView: TextView? = null
+    private var compactCountdownTextView: TextView? = null
     private var compactMarketTextView: TextView? = null
     private var marketTextView: TextView? = null
     private var payoutTextView: TextView? = null
@@ -149,6 +150,7 @@ class OverlayService : Service() {
             checkPendingSignalExpiry()
             checkAutoScanSchedule()
             refreshLastScanDisplayAge()
+            if (!expanded) refreshCompactBar()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -223,6 +225,7 @@ class OverlayService : Service() {
         // against the current panel window, without expanding the UI.
         if (expanded) scanButtonView = null
         compactSignalTextView = null
+        compactCountdownTextView = null
         marketTextView = null
         payoutTextView = null
         timingTextView = null
@@ -663,14 +666,20 @@ class OverlayService : Service() {
             scanButtonView = scanButton
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
         } else {
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 10, MUTED).apply {
                 maxLines = 1
                 includeFontPadding = false
+                setPadding(0, 0, 0, 0)
             }
-            root.addView(compactInfoTextView)
+            root.addView(compactInfoTextView, LinearLayout.LayoutParams(-1, dp(16)))
+            compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
+                maxLines = 1
+                includeFontPadding = false
+                setPadding(0, 0, 0, 0)
+            }
+            root.addView(compactCountdownTextView, LinearLayout.LayoutParams(-1, dp(15)))
             compactSignalTextView = text("WAIT", 13, Color.rgb(242, 201, 76)).apply {
-                // Keep the signal left-aligned and vertically balanced in the remaining
-                // mini-panel space below the market information row.
+                // Preserve the existing left alignment and use the remaining mini-panel height.
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -1062,7 +1071,21 @@ class OverlayService : Service() {
         Log.i("BotStockityAutoScan", "Pemicu Auto Scan tanpa membuka fullscreen pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
         button.performClick()
     }
+    private fun compactCountdownLabel(): String {
+        val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val mode = when {
+            prefs.getBoolean("enabled_m5", false) -> "M5"
+            prefs.getBoolean("enabled", false) -> "M1"
+            else -> "OFF"
+        }
+        if (mode == "OFF") return "AUTO SCAN OFF"
+        if (mode == "M5") return "M5 • countdown candle belum terbaca"
+        val remaining = currentTimerSeconds(buyTimerBase)
+        return "M1 • " + (if (marketActive && hasFreshMarketRead() && remaining != null) formatTimer(remaining) else "timer tidak terbaca")
+    }
+
     private fun refreshCompactBar() {
+        compactCountdownTextView?.text = compactCountdownLabel()
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
             setTextColor(MUTED)
