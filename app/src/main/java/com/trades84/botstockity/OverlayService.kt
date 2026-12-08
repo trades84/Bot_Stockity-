@@ -78,7 +78,10 @@ class OverlayService : Service() {
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
     private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
     private fun normalizedPayout(value: String): Double? = value.trim().replace("%", "").replace(",", ".").toDoubleOrNull()?.let { if (it <= 1.0) it * 100.0 else it }?.takeIf { it in 1.0..100.0 }
-    private fun validTargetMarket(): Boolean = marketActive && hasFreshMarketRead() && market.contains("Crypto IDX", true) && normalizedPayout(payout) != null
+    // Semua instrumen yang berhasil dibaca MarketParser dari layar Stockity valid,
+    // bukan hanya Crypto IDX. Tetap wajib ada nama market, pembacaan segar, dan payout valid.
+    private fun validTargetMarket(): Boolean = marketActive && hasFreshMarketRead() &&
+        market.trim().isNotEmpty() && normalizedPayout(payout) != null
     private fun marketPayoutMismatch(): Boolean = !validTargetMarket() || (payoutReference().isNotBlank() && normalizedPayout(payout) != normalizedPayout(payoutReference()))
     private fun establishPayoutReference(): Boolean {
         if (!validTargetMarket()) return false
@@ -397,9 +400,10 @@ class OverlayService : Service() {
                     // The capture and analysis may take longer than the live-read freshness window.
                     val scanMarketName = market.trim()
                     val scanPayoutValue = payout.trim()
+                    // Terima semua market yang berhasil dibaca dari Stockity.
                     val scanMarketValidAtStart = marketActive &&
                         hasFreshMarketRead() &&
-                        scanMarketName.contains("Crypto IDX", true) &&
+                        scanMarketName.isNotBlank() &&
                         normalizedPayout(scanPayoutValue) != null
                     val scanStartedAt = SystemClock.elapsedRealtime()
                     lastScanDisplayState.clear()
