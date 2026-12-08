@@ -96,6 +96,9 @@ class OverlayService : Service() {
     private var lastStage5BDiagnostics: Map<String, Any> = emptyMap()
     private var lastStage5CDiagnostics: Map<String, Any> = emptyMap()
     private var lastTemporaryAgeAtScan: Int? = null
+    private var lastTimerReadableAtScan = false
+    private var lastBuyTimerArgument = "tidak terbaca"
+    private var lastExpiryTimerArgument = "tidak terbaca"
     private lateinit var handler: Handler
     private val timerTick = object : Runnable {
         override fun run() {
@@ -403,6 +406,9 @@ class OverlayService : Service() {
                                 lastBoundsExpanded = detection.boundsExpanded
                                 lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
+                                lastTimerReadableAtScan = detection.timerReadable
+                                lastBuyTimerArgument = buyTime
+                                lastExpiryTimerArgument = expiryTime
                                 lastFactorCandleIndices = detection.candles.mapIndexedNotNull { index, candle -> index.takeUnless { candle.clippedTop || candle.clippedBottom } }
                                 val factorCandles = lastFactorCandleIndices.map { detection.candles[it] }
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
@@ -1047,6 +1053,9 @@ class OverlayService : Service() {
         root.put("timerInput", JSONObject().apply {
             put("buyTimeAtScan", scanBuyTime)
             put("expiryTimeAtScan", scanExpiryTime)
+            put("buyTimerArgumentPassedToMarketAnalysis", lastBuyTimerArgument)
+            put("expiryTimerArgumentAtScan", lastExpiryTimerArgument)
+            put("timerReadablePassedToMarketAnalysis", lastTimerReadableAtScan)
             put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
             put("temporaryAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
