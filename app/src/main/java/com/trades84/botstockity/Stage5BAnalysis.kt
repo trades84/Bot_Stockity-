@@ -28,8 +28,9 @@ object Stage5BAnalysis {
         val fallbackAtr = bars.map { it.high - it.low }.filter { it > 0.0 }.average().takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         val atr = atrInput.takeIf { it.isFinite() && it > 1e-9 } ?: fallbackAtr
         val pivots = findPivots(closedBars)
-        val pa = priceAction(closedBars, pivots, atr)
+        val (pa, paDiagnostics) = priceAction(closedBars, pivots, atr)
         val sr = supportResistance(bars, pivots, atr)
+        val srCandidates = supportResistanceCandidateDiagnostics(bars, pivots, atr)
         val pivotRows = pivots.map { p -> mapOf("index" to p.index, "high" to (if (p.high.isFinite()) p.high else "tidak_ada"), "low" to (if (p.low.isFinite()) p.low else "tidak_ada")) }
         val tolerance = atr * 0.30
         val raw = pivots.flatMap { p -> listOfNotNull(if (p.high.isFinite()) Zone(p.high, p.high-tolerance, p.high+tolerance, 0, "resistance") else null, if (p.low.isFinite()) Zone(p.low, p.low-tolerance, p.low+tolerance, 0, "support") else null) }
@@ -42,7 +43,7 @@ object Stage5BAnalysis {
             if (index in pivotIndices) null else mapOf("index" to index, "high" to bar.high, "low" to bar.low,
                 "reason" to if (index < 2 || index >= closedBars.size - 2) "tidak memiliki dua candle tetangga kiri/kanan" else "bukan ekstrem dibanding dua candle kiri dan dua candle kanan")
         }
-        return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "supportResistanceZones" to zones, "rejectedPivots" to rejectedPivots, "rejectedZones" to rejectedZones, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
+        return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "priceAction" to paDiagnostics, "supportResistanceZones" to zones, "supportResistanceCandidates" to srCandidates, "rejectedPivots" to rejectedPivots, "rejectedZones" to rejectedZones, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
     }
 
     private fun mergeZones(raw: List<Zone>, tolerance: Double): List<Zone> {
@@ -82,23 +83,28 @@ object Stage5BAnalysis {
         return out
     }
 
-    private fun priceAction(bars: List<Bar>, pivots: List<Pivot>, atr: Double): FactorReading {
-        if (bars.size < 6) return reading(0.0, "Netral", 0.20, "Data closed candle belum cukup")
+    private fun priceAction(bars: List<Bar>, pivots: List<Pivot>, atr: Double): Pair<FactorReading, Map<String, Any>> {
+        if (bars.size < 6) return reading(0.0, "Netral", 0.20, "Data closed candle belum cukup") to emptyMap()
         val highPivots = pivots.filter { it.high.isFinite() }.takeLast(3)
         val lowPivots = pivots.filter { it.low.isFinite() }.takeLast(3)
         val recent = (highPivots + lowPivots).sortedBy { it.index }.takeLast(6)
         val pivotMoves = mutableListOf<Double>()
+        val moveDiagnostics = mutableListOf<Map<String, Any>>()
         for (i in 1 until highPivots.size) {
             val moveAtr = (highPivots[i].high - highPivots[i - 1].high) / atr.coerceAtLeast(1e-9)
-            pivotMoves += tanh(moveAtr / 0.75)
+            val mapped = tanh(moveAtr / 0.75)
+            pivotMoves += mapped
+            moveDiagnostics += mapOf("kind" to "high", "fromIndex" to highPivots[i - 1].index,
+                "toIndex" to highPivots[i].index, "moveAtr" to moveAtr, "tanhMove" to mapped)
         }
         for (i in 1 until lowPivots.size) {
             val moveAtr = (lowPivots[i].low - lowPivots[i - 1].low) / atr.coerceAtLeast(1e-9)
-            pivotMoves += tanh(moveAtr / 0.75)
+            val mapped = tanh(moveAtr / 0.75)
+            pivotMoves += mapped
+            moveDiagnostics += mapOf("kind" to "low", "fromIndex" to lowPivots[i - 1].index,
+                "toIndex" to lowPivots[i].index, "moveAtr" to moveAtr, "tanhMove" to mapped)
         }
         val structure = pivotMoves.average().takeIf { pivotMoves.isNotEmpty() } ?: 0.0
-        // Breakout PA memakai besarnya close melewati pivot dalam satuan ATR.
-        // S/R tetap menilai reaksi/konfirmasi zona; tidak ada faktor atau bobot baru.
         val lastClose = bars.last().close
         val lastHighPivot = highPivots.lastOrNull()
         val lastLowPivot = lowPivots.lastOrNull()
@@ -110,13 +116,15 @@ object Stage5BAnalysis {
             else -> 0.0
         }
         val breakoutSignal = tanh(breakoutAtr / 0.50)
-        val strength = tanh((structure * 0.75 + breakoutSignal * 0.25) * 1.35).coerceIn(-0.75, 0.75)
+        val finalArgument = (structure * 0.75 + breakoutSignal * 0.25) * 1.35
+        val tanhResult = tanh(finalArgument)
+        val cappedResult = tanhResult.coerceIn(-0.75, 0.75)
         val bullish = pivotMoves.count { it > 0.0 }
         val bearish = pivotMoves.count { it < 0.0 }
         val comparisons = pivotMoves.size
         val label = when {
-            strength > 0.06 -> "Bullish (HH/HL)"
-            strength < -0.06 -> "Bearish (LH/LL)"
+            cappedResult > 0.06 -> "Bullish (HH/HL)"
+            cappedResult < -0.06 -> "Bearish (LH/LL)"
             else -> "Netral"
         }
         val pivotText = recent.joinToString("; ") { p ->
@@ -124,8 +132,50 @@ object Stage5BAnalysis {
         }.ifBlank { "belum terbentuk (perlu 2 candle kiri/kanan)" }
         val detail = "Pivot terakhir: $pivotText\nStruktur: bullish=$bullish bearish=$bearish pembanding=$comparisons\n" +
             "Gerak pivot/ATR: ${fmt(structure)}; breakout/ATR: ${fmt(breakoutAtr)}\nATR: ${fmt(atr)}\n" +
-            "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.20 / 2)}\nBobot: 20%"
-        return reading(strength, label, 0.20, detail)
+            "Strength: ${fmt(cappedResult)}\nDampak: ${fmt(cappedResult * 0.20 / 2)}\nBobot: 20%"
+        val diagnostics = mapOf<String, Any>(
+            "selectedHighPivots" to highPivots.map { mapOf("index" to it.index, "price" to it.high) },
+            "selectedLowPivots" to lowPivots.map { mapOf("index" to it.index, "price" to it.low) },
+            "pivotMoves" to moveDiagnostics,
+            "structure" to structure,
+            "breakoutAtr" to breakoutAtr,
+            "breakoutSignal" to breakoutSignal,
+            "argumentBeforeFinalTanh" to finalArgument,
+            "tanhResult" to tanhResult,
+            "resultAfterClamp" to cappedResult
+        )
+        return reading(cappedResult, label, 0.20, detail) to diagnostics
+    }
+
+    private fun supportResistanceCandidateDiagnostics(bars: List<Bar>, pivots: List<Pivot>, atr: Double): List<Map<String, Any>> {
+        if (bars.isEmpty() || pivots.isEmpty() || atr <= 1e-9) return emptyList()
+        val tolerance = atr * 0.30
+        val raw = buildList {
+            pivots.forEach { p ->
+                if (p.high.isFinite()) add(Zone(p.high, p.high - tolerance, p.high + tolerance, 0, "resistance"))
+                if (p.low.isFinite()) add(Zone(p.low, p.low - tolerance, p.low + tolerance, 0, "support"))
+            }
+        }
+        val last = bars.last()
+        val previous = bars.getOrNull(bars.lastIndex - 1)
+        return mergeZones(raw, tolerance).mapNotNull { zone ->
+            val touches = bars.count { bar ->
+                if (zone.kind == "resistance") abs(bar.high - zone.center) <= tolerance
+                else abs(bar.low - zone.center) <= tolerance
+            }
+            if (touches < 2) return@mapNotNull null
+            val distanceAtr = abs(last.close - zone.center) / atr
+            if (distanceAtr > 1.5) return@mapNotNull null
+            val aboveResistance = zone.kind == "resistance" && last.close > zone.upper
+            val belowSupport = zone.kind == "support" && last.close < zone.lower
+            val heldBeyond = previous != null && if (zone.kind == "resistance") previous.close > zone.upper else previous.close < zone.lower
+            val breakout = (aboveResistance || belowSupport) && heldBeyond
+            val rejectionResistance = zone.kind == "resistance" && last.high >= zone.lower && last.close < zone.lower
+            val rejectionSupport = zone.kind == "support" && last.low <= zone.upper && last.close > zone.upper
+            mapOf("kind" to zone.kind, "center" to zone.center, "distanceAtr" to distanceAtr,
+                "touches" to touches, "breakout" to breakout, "heldBeyond" to heldBeyond,
+                "rejectionResistance" to rejectionResistance, "rejectionSupport" to rejectionSupport)
+        }.sortedBy { it["distanceAtr"] as Double }
     }
 
     private fun supportResistance(bars: List<Bar>, pivots: List<Pivot>, atr: Double): FactorReading {
@@ -138,8 +188,6 @@ object Stage5BAnalysis {
                 if (p.low.isFinite()) add(Zone(p.low, p.low - tolerance, p.low + tolerance, 0, "support"))
             }
         }
-        // Cluster berdasarkan jarak antarpivot, lalu rata-rata seluruh anggota.
-        // Mean satu lintasan menghindari hasil berbeda saat urutan harga dibalik oleh cermin.
         val zones = mergeZones(raw, tolerance)
         val counted = zones.map { zone ->
             val touches = bars.count { bar ->
@@ -153,58 +201,59 @@ object Stage5BAnalysis {
         val last = bars.last()
         val previous = bars.getOrNull(bars.lastIndex - 1)
         val candidates = counted.map { zone ->
-            val distance = abs(last.close - zone.center)
-            Triple(zone, distance / atr, zone.touches)
+            Triple(zone, abs(last.close - zone.center) / atr, zone.touches)
         }.filter { it.second <= 1.5 }.sortedBy { it.second }
         if (candidates.isEmpty()) return reading(0.0, "Tanpa zona", 0.15,
             "Harga lebih jauh dari 1.5 ATR dari zona\nZona valid: ${counted.size}\nATR: ${fmt(atr)}\nStrength: 0.000\nDampak: 0.0000\nBobot: 15%")
-        val (zone, distanceAtr, touches) = candidates.first()
-        val aboveResistance = zone.kind == "resistance" && last.close > zone.upper
-        val belowSupport = zone.kind == "support" && last.close < zone.lower
-        val heldBeyond = previous != null && if (zone.kind == "resistance") previous.close > zone.upper else previous.close < zone.lower
-        val breakout = (aboveResistance || belowSupport) && heldBeyond
-        val rejectionResistance = zone.kind == "resistance" && last.high >= zone.lower && last.close < zone.lower
-        val rejectionSupport = zone.kind == "support" && last.low <= zone.upper && last.close > zone.upper
 
-        // Kekuatan zona naik bertahap menurut sentuhan; tidak ada angka tetap per kategori.
-        val zonePower = (0.55 + 0.45 * (1.0 - kotlin.math.exp(-(touches - 1).coerceAtLeast(0) / 3.0))).coerceIn(0.0, 1.0)
-        val penetrationAtr = when (zone.kind) {
-            "resistance" -> ((last.close - zone.upper) / atr).coerceAtLeast(0.0)
-            else -> ((zone.lower - last.close) / atr).coerceAtLeast(0.0)
+        // Jika beberapa zona sama dekat, agregasikan seluruh kandidat terdekat.
+        // Resistance/support saling bertukar saat mirror; rata-rata bertanda menjaga antisimetri.
+        val minDistance = candidates.first().second
+        val nearest = candidates.filter { abs(it.second - minDistance) <= 1e-9 }
+        fun candidateStrength(zone: Zone, distanceAtr: Double, touches: Int): Triple<Double, String, String> {
+            val aboveResistance = zone.kind == "resistance" && last.close > zone.upper
+            val belowSupport = zone.kind == "support" && last.close < zone.lower
+            val heldBeyond = previous != null && if (zone.kind == "resistance") previous.close > zone.upper else previous.close < zone.lower
+            val breakout = (aboveResistance || belowSupport) && heldBeyond
+            val rejectionResistance = zone.kind == "resistance" && last.high >= zone.lower && last.close < zone.lower
+            val rejectionSupport = zone.kind == "support" && last.low <= zone.upper && last.close > zone.upper
+            val zonePower = (0.55 + 0.45 * (1.0 - kotlin.math.exp(-(touches - 1).coerceAtLeast(0) / 3.0))).coerceIn(0.0, 1.0)
+            val penetrationAtr = if (zone.kind == "resistance") ((last.close - zone.upper) / atr).coerceAtLeast(0.0)
+                else ((zone.lower - last.close) / atr).coerceAtLeast(0.0)
+            val wickAtr = if (zone.kind == "resistance") ((last.high - zone.lower) / atr).coerceAtLeast(0.0)
+                else ((zone.upper - last.low) / atr).coerceAtLeast(0.0)
+            val bodyAtr = abs(last.close - last.open) / atr
+            val wickShare = wickAtr / (wickAtr + bodyAtr + 1e-9)
+            val breakoutStrength = (0.18 + 0.42 * (1.0 - kotlin.math.exp(-penetrationAtr / 0.75)) +
+                if (heldBeyond) 0.16 else 0.0) * zonePower
+            val rejectionStrength = (0.12 + 0.38 * (1.0 - kotlin.math.exp(-wickAtr / 0.65)) +
+                0.18 * wickShare) * zonePower
+            val proximity = (1.0 - distanceAtr / 1.5).coerceIn(0.0, 1.0)
+            val proximityStrength = 0.62 * proximity * zonePower
+            val direction = if (zone.kind == "resistance") 1.0 else -1.0
+            val rawStrength = when {
+                breakout -> direction * breakoutStrength
+                rejectionResistance -> -rejectionStrength
+                rejectionSupport -> rejectionStrength
+                zone.kind == "resistance" -> -proximityStrength
+                else -> proximityStrength
+            }
+            val label = when {
+                breakout -> "Breakout terkonfirmasi"
+                rejectionResistance || rejectionSupport -> "Penolakan zona"
+                zone.kind == "resistance" -> "Dekat resistance (${touches}x)"
+                else -> "Dekat support (${touches}x)"
+            }
+            return Triple(rawStrength.coerceIn(-0.85, 0.85), label,
+                "Zona: ${zone.kind}\nNilai tengah: ${fmt(zone.center)}\nSentuhan: ${touches}x\nJarak: ${fmt(distanceAtr)} ATR\n" +
+                    "Breakout: ${breakout}; heldBeyond: ${heldBeyond}; rejectionResistance: ${rejectionResistance}; rejectionSupport: ${rejectionSupport}\n" +
+                    "ATR: ${fmt(atr)}")
         }
-        val wickAtr = when (zone.kind) {
-            "resistance" -> ((last.high - zone.lower) / atr).coerceAtLeast(0.0)
-            else -> ((zone.upper - last.low) / atr).coerceAtLeast(0.0)
-        }
-        val bodyAtr = abs(last.close - last.open) / atr
-        val wickShare = wickAtr / (wickAtr + bodyAtr + 1e-9)
-        val breakoutStrength = (0.18 + 0.42 * (1.0 - kotlin.math.exp(-penetrationAtr / 0.75)) +
-            if (heldBeyond) 0.16 else 0.0) * zonePower
-        val rejectionStrength = (0.12 + 0.38 * (1.0 - kotlin.math.exp(-wickAtr / 0.65)) +
-            0.18 * wickShare) * zonePower
-        val proximity = (1.0 - distanceAtr / 1.5).coerceIn(0.0, 1.0)
-        val proximityStrength = 0.62 * proximity * zonePower
-        val direction = if (zone.kind == "resistance") 1.0 else -1.0
-        val rawStrength = when {
-            breakout -> direction * breakoutStrength
-            rejectionResistance -> -rejectionStrength
-            rejectionSupport -> rejectionStrength
-            zone.kind == "resistance" -> -proximityStrength
-            else -> proximityStrength
-        }
-        val strength = rawStrength.coerceIn(-0.85, 0.85)
-        val label = when {
-            breakout -> "Breakout terkonfirmasi"
-            rejectionResistance || rejectionSupport -> "Penolakan zona"
-            zone.kind == "resistance" -> "Dekat resistance (${touches}x)"
-            else -> "Dekat support (${touches}x)"
-        }
-        val detail = "Zona: ${zone.kind}\nNilai tengah: ${fmt(zone.center)}\nRentang: ${fmt(zone.lower)} – ${fmt(zone.upper)}\n" +
-            "Sentuhan: ${touches}x (faktor zona ${fmt(zonePower)})\nJarak: ${fmt(distanceAtr)} ATR\n" +
-            "Penetrasi breakout: ${fmt(penetrationAtr)} ATR\nBertahan >1 candle: ${if (heldBeyond) "ya" else "tidak"}\n" +
-            "Wick masuk zona: ${fmt(wickAtr)} ATR; body: ${fmt(bodyAtr)} ATR; rasio wick: ${fmt(wickShare)}\n" +
-            "ATR: ${fmt(atr)}\nStrength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.15 / 2)}\nBobot: 15%"
-        return reading(strength, label, 0.15, detail)
+        val scored = nearest.map { candidateStrength(it.first, it.second, it.third) }
+        val strength = scored.map { it.first }.average().coerceIn(-0.85, 0.85)
+        val primary = scored.first()
+        val detail = primary.third + if (nearest.size > 1) "\nKandidat seri terdekat: ${nearest.size}; strength dirata-rata secara simetris" else ""
+        return reading(strength, primary.second, 0.15, detail + "\nStrength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.15 / 2)}\nBobot: 15%")
     }
 
     private fun reading(strength: Double, label: String, weight: Double, detail: String): FactorReading {
