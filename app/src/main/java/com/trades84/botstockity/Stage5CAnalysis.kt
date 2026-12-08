@@ -27,13 +27,13 @@ object Stage5CAnalysis {
   val bodyRatio=body/avg
   fun score(w:Double)=((.25+.55*(bodyRatio/1.5).coerceIn(0.0,1.0)+.20*(w/2.0).coerceIn(0.0,1.0))).coerceIn(0.0,1.0)
   when {
-   p3.all{it.c>it.o}&&p3[1].c>p3[0].c&&p3[2].c>p3[1].c->{name="Three white soldiers";dir=1;mag=score(p3.map{abs(it.c-it.o)/avg}.average())}
+   p3.all{it.c>it.o}&&p3[1].c>p3[0].c&&p3[2].c>p3[1].c->{name="Three white soldiers";dir=1;mag=score(p3.map{abs(it.c-it.o)/avg}.average(),p3.map{((it.h-max(it.o,it.c))+(min(it.o,it.c)-it.l))/avg}.average())}
    p3.all{it.c<it.o}&&p3[1].c<p3[0].c&&p3[2].c<p3[1].c->{name="Three black crows";dir=-1;mag=score(p3.map{abs(it.c-it.o)/avg}.average())}
-   bull&&pr&&engulf->{name="Bullish engulfing";dir=1;reversal=true;mag=score((uw+lw)/avg)}
+   bull&&pr&&engulf->{name="Bullish engulfing";dir=1;reversal=true;mag=score(bodyRatio,(uw+lw)/avg)}
    bear&&pb&&engulf->{name="Bearish engulfing";dir=-1;reversal=true;mag=score((uw+lw)/avg)}
    body<=avg*.10&&uw+lw>=avg*.35->{name="Doji"}
-   body>0&&lw>=body*2&&uw<=body*.60&&body<=avg*.45->{name="Hammer";dir=1;reversal=true;mag=score(lw/avg)}
-   body>0&&uw>=body*2&&lw<=body*.60&&body<=avg*.45->{name="Shooting star";dir=-1;reversal=true;mag=score(uw/avg)}
+   body>0&&lw>=body*2&&uw<=body*.60&&body<=avg*.45->{name="Hammer";dir=1;reversal=true;mag=score(bodyRatio,lw/avg)}
+   body>0&&uw>=body*2&&lw<=body*.60&&body<=avg*.45->{name="Shooting star";dir=-1;reversal=true;mag=score(bodyRatio,uw/avg)}
   }
   if(reversal&&((dir>0&&!down)||(dir<0&&!up)))mag*=.65
   if(reversal&&((dir>0&&down)||(dir<0&&up)))mag=(mag*1.15).coerceAtMost(1.0)
