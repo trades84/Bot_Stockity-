@@ -46,6 +46,26 @@ object Stage5BAnalysis {
         return Result(pa, sr, mapOf("priceActionPivots" to pivotRows, "supportResistanceZones" to zones, "rejectedPivots" to rejectedPivots, "rejectedZones" to rejectedZones, "priceActionCandleCount" to closedBars.size, "supportResistanceCandleCount" to bars.size, "atr" to atr))
     }
 
+    private fun mergeZones(raw: List<Zone>, tolerance: Double): List<Zone> {
+        val merged = mutableListOf<Zone>()
+        for (kind in listOf("resistance", "support")) {
+            val sorted = raw.filter { it.kind == kind }.sortedBy { it.center }
+            var cluster = mutableListOf<Zone>()
+            fun flush() {
+                if (cluster.isEmpty()) return
+                val center = cluster.map { it.center }.average()
+                merged += Zone(center, center - tolerance, center + tolerance, 0, kind)
+                cluster = mutableListOf()
+            }
+            for (candidate in sorted) {
+                if (cluster.isNotEmpty() && candidate.center - cluster.last().center > tolerance) flush()
+                cluster += candidate
+            }
+            flush()
+        }
+        return merged
+    }
+
     private fun findPivots(bars: List<Bar>): List<Pivot> {
         if (bars.size < 5) return emptyList()
         val out = mutableListOf<Pivot>()
@@ -68,24 +88,33 @@ object Stage5BAnalysis {
         val highPivots = pivots.filter { it.high.isFinite() }.takeLast(3)
         val lowPivots = pivots.filter { it.low.isFinite() }.takeLast(3)
         val recent = (highPivots + lowPivots).sortedBy { it.index }.takeLast(6)
-        var bullish = 0
-        var bearish = 0
-        var comparisons = 0
+        val pivotMoves = mutableListOf<Double>()
         for (i in 1 until highPivots.size) {
-            comparisons++
-            if (highPivots[i].high > highPivots[i - 1].high) bullish++
-            else if (highPivots[i].high < highPivots[i - 1].high) bearish++
+            val moveAtr = (highPivots[i].high - highPivots[i - 1].high) / atr.coerceAtLeast(1e-9)
+            pivotMoves += tanh(moveAtr / 0.75)
         }
         for (i in 1 until lowPivots.size) {
-            comparisons++
-            if (lowPivots[i].low > lowPivots[i - 1].low) bullish++
-            else if (lowPivots[i].low < lowPivots[i - 1].low) bearish++
+            val moveAtr = (lowPivots[i].low - lowPivots[i - 1].low) / atr.coerceAtLeast(1e-9)
+            pivotMoves += tanh(moveAtr / 0.75)
         }
-        // Price Action hanya menilai struktur HH/HL versus LH/LL.
-        // Breakout zona sepenuhnya menjadi tanggung jawab Support/Resistance.
-        val structure = if (comparisons == 0) 0.0 else (bullish - bearish).toDouble() / comparisons
-        // Skala lebih landai: random walk dengan sedikit pivot tidak langsung jenuh di dua kutub.
-        val strength = tanh(structure * 0.85).coerceIn(-0.75, 0.75)
+        val structure = pivotMoves.average().takeIf { pivotMoves.isNotEmpty() } ?: 0.0
+        // Breakout PA memakai besarnya close melewati pivot dalam satuan ATR.
+        // S/R tetap menilai reaksi/konfirmasi zona; tidak ada faktor atau bobot baru.
+        val lastClose = bars.last().close
+        val lastHighPivot = highPivots.lastOrNull()
+        val lastLowPivot = lowPivots.lastOrNull()
+        val breakoutAtr = when {
+            lastHighPivot != null && lastClose > lastHighPivot.high ->
+                (lastClose - lastHighPivot.high) / atr.coerceAtLeast(1e-9)
+            lastLowPivot != null && lastClose < lastLowPivot.low ->
+                -(lastLowPivot.low - lastClose) / atr.coerceAtLeast(1e-9)
+            else -> 0.0
+        }
+        val breakoutSignal = tanh(breakoutAtr / 0.50)
+        val strength = tanh((structure * 0.75 + breakoutSignal * 0.25) * 1.35).coerceIn(-0.75, 0.75)
+        val bullish = pivotMoves.count { it > 0.0 }
+        val bearish = pivotMoves.count { it < 0.0 }
+        val comparisons = pivotMoves.size
         val label = when {
             strength > 0.06 -> "Bullish (HH/HL)"
             strength < -0.06 -> "Bearish (LH/LL)"
@@ -110,16 +139,9 @@ object Stage5BAnalysis {
                 if (p.low.isFinite()) add(Zone(p.low, p.low - tolerance, p.low + tolerance, 0, "support"))
             }
         }
-        val zones = mutableListOf<Zone>()
-        raw.sortedBy { it.center }.forEach { candidate ->
-            val existing = zones.indexOfFirst { it.kind == candidate.kind && abs(it.center - candidate.center) <= tolerance }
-            if (existing < 0) zones.add(candidate)
-            else {
-                val old = zones[existing]
-                val center = (old.center + candidate.center) / 2.0
-                zones[existing] = Zone(center, center - tolerance, center + tolerance, old.touches, old.kind)
-            }
-        }
+        // Cluster berdasarkan jarak antarpivot, lalu rata-rata seluruh anggota.
+        // Mean satu lintasan menghindari hasil berbeda saat urutan harga dibalik oleh cermin.
+        val zones = mergeZones(raw, tolerance)
         val counted = zones.map { zone ->
             val touches = bars.count { bar ->
                 if (zone.kind == "resistance") abs(bar.high - zone.center) <= tolerance
