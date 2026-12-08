@@ -1043,34 +1043,45 @@ class OverlayService : Service() {
         scanInProgress = false
     }
 
+    // Countdown siklus dihitung dari jam perangkat (epoch), bukan timer teks Stockity.
+    // Nilai dihitung ulang setiap tick sehingga perubahan jam perangkat langsung dikoreksi.
+    private fun phoneCycleRemainingSeconds(periodSeconds: Int): Int {
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val remainder = Math.floorMod(nowSeconds, periodSeconds.toLong()).toInt()
+        return if (remainder == 0) periodSeconds else periodSeconds - remainder
+    }
+
     private fun checkAutoScanSchedule() {
         val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        if (!prefs.getBoolean("enabled", false)) return
+        val m5 = prefs.getBoolean("enabled_m5", false)
+        val m1 = prefs.getBoolean("enabled", false)
+        if (!m1 && !m5) return
         if (!marketActive || !hasFreshMarketRead() || scanInProgress) return
         if (pendingSignal != null && (pendingExpiryAt <= 0L || SystemClock.elapsedRealtime() < pendingExpiryAt)) return
-        val targetSecond = prefs.getInt("scan_second", 40).coerceIn(1, 59)
-        val remaining = currentTimerSeconds(buyTimerBase) ?: return
-        if (remaining !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
+        val targetSecond = prefs.getInt(if (m5) "scan_second_m5" else "scan_second", 40).coerceIn(1, 59)
+        val remaining = phoneCycleRemainingSeconds(if (m5) 300 else 60)
+        // Pemicu berada pada detik target di bagian akhir siklus M1/M5.
+        val triggerSecond = remaining % 60
+        if (triggerSecond !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
         val now = SystemClock.elapsedRealtime()
-        if (now - lastAutoScanAttemptAt < 55000L) return
+        val minimumGap = if (m5) 290000L else 55000L
+        if (now - lastAutoScanAttemptAt < minimumGap) return
         val expiryRemaining = currentTimerSeconds(expiryTimerBase)
         if (expiryRemaining == null || expiryRemaining <= 0) {
-            Log.w("BotStockityAutoScan", "Auto Scan dilewati: timer expiry tidak terbaca")
+            Log.w("BotStockityAutoScan", "Auto Scan dilewati: timer expiry Stockity tidak terbaca/valid")
             lastAutoScanAttemptAt = now
             return
         }
-        // The SCAN view is retained after minimizing the panel. It is detached
-        // from WindowManager, but performClick() still invokes the existing handler.
-        // That handler uses the current panel reference (the mini window) for capture.
         val button = scanButtonView
         if (button == null || !button.isEnabled) {
             Log.w("BotStockityAutoScan", "Auto Scan belum siap: aksi SCAN belum tersedia")
             return
         }
         lastAutoScanAttemptAt = now
-        Log.i("BotStockityAutoScan", "Pemicu Auto Scan tanpa membuka fullscreen pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
+        Log.i("BotStockityAutoScan", "Pemicu Auto Scan ${if (m5) "M5" else "M1"} dari jam HP; countdown siklus ${formatTimer(remaining)}; expiry Stockity ${formatTimer(expiryRemaining)}")
         button.performClick()
     }
+
     private fun compactCountdownLabel(): String {
         val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         val mode = when {
@@ -1079,11 +1090,10 @@ class OverlayService : Service() {
             else -> "OFF"
         }
         if (mode == "OFF") return "AUTO SCAN OFF"
-        if (mode == "M5") return "M5 • countdown candle belum terbaca"
-        val remaining = currentTimerSeconds(buyTimerBase)
-        return "M1 • " + (if (marketActive && hasFreshMarketRead() && remaining != null) formatTimer(remaining) else "timer tidak terbaca")
+        if (!marketActive || !hasFreshMarketRead()) return "$mode • menunggu market aktif"
+        val remaining = phoneCycleRemainingSeconds(if (mode == "M5") 300 else 60)
+        return "$mode • ${formatTimer(remaining)}"
     }
-
     private fun refreshCompactBar() {
         compactCountdownTextView?.text = compactCountdownLabel()
         compactInfoTextView?.apply {
