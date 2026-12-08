@@ -80,7 +80,8 @@ class Stage5DSymmetryTest {
     }
 
     @Test fun priceActionAndSupportResistanceRandom100AfterFix() {
-        val pa=mutableListOf<Double>(); val sr=mutableListOf<Double>()
+        val paBefore=mutableListOf<Double>(); val srBefore=mutableListOf<Double>()
+        val paAfter=mutableListOf<Double>(); val srAfter=mutableListOf<Double>()
         repeat(100) { seed ->
             val rnd=Random(5_400+seed); var p=1000.0
             val candles=(0 until 42).map{i->
@@ -93,13 +94,19 @@ class Stage5DSymmetryTest {
                     openYPrecise=-old,closeYPrecise=-p)
             }
             val m=MarketAnalysis.evaluate(candles,true,"00:40")
-            val result=Stage5BAnalysis.evaluate(candles,m.atr,m.temporaryDecision.contains("ikut"))
-            pa+=result.priceAction.strength; sr+=result.supportResistance.strength
+            val temporaryIncluded=m.temporaryDecision.contains("ikut")
+            val before=LegacyStage5BAnalysis.evaluate(candles,m.atr,temporaryIncluded)
+            val after=Stage5BAnalysis.evaluate(candles,m.atr,temporaryIncluded)
+            paBefore+=before.priceAction.strength; srBefore+=before.supportResistance.strength
+            paAfter+=after.priceAction.strength; srAfter+=after.supportResistance.strength
         }
-        fun stats(name:String,v:List<Double>) {
-            println("5D_RANDOM100_AFTER | $name | n=${v.size} | neutral=${v.count{abs(it)<1e-12}*1.0}% | abs_gt_0.5=${v.count{abs(it)>0.5}*1.0}%")
+        fun stats(phase:String,name:String,v:List<Double>) {
+            val neutral=v.count{abs(it)<1e-12}*100.0/v.size
+            val strong=v.count{abs(it)>0.5}*100.0/v.size
+            println("5D_RANDOM100 | $phase | $name | n=${v.size} | neutral_pct=${"%.1f".format(java.util.Locale.US,neutral)} | abs_gt_0.5_pct=${"%.1f".format(java.util.Locale.US,strong)}")
         }
-        stats("PriceAction",pa); stats("S/R",sr)
-        assertTrue(pa.size==100 && sr.size==100)
+        stats("BEFORE","PriceAction",paBefore); stats("AFTER","PriceAction",paAfter)
+        stats("BEFORE","S/R",srBefore); stats("AFTER","S/R",srAfter)
+        assertTrue(paAfter.size==100 && srAfter.size==100)
     }
 }
