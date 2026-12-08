@@ -319,6 +319,7 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, marketFilter, 1.2f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
+                setOnClickListener { stopSelf() }
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP
                 minimumHeight = dp(84)
@@ -337,7 +338,6 @@ class OverlayService : Service() {
                         visibility = if (captureBitmap != null && captureBitmap?.isRecycled == false) View.VISIBLE else View.GONE
                         setImageBitmap(captureBitmap?.takeUnless { it.isRecycled })
                         contentDescription = "Thumbnail hasil deteksi candle"
-                        setOnClickListener { showDetectionDialog() }
                     }
                     addView(captureThumbnail, LinearLayout.LayoutParams(dp(if (compact) 48 else 62), dp(if (compact) 48 else 62)).apply { marginStart = dp(5) })
                 }
