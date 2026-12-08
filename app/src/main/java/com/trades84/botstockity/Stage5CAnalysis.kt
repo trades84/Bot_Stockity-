@@ -66,5 +66,5 @@ object Stage5CAnalysis {
   val detail="%B: "+fmt(pb)+"\nBandwidth: "+fmt(width)+"\nJarak EMA21: "+fmt(dist)+" ATR\nEMA21: "+fmt(ema)+"\nSqueeze kuartil bawah: "+squeeze+"\nBreakout dua close melebar: "+(breakout!=0&&widening)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*0.10/2)+"\nBobot: 10%"
   return out(s,label,0.10,detail,mapOf("percentB" to pb,"bandwidth" to width,"distanceEma21Atr" to dist,"ema21" to ema,"squeeze" to squeeze,"breakoutDirection" to breakout,"strength" to s))
  }
- private fun fmt(x:Double)="%0.4f".format(java.util.Locale.US,x)
+ private fun fmt(x:Double)="%.4f".format(java.util.Locale.US,x)
 }

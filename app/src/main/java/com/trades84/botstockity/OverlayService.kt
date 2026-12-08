@@ -935,7 +935,7 @@ class OverlayService : Service() {
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
         addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
-        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if (compact || !active) View.GONE else View.VISIBLE }
+        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE }
         factorValueViews[name] = value; factorLabelViews[name] = label
         addView(value); addView(label)
         if (active) updateFactorTile(name, lastAnalysis)
