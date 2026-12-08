@@ -630,17 +630,18 @@ class OverlayService : Service() {
         } else {
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(6), dp(2), dp(3), dp(2))
-            root.background = rounded(Color.rgb(20, 28, 44), dp(12))
-            val chipText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-            compactSignalTextView = text("belum SCAN", 13, MUTED).apply { maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-            compactMarketTextView = text(if (marketActive) "$market • $payout" else "Market tidak terbaca", 10, MUTED).apply { maxLines = 1; includeFontPadding = false }
+            root.setPadding(dp(5), dp(2), dp(5), dp(2))
+            root.background = rounded(Color.rgb(20, 28, 44), dp(10))
+            compactMarketTextView = text(if (marketActive) "$market • $payout" else "Market tidak terbaca", 11, MUTED).apply {
+                maxLines = 1; includeFontPadding = false; ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            compactSignalTextView = text("belum SCAN", 12, MUTED).apply {
+                maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL
+            }
             compactInfoTextView = compactMarketTextView
-            chipText.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f))
-            chipText.addView(compactMarketTextView, LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(chipText, LinearLayout.LayoutParams(0, -1, 1f))
-            root.addView(headerControl("BUKA", "Buka panel penuh") { expandPanel() },
-                LinearLayout.LayoutParams(dp(48), dp(30)).apply { marginStart = dp(3) })
+            root.addView(compactMarketTextView, LinearLayout.LayoutParams(0, -1, 1.15f))
+            root.addView(text("•", 10, MUTED), LinearLayout.LayoutParams(dp(10), -1))
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(0, -1, 0.85f))
             var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
             root.setOnTouchListener { view, event ->
                 val lp = view.layoutParams as WindowManager.LayoutParams
@@ -667,16 +668,16 @@ class OverlayService : Service() {
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(190),
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(40),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(170),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(38),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(198)).coerceAtLeast(0))
-            y = if (expanded) 0 else prefs.getInt("y", dp(122)).coerceIn(dp(92), dp(170))
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(178)).coerceAtLeast(0))
+            y = if (expanded) 0 else prefs.getInt("y", dp(106)).coerceIn(dp(92), dp(170))
         }
         wm.addView(root, params)
         restoreLastScanDisplay()
