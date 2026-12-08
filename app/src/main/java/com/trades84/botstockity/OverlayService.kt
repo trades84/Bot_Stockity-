@@ -653,7 +653,8 @@ class OverlayService : Service() {
                         if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(4)) moved = true
                         if (moved) {
                             lp.gravity = Gravity.TOP or Gravity.START
-                            lp.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
+                            val compactLeft = dp(224).coerceAtMost((resources.displayMetrics.widthPixels - dp(120)).coerceAtLeast(0))
+                            lp.x = (startX + dx).coerceIn(compactLeft, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(compactLeft))
                             lp.y = (startY + dy).coerceAtLeast(0)
                             wm.updateViewLayout(view, lp)
                         }
@@ -670,8 +671,10 @@ class OverlayService : Service() {
         }
 
         panel = root
+        val compactLeft = dp(224).coerceAtMost((resources.displayMetrics.widthPixels - dp(120)).coerceAtLeast(0))
+        val compactWidth = (resources.displayMetrics.widthPixels - compactLeft - dp(3)).coerceAtLeast(dp(120))
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(244),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -679,8 +682,8 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(260)).coerceAtLeast(0))
-            y = if (expanded) 0 else prefs.getInt("y", dp(36))
+            x = if (expanded) 0 else prefs.getInt("x", compactLeft).coerceIn(compactLeft, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(compactLeft))
+            y = if (expanded) 0 else prefs.getInt("y", dp(122))
         }
         wm.addView(root, params)
         restoreLastScanDisplay()
