@@ -71,6 +71,7 @@ class OverlayService : Service() {
     private val signalValueViews = mutableMapOf<String, TextView>()
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
+    private val lastScanDisplayState = LastScanDisplayState()
     private var latestPriceText = ""
     private var latestPriceReason = "harga sumbu kanan belum terbaca"
     private var latestPriceReadAt = 0L
@@ -126,6 +127,7 @@ class OverlayService : Service() {
             updateMarketFreshness()
             if (marketActive) refreshMarketFilterTimers()
             checkPendingSignalExpiry()
+            refreshLastScanDisplayAge()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -368,6 +370,7 @@ class OverlayService : Service() {
                     }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
                     val scanStartedAt = SystemClock.elapsedRealtime()
+                    lastScanDisplayState.clear()
                     lastScanStartedElapsed = scanStartedAt
                     scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
@@ -552,6 +555,7 @@ class OverlayService : Service() {
                             "Total SCAN (tombol sampai semua faktor tampil): menghitung…\n" +
                             "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
+                        saveLastScanDisplay()
                         val displayMs = SystemClock.elapsedRealtime() - displayStartedAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=${displayMs} ms\n" +
@@ -663,6 +667,7 @@ class OverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
+        restoreLastScanDisplay()
     }
 
     private fun installVersionDebugGesture(versionView: TextView, root: View) {
@@ -937,7 +942,9 @@ class OverlayService : Service() {
 
     private fun refreshCompactBar() {
         compactInfoTextView?.apply {
-            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
+            val age = lastScanDisplayState.ageSeconds(SystemClock.elapsedRealtime())
+            val scanLabel = age?.let { "  •  SCAN ${it} dtk lalu" } ?: if (lastScanDisplayState.expired) "  •  hasil kedaluwarsa" else ""
+            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel() + scanLabel
             setTextColor(MUTED)
         }
     }
@@ -1234,6 +1241,56 @@ class OverlayService : Service() {
     }
 
 
+    private fun saveLastScanDisplay() {
+        val result = lastStage6Result ?: return
+        val factors = factorValueViews.keys.associateWith { name ->
+            FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
+        }
+        val expiryAt = parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime))
+        Log.i("BotStockityResultState", "saved scanId=$lastScanId expiryAt=$expiryAt factors=${factors.size}")
+    }
+
+    private fun restoreLastScanDisplay() {
+        val now = SystemClock.elapsedRealtime()
+        val saved = lastScanDisplayState.current(now)
+        if (saved == null) { if (lastScanDisplayState.expired) showExpiredScanState(); return }
+        signalValueViews["SIGNAL"]?.text = saved.signal
+        signalValueViews["SCORE"]?.text = saved.score
+        signalValueViews["BUY"]?.text = saved.buy
+        signalValueViews["SELISIH"]?.text = saved.difference
+        signalValueViews["SELL"]?.text = saved.sell
+        saved.factors.forEach { (name, item) -> factorValueViews[name]?.text = item.value; factorLabelViews[name]?.text = item.label; factorDetails[name] = item.detail }
+        marketFilterViews["status"]?.text = saved.marketFilterStatus
+        marketFilterViews["candle"]?.text = saved.marketFilterCandle
+        captureResultText = saved.captureResult
+        bindCaptureResult()
+        val age = lastScanDisplayState.ageSeconds(now) ?: 0L
+        signalReasonView?.text = (saved.reason.ifBlank { if (saved.signal == "WAIT") "WAIT" else "Faktor searah ${saved.signal}" }) + " • SCAN ${age} dtk lalu"
+        refreshCompactBar()
+    }
+
+    private fun showExpiredScanState() {
+        signalValueViews["SIGNAL"]?.text = "KEDALUWARSA"
+        listOf("SCORE", "BUY", "SELISIH", "SELL").forEach { signalValueViews[it]?.text = "—" }
+        signalReasonView?.text = "Hasil SCAN kedaluwarsa"
+        factorValueViews.keys.forEach { name -> factorValueViews[name]?.text = "Hasil kedaluwarsa"; factorLabelViews[name]?.text = "Silakan SCAN ulang" }
+        marketFilterViews["status"]?.text = "Hasil kedaluwarsa"
+        marketFilterViews["candle"]?.text = "Silakan SCAN ulang"
+        captureResultText = "Hasil SCAN kedaluwarsa • silakan SCAN ulang"
+        bindCaptureResult()
+        refreshCompactBar()
+    }
+
+    private fun refreshLastScanDisplayAge() {
+        val now = SystemClock.elapsedRealtime()
+        val saved = lastScanDisplayState.current(now)
+        if (saved == null) { if (lastScanDisplayState.expired) showExpiredScanState(); return }
+        val age = lastScanDisplayState.ageSeconds(now) ?: return
+        val reason = saved.reason.ifBlank { if (saved.signal == "WAIT") "WAIT" else "Faktor searah ${saved.signal}" }
+        signalReasonView?.text = "$reason • SCAN ${age} dtk lalu"
+        refreshCompactBar()
+    }
     private fun updateSignalViews() {
         val r = lastStage6Result ?: return
         signalValueViews["SIGNAL"]?.text = r.signal
@@ -1528,6 +1585,7 @@ class OverlayService : Service() {
     }
 
     private fun resetCumulativeStats() {
+        lastScanDisplayState.clear()
         // Reset hanya statistik kumulatif; hasil SCAN terakhir dan file candle
         // sengaja dipertahankan. Hapus seluruh key lama agar tidak terbaca lagi
         // setelah service/aplikasi dimulai ulang.
