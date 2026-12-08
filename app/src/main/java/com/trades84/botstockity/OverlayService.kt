@@ -437,7 +437,7 @@ class OverlayService : Service() {
                                     if (strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                 }
                                 saveCumulativeStats()
-                                Log.i("BotStockityStage5C", "neutral=" + listOf("Candlestick" to stage5cCandlestick.strength, "BollingerEMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + (it.second == 0.0) } + " | kumulatif=" + factorNeutralStats())
+                                Log.i("BotStockityStage5C", "netralPerScan=" + listOf("Candlestick" to stage5cCandlestick.strength, "BollingerEMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + if (it.second == 0.0) "100%" else "0%" } + " | kumulatif=" + factorNeutralStats())
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
@@ -935,7 +935,7 @@ class OverlayService : Service() {
         background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
         addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
-        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if (compact || !active) View.GONE else View.VISIBLE }
+        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE }
         factorValueViews[name] = value; factorLabelViews[name] = label
         addView(value); addView(label)
         if (active) updateFactorTile(name, lastAnalysis)
@@ -1035,7 +1035,7 @@ class OverlayService : Service() {
         root.put("saveExpiryTime", currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
-        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0) })
+        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", lastDetectedCandles.count { !it.temporary }) })
         root.put("market", market)
         root.put("payout", payout)
         root.put("buyTimeAtScan", buyTime)
@@ -1070,6 +1070,8 @@ class OverlayService : Service() {
         factors.put("Momentum", result?.momentum?.strength ?: JSONObject.NULL)
         factors.put("PriceAction", result?.priceAction?.strength ?: JSONObject.NULL)
         factors.put("SupportResistance", result?.supportResistance?.strength ?: JSONObject.NULL)
+        factors.put("Candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("strength") ?: JSONObject.NULL)
+        factors.put("BollingerEMA", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("strength") ?: JSONObject.NULL)
         root.put("factorStrengths", factors)
         val diagnostics = JSONObject()
         result?.trendDiagnostics?.let { d -> diagnostics.put("trend", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
