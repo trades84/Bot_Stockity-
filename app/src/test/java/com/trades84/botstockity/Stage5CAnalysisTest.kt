@@ -47,9 +47,9 @@ class Stage5CAnalysisTest {
 
  @Test fun replayFourRealScansAndTheirVerticalMirrors() {
   val names=listOf("scan_candles_20261207_125710.json","scan_candles_20261207_141906.json","scan_candles_20261207_195511.json","scan_candles_20261208_080701.json")
-  fun num(src:String,key:String,default:Double=0.0)=Regex("\\"" + key + "\\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(src)?.groupValues?.get(1)?.toDouble()?:default
-  fun str(src:String,key:String,default:String="")=Regex("\\"" + key + "\\"\\s*:\\s*\\"([^\\"]*)\\"").find(src)?.groupValues?.get(1)?:default
-  fun bool(src:String,key:String)=Regex("\\"" + key + "\\"\\s*:\\s*(true|false)").find(src)?.groupValues?.get(1)=="true"
+  fun num(src:String,key:String,default:Double=0.0)=Regex("\"" + key + "\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)").find(src)?.groupValues?.get(1)?.toDouble()?:default
+  fun str(src:String,key:String,default:String="")=Regex("\"" + key + "\"\\s*:\\s*" + "\"" + "([^\"]*)" + "\"").find(src)?.groupValues?.get(1)?:default
+  fun bool(src:String,key:String)=Regex("\"" + key + "\"\\s*:\\s*(true|false)").find(src)?.groupValues?.get(1)=="true"
   println("REAL_5C | scan | Trend | PriceAction | S/R | Momentum | Candlestick | BollingerEMA")
   for(name in names){
    val json=javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().use{it.readText()}
