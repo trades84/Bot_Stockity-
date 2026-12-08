@@ -123,7 +123,7 @@ object Stage5BAnalysis {
             "c${p.index + 1}[H=${if (p.high.isFinite()) fmt(p.high) else "—"}, L=${if (p.low.isFinite()) fmt(p.low) else "—"}]"
         }.ifBlank { "belum terbentuk (perlu 2 candle kiri/kanan)" }
         val detail = "Pivot terakhir: $pivotText\nStruktur: bullish=$bullish bearish=$bearish pembanding=$comparisons\n" +
-            "Breakout zona: dinilai di Support/Resistance (tidak dihitung ulang di Price Action)\nATR: ${fmt(atr)}\n" +
+            "Gerak pivot/ATR: ${fmt(structure)}; breakout/ATR: ${fmt(breakoutAtr)}\nATR: ${fmt(atr)}\n" +
             "Strength: ${fmt(strength)}\nDampak: ${fmt(strength * 0.20 / 2)}\nBobot: 20%"
         return reading(strength, label, 0.20, detail)
     }
