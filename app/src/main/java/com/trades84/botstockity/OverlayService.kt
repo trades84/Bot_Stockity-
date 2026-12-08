@@ -367,9 +367,9 @@ class OverlayService : Service() {
                 val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE); visibility = View.GONE }
                 addView(label); addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
                 setOnClickListener {
-                    if (!marketActive) {
+                    if (!marketActive || !hasFreshMarketRead()) {
                         lastScanDisplayState.clear()
-                        captureResultText = if (marketStatusLabel() == "Data usang") "GAGAL: data market usang (lebih dari 3 detik)" else "GAGAL: ${marketStatusLabel()}"
+                        captureResultText = if (lastMarketReadAt > 0L) "GAGAL: data market usang saat SCAN (pembacaan terakhir lebih dari 3 detik)" else "GAGAL: ${marketStatusLabel()}"
                         scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
                         lastScanStartedElapsed = SystemClock.elapsedRealtime()
                         lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + lastScanStartedElapsed
@@ -384,6 +384,14 @@ class OverlayService : Service() {
                         return@setOnClickListener
                     }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
+                    // Freeze market/payout validation at the instant the user presses SCAN.
+                    // The capture and analysis may take longer than the live-read freshness window.
+                    val scanMarketName = market.trim()
+                    val scanPayoutValue = payout.trim()
+                    val scanMarketValidAtStart = marketActive &&
+                        hasFreshMarketRead() &&
+                        scanMarketName.contains("Crypto IDX", true) &&
+                        normalizedPayout(scanPayoutValue) != null
                     val scanStartedAt = SystemClock.elapsedRealtime()
                     lastScanDisplayState.clear()
                     lastScanStartedElapsed = scanStartedAt
@@ -504,8 +512,20 @@ class OverlayService : Service() {
                                     stage5cBollinger.strength
                                 )
                                 lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
-                                if (validTargetMarket() && payoutReference().isBlank()) payoutReferencePrefs.edit().putString("reference:$market", payout).commit()
-                                if (marketPayoutMismatch()) lastStage6Result = lastStage6Result!!.copy(signal = "WAIT", waitReason = "market/payout tidak sesuai")
+                                val payoutReferenceAtScan = payoutReference(scanMarketName)
+                                if (scanMarketValidAtStart && payoutReferenceAtScan.isBlank()) {
+                                    payoutReferencePrefs.edit().putString("reference:$scanMarketName", scanPayoutValue).commit()
+                                }
+                                val payoutMatchesReference = payoutReferenceAtScan.isBlank() ||
+                                    normalizedPayout(scanPayoutValue) == normalizedPayout(payoutReferenceAtScan)
+                                when {
+                                    !scanMarketValidAtStart -> lastStage6Result = lastStage6Result!!.copy(
+                                        signal = "WAIT", waitReason = "market/payout tidak valid saat SCAN"
+                                    )
+                                    !payoutMatchesReference -> lastStage6Result = lastStage6Result!!.copy(
+                                        signal = "WAIT", waitReason = "payout berbeda dari acuan (${payoutReferenceAtScan})"
+                                    )
+                                }
                                 updateSignalViews()
                                 recordSignalScan(stage6Strengths, lastStage6Result!!)
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
