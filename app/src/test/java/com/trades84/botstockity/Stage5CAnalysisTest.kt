@@ -68,7 +68,7 @@ class Stage5CAnalysisTest {
    val a5c1=Stage5CAnalysis.candlestick(candles,a5a.candleAgeSeconds)
    val a5c2=Stage5CAnalysis.bollingerEma(candles)
    val mirrored=candles.map{x->x.copy(direction=if(x.direction=="hijau")"merah" else "hijau",
-    topY=-x.bottomY,bottomY=-x.topY,bodyTopY=-x.bodyBottomY,bodyBottomY=-x.bodyTopY,openY=-x.closeY,closeY=-x.openY,
+    topY=-x.bottomY,bottomY=-x.topY,bodyTopY=-x.bodyBottomY,bodyBottomY=-x.bodyTopY,openY=-x.openY,closeY=-x.closeY,
     topYPrecise=-x.bottomYPrecise,bottomYPrecise=-x.topYPrecise,bodyTopYPrecise=-x.bodyBottomYPrecise,
     bodyBottomYPrecise=-x.bodyTopYPrecise,openYPrecise=-x.closeYPrecise,closeYPrecise=-x.openYPrecise)}
    val m5a=MarketAnalysis.evaluate(mirrored,true,timer)
