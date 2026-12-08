@@ -630,17 +630,19 @@ class OverlayService : Service() {
         } else {
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(5), dp(2), dp(5), dp(2))
+            root.setPadding(dp(4), dp(2), dp(4), dp(2))
             root.background = rounded(Color.rgb(20, 28, 44), dp(10))
             compactMarketTextView = text(if (marketActive) "$market • $payout" else "Market tidak terbaca", 11, MUTED).apply {
                 maxLines = 1; includeFontPadding = false; ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
             }
             compactSignalTextView = text("belum SCAN", 12, MUTED).apply {
-                maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER_VERTICAL or Gravity.START
             }
             compactInfoTextView = compactMarketTextView
             root.addView(compactMarketTextView, LinearLayout.LayoutParams(0, -1, 1.15f))
-            root.addView(text("•", 10, MUTED), LinearLayout.LayoutParams(dp(10), -1))
+            root.addView(text("•", 10, MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(8), -1))
             root.addView(compactSignalTextView, LinearLayout.LayoutParams(0, -1, 0.85f))
             var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
             root.setOnTouchListener { view, event ->
@@ -668,7 +670,7 @@ class OverlayService : Service() {
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(170),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(295),
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(38),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -676,7 +678,7 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(178)).coerceAtLeast(0))
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(299)).coerceAtLeast(0))
             y = if (expanded) 0 else prefs.getInt("y", dp(106)).coerceIn(dp(92), dp(170))
         }
         wm.addView(root, params)
