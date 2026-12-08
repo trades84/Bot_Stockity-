@@ -1047,9 +1047,10 @@ class OverlayService : Service() {
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
         val temporaryIncluded = lastAnalysis?.temporaryDecision?.contains("ikut") == true
-        val usableFactorIndices = lastFactorCandleIndices.filter { index -> !(lastDetectedCandles[index].temporary && !temporaryIncluded) }
-        val closedPriceActionIndices = usableFactorIndices.filter { index -> !lastDetectedCandles[index].temporary }
-        val srIndices = if (temporaryIncluded) usableFactorIndices else closedPriceActionIndices
+        val lastIsTemporary = lastDetectedCandles.lastOrNull()?.temporary == true
+        val usableFactorIndices = lastFactorCandleIndices.filter { index -> !(lastIsTemporary && index == lastDetectedCandles.lastIndex && !temporaryIncluded) }
+        val closedPriceActionIndices = if (lastIsTemporary) usableFactorIndices.filterNot { it == lastDetectedCandles.lastIndex } else usableFactorIndices
+        val srIndices = usableFactorIndices
         root.put("timerInput", JSONObject().apply {
             put("buyTimeAtScan", scanBuyTime)
             put("expiryTimeAtScan", scanExpiryTime)
