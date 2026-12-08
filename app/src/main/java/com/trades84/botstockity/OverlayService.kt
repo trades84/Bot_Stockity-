@@ -50,6 +50,8 @@ class OverlayService : Service() {
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
     private var compactInfoTextView: TextView? = null
+    private var compactSignalTextView: TextView? = null
+    private var compactMarketTextView: TextView? = null
     private var marketTextView: TextView? = null
     private var payoutTextView: TextView? = null
     private var timingTextView: TextView? = null
@@ -71,6 +73,17 @@ class OverlayService : Service() {
     private val signalValueViews = mutableMapOf<String, TextView>()
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
+    private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
+    private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
+    private fun normalizedPayout(value: String): Double? = value.trim().replace("%", "").replace(",", ".").toDoubleOrNull()?.let { if (it <= 1.0) it * 100.0 else it }?.takeIf { it in 1.0..100.0 }
+    private fun validTargetMarket(): Boolean = marketActive && hasFreshMarketRead() && market.contains("Crypto IDX", true) && normalizedPayout(payout) != null
+    private fun marketPayoutMismatch(): Boolean = !validTargetMarket() || (payoutReference().isNotBlank() && normalizedPayout(payout) != normalizedPayout(payoutReference()))
+    private fun establishPayoutReference(): Boolean {
+        if (!validTargetMarket()) return false
+        payoutReferencePrefs.edit().putString("reference:$market", payout).commit()
+        refreshCompactBar()
+        return true
+    }
     private val lastScanDisplayState = LastScanDisplayState()
     private var latestPriceText = ""
     private var latestPriceReason = "harga sumbu kanan belum terbaca"
@@ -490,6 +503,8 @@ class OverlayService : Service() {
                                     stage5cBollinger.strength
                                 )
                                 lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
+                                if (validTargetMarket() && payoutReference().isBlank()) payoutReferencePrefs.edit().putString("reference:$market", payout).commit()
+                                if (marketPayoutMismatch()) lastStage6Result = lastStage6Result!!.copy(signal = "WAIT", waitReason = "market/payout tidak sesuai")
                                 updateSignalViews()
                                 recordSignalScan(stage6Strengths, lastStage6Result!!)
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
@@ -613,40 +628,31 @@ class OverlayService : Service() {
             root.post { runLayoutAudit(root) }
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
         } else {
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
-                maxLines = 1
-                includeFontPadding = false
-            }
-            root.addView(compactInfoTextView)
-            root.isClickable = true
-            var downX = 0f
-            var downY = 0f
-            var startX = 0
-            var startY = 0
-            var moved = false
+            root.orientation = LinearLayout.VERTICAL
+            root.setPadding(dp(8), dp(3), dp(8), dp(3))
+            root.background = rounded(Color.rgb(20, 28, 44), dp(12))
+            compactSignalTextView = text("belum SCAN", 13, MUTED).apply { maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+            compactMarketTextView = text(if (marketActive) "$market • $payout" else "Market tidak terbaca", 10, MUTED).apply { maxLines = 1; includeFontPadding = false }
+            compactInfoTextView = compactMarketTextView
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(compactMarketTextView, LinearLayout.LayoutParams(-1, 0, 1f))
+            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
             root.setOnTouchListener { view, event ->
                 val lp = view.layoutParams as WindowManager.LayoutParams
                 when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX; downY = event.rawY
-                        startX = lp.x; startY = lp.y; moved = false
-                        true
-                    }
+                    android.view.MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = lp.x; startY = lp.y; moved = false; true }
                     android.view.MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt()
-                        val dy = (event.rawY - downY).toInt()
+                        val dx = (event.rawX - downX).toInt(); val dy = (event.rawY - downY).toInt()
                         if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(4)) moved = true
                         if (moved) {
                             lp.gravity = Gravity.TOP or Gravity.START
                             lp.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
-                            lp.y = (startY + dy).coerceAtLeast(0)
+                            lp.y = (startY + dy).coerceIn(dp(92), dp(170))
                             wm.updateViewLayout(view, lp)
-                        }
-                        true
+                        }; true
                     }
                     android.view.MotionEvent.ACTION_UP -> {
-                        if (moved) getSharedPreferences("floating_bar", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y).apply()
-                        else expandPanel()
+                        if (moved) getSharedPreferences("floating_bar", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y).apply() else expandPanel()
                         true
                     }
                     else -> true
@@ -656,16 +662,16 @@ class OverlayService : Service() {
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(244),
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(230),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(54),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(260)).coerceAtLeast(0))
-            y = if (expanded) 0 else prefs.getInt("y", dp(36))
+            x = if (expanded) 0 else prefs.getInt("x", dp(220).coerceAtMost((resources.displayMetrics.widthPixels - dp(230)).coerceAtLeast(0)))
+            y = if (expanded) 0 else prefs.getInt("y", dp(122)).coerceIn(dp(92), dp(170))
         }
         wm.addView(root, params)
         restoreLastScanDisplay()
@@ -942,11 +948,29 @@ class OverlayService : Service() {
     }
 
     private fun refreshCompactBar() {
-        compactInfoTextView?.apply {
-            val age = lastScanDisplayState.ageSeconds(SystemClock.elapsedRealtime())
-            val scanLabel = age?.let { "  •  SCAN ${it} dtk lalu" } ?: if (lastScanDisplayState.expired) "  •  hasil kedaluwarsa" else ""
-            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel() + scanLabel
-            setTextColor(MUTED)
+        val saved = lastScanDisplayState.current(SystemClock.elapsedRealtime())
+        val invalid = marketPayoutMismatch()
+        val result = lastStage6Result
+        compactSignalTextView?.apply {
+            text = when {
+                saved == null && result == null -> "belum SCAN"
+                invalid -> "WAIT"
+                saved?.signal == "WAIT" || result?.signal == "WAIT" -> if (saved?.reason?.contains("TERLAMBAT", true) == true) "WAIT • TERLAMBAT" else "WAIT"
+                else -> {
+                    val side = saved?.signal ?: result?.signal ?: "WAIT"
+                    val amount = if (side == "BUY") (result?.buy ?: saved?.buy?.replace("%","")?.toDoubleOrNull() ?: 50.0) else (result?.sell ?: saved?.sell?.replace("%","")?.toDoubleOrNull() ?: 50.0)
+                    "$side ${amount.toInt()}"
+                }
+            }
+            setTextColor(if (invalid || text.startsWith("WAIT")) MUTED else if (text.startsWith("BUY")) GREEN else RED)
+        }
+        compactMarketTextView?.apply {
+            text = when {
+                !marketActive || !hasFreshMarketRead() -> "Market tidak terbaca"
+                marketPayoutMismatch() -> "Market/payout tidak sesuai"
+                else -> "$market • $payout"
+            }
+            setTextColor(if (marketPayoutMismatch()) RED else if (marketActive) GREEN else MUTED)
         }
     }
 
@@ -1339,7 +1363,7 @@ class OverlayService : Service() {
             val file = signalLogFile()
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
@@ -1380,7 +1404,7 @@ class OverlayService : Service() {
             "SCAN", lastScanId, scanStartedAtIso, version, market, payout,
             *strengths.map { it.toString() }.toTypedArray(),
             result.score.toString(), result.signal, result.waitReason, scanBuyTime, scanExpiryTime,
-            lastScanPrice?.toString() ?: "", lastScanPriceReason, "", "", ""
+            lastScanPrice?.toString() ?: "", lastScanPriceReason, "", "", "", payoutReference(), payout
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -1559,11 +1583,17 @@ class OverlayService : Service() {
             lines += "$name: win rate $winRateText; break-even $breakEvenText; sampel=$sample; batal=$cancels"
             if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
         }
+        val ref = payoutReference()
+        lines += "Acuan payout $market: ${if (ref.isBlank()) "belum ditetapkan" else ref}"
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
             .setMessage(lines.joinToString("\n")).setNeutralButton("EKSPOR CSV", null)
-            .setPositiveButton("Tutup", null).create()
+            .setPositiveButton("SET ACUAN", null).setNegativeButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            val message = if (establishPayoutReference()) "Acuan payout $market ditetapkan: $payout" else "Gagal menetapkan acuan: market harus terbaca sebagai Crypto IDX dan payout valid."
+            AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY); it.show() }
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             val message = exportSignalCsvToDownloads()
             val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
