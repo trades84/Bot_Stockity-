@@ -15,7 +15,7 @@ object Stage5CAnalysis {
   val temp=input.lastOrNull()?.temporary==true
   val include=temp && age!=null && age>=45
   val data=bars(input.filterIndexed{i,c->!(c.temporary&&i==input.lastIndex)||include})
-  if(data.size<3)return out(0.0,"Belum cukup candle",0.15,"Minimal 3 candle",emptyMap())
+  if(data.size<3)return out(0.0,"Belum cukup candle",.15,"Minimal 3 candle",emptyMap())
   val last=data.last();val prev=data[data.lastIndex-1];val p3=data.takeLast(3)
   val ctx=data.dropLast(3).takeLast(5)
   val avg=data.takeLast(10).map{it.h-it.l}.average().coerceAtLeast(1e-9)
@@ -25,46 +25,46 @@ object Stage5CAnalysis {
   val engulf=max(last.o,last.c)>=max(prev.o,prev.c)&&min(last.o,last.c)<=min(prev.o,prev.c)
   var name="Tanpa pola jelas";var dir=0;var mag=0.0;var reversal=false
   val bodyRatio=body/avg
-  fun score(w:Double)=((0.25+0.55*(bodyRatio/1.5).coerceIn(0.0,1.0)+0.20*(w/2.0).coerceIn(0.0,1.0))).coerceIn(0.0,1.0)
+  fun score(w:Double)=((.25+.55*(bodyRatio/1.5).coerceIn(0.0,1.0)+.20*(w/2.0).coerceIn(0.0,1.0))).coerceIn(0.0,1.0)
   when {
    p3.all{it.c>it.o}&&p3[1].c>p3[0].c&&p3[2].c>p3[1].c->{name="Three white soldiers";dir=1;mag=score(p3.map{abs(it.c-it.o)/avg}.average())}
    p3.all{it.c<it.o}&&p3[1].c<p3[0].c&&p3[2].c<p3[1].c->{name="Three black crows";dir=-1;mag=score(p3.map{abs(it.c-it.o)/avg}.average())}
    bull&&pr&&engulf->{name="Bullish engulfing";dir=1;reversal=true;mag=score((uw+lw)/avg)}
    bear&&pb&&engulf->{name="Bearish engulfing";dir=-1;reversal=true;mag=score((uw+lw)/avg)}
-   body<=avg*0.10&&uw+lw>=avg*0.35->{name="Doji"}
-   body>0&&lw>=body*2&&uw<=body*0.60&&body<=avg*0.45->{name="Hammer";dir=1;reversal=true;mag=score(lw/avg)}
-   body>0&&uw>=body*2&&lw<=body*0.60&&body<=avg*0.45->{name="Shooting star";dir=-1;reversal=true;mag=score(uw/avg)}
+   body<=avg*.10&&uw+lw>=avg*.35->{name="Doji"}
+   body>0&&lw>=body*2&&uw<=body*.60&&body<=avg*.45->{name="Hammer";dir=1;reversal=true;mag=score(lw/avg)}
+   body>0&&uw>=body*2&&lw<=body*.60&&body<=avg*.45->{name="Shooting star";dir=-1;reversal=true;mag=score(uw/avg)}
   }
-  if(reversal&&((dir>0&&!down)||(dir<0&&!up)))mag*=0.65
+  if(reversal&&((dir>0&&!down)||(dir<0&&!up)))mag*=.65
   if(reversal&&((dir>0&&down)||(dir<0&&up)))mag=(mag*1.15).coerceAtMost(1.0)
-  if(temp&&include&&dir!=0)mag*=0.7
+  if(temp&&include&&dir!=0)mag*=.7
   val s=if(dir==0)0.0 else dir*mag
   val context=if(down)"setelah turun" else if(up)"setelah naik" else "tanpa tren kuat"
   val label=if(dir==0)name else name+" "+context+" • "+(abs(s)*100).toInt()+"%"+if(temp&&include)" • sementara" else ""
-  val detail="Pola: "+name+"\nKonteks 5 candle: "+context+"\nBody/rata-rata: "+fmt(bodyRatio)+"\nWick atas/rata-rata: "+fmt(uw/avg)+"\nWick bawah/rata-rata: "+fmt(lw/avg)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*0.15/2)+"\nBobot: 15%"+if(temp)"\nCandle sementara: "+if(include)"ikut, dikali 0.7" else "dibuang" else ""
-  return out(s,label,0.15,detail,mapOf("pattern" to name,"context" to context,"bodyToAverage" to bodyRatio,"upperWickToAverage" to uw/avg,"lowerWickToAverage" to lw/avg,"temporaryIncluded" to include,"candleCount" to data.size,"strength" to s))
+  val detail="Pola: "+name+"\nKonteks 5 candle: "+context+"\nBody/rata-rata: "+fmt(bodyRatio)+"\nWick atas/rata-rata: "+fmt(uw/avg)+"\nWick bawah/rata-rata: "+fmt(lw/avg)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*.15/2)+"\nBobot: 15%"+if(temp)"\nCandle sementara: "+if(include)"ikut, dikali 0.7" else "dibuang" else ""
+  return out(s,label,.15,detail,mapOf("pattern" to name,"context" to context,"bodyToAverage" to bodyRatio,"upperWickToAverage" to uw/avg,"lowerWickToAverage" to lw/avg,"temporaryIncluded" to include,"candleCount" to data.size,"strength" to s))
  }
  fun bollingerEma(input:List<DetectedCandle>):Stage5CReading {
-  val data=bars(input.filterNot{it.temporary});val c=data.map{it.c}
-  if(c.size<20)return out(0.0,"Belum cukup data",0.10,"Bollinger 20 memerlukan 20 close",emptyMap())
+  val data=bars(input.filterNot{it.temp});val c=data.map{it.c}
+  if(c.size<20)return out(0.0,"Belum cukup data",.10,"Bollinger 20 memerlukan 20 close",emptyMap())
   fun band(i:Int):Triple<Double,Double,Double>{val w=c.subList(i-19,i+1);val m=w.average();val sd=sqrt(w.sumOf{(it-m)*(it-m)}/20.0);return Triple(m,m+2*sd,m-2*sd)}
-  val (mid,upper,lower)=band(c.lastIndex);val width=(upper-lower)/abs(mid).coerceAtLeast(1e-9);val pb=if(upper==lower)0.5 else (c.last()-lower)/(upper-lower)
+  val (mid,upper,lower)=band(c.lastIndex);val width=(upper-lower)/abs(mid).coerceAtLeast(1e-9);val pb=if(upper==lower).5 else (c.last()-lower)/(upper-lower)
   var ema=c.first();val alpha=2.0/22.0;c.drop(1).forEach{ema=alpha*it+(1-alpha)*ema}
   val atr=data.takeLast(14).map{it.h-it.l}.average().coerceAtLeast(1e-9);val dist=(c.last()-ema)/atr
-  val widths=(19..c.lastIndex).map{val b=band(it);(b.second-b.third)/abs(b.first).coerceAtLeast(1e-9)};val q=widths.sorted()[((widths.size-1)*0.25).toInt()]
+  val widths=(19..c.lastIndex).map{val b=band(it);(b.second-b.third)/abs(b.first).coerceAtLeast(1e-9)};val q=widths.sorted()[((widths.size-1)*.25).toInt()]
   val squeeze=width<=q&&widths.size>=4
   val prevBand=band(c.lastIndex-1);val prevWidth=(prevBand.second-prevBand.third)/abs(prevBand.first).coerceAtLeast(1e-9)
   val breakout=if(c.last()>upper&&c[c.lastIndex-1]>prevBand.second)1 else if(c.last()<lower&&c[c.lastIndex-1]<prevBand.third)-1 else 0
   val widening=width>prevWidth
-  val pbSignal=when{pb in 0.4.. 0.6->0.0;pb>=0.6->-((pb-0.6)/0.4).coerceIn(0.0,1.0);else->((0.4-pb)/0.4).coerceIn(0.0,1.0)}
-  val emaSignal=if(abs(dist)<0.25)0.0 else -dist/2.0
-  var s=if(pb in 0.4.. 0.6)0.0 else tanh(pbSignal*0.7+emaSignal.coerceIn(-1.0,1.0)*0.3)*0.85
-  var label=when{pb in 0.4.. 0.6->"Netral";pb>=0.9||dist>=2.0->"%B "+fmt(pb)+" • dekat pita atas • condong SELL";pb<=0.1||dist<=-2.0->"%B "+fmt(pb)+" • dekat pita bawah • condong BUY";s<0->"%B "+fmt(pb)+" • condong SELL";else->"%B "+fmt(pb)+" • condong BUY"}
+  val pbSignal=when{pb in .4.. .6->0.0;pb>=.6->-((pb-.6)/.4).coerceIn(0.0,1.0);else->((.4-pb)/.4).coerceIn(0.0,1.0)}
+  val emaSignal=if(abs(dist)<.25)0.0 else -dist/2.0
+  var s=if(pb in .4.. .6)0.0 else tanh(pbSignal*.7+emaSignal.coerceIn(-1.0,1.0)*.3)*.85
+  var label=when{pb in .4.. .6->"Netral";pb>=.9||dist>=2.0->"%B "+fmt(pb)+" • dekat pita atas • condong SELL";pb<=.1||dist<=-2.0->"%B "+fmt(pb)+" • dekat pita bawah • condong BUY";s<0->"%B "+fmt(pb)+" • condong SELL";else->"%B "+fmt(pb)+" • condong BUY"}
   if(squeeze){s=0.0;label="Squeeze • netral"}
   if(breakout!=0&&widening){s=if(breakout>0)max(0.0,s) else min(0.0,s);label=if(s==0.0)"Breakout pita • netral" else "Breakout pita • searah"}
-  s=s.coerceIn(-0.85,0.85)
-  val detail="%B: "+fmt(pb)+"\nBandwidth: "+fmt(width)+"\nJarak EMA21: "+fmt(dist)+" ATR\nEMA21: "+fmt(ema)+"\nSqueeze kuartil bawah: "+squeeze+"\nBreakout dua close melebar: "+(breakout!=0&&widening)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*0.10/2)+"\nBobot: 10%"
-  return out(s,label,0.10,detail,mapOf("percentB" to pb,"bandwidth" to width,"distanceEma21Atr" to dist,"ema21" to ema,"squeeze" to squeeze,"breakoutDirection" to breakout,"strength" to s))
+  s=s.coerceIn(-.85,.85)
+  val detail="%B: "+fmt(pb)+"\nBandwidth: "+fmt(width)+"\nJarak EMA21: "+fmt(dist)+" ATR\nEMA21: "+fmt(ema)+"\nSqueeze kuartil bawah: "+squeeze+"\nBreakout dua close melebar: "+(breakout!=0&&widening)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*.10/2)+"\nBobot: 10%"
+  return out(s,label,.10,detail,mapOf("percentB" to pb,"bandwidth" to width,"distanceEma21Atr" to dist,"ema21" to ema,"squeeze" to squeeze,"breakoutDirection" to breakout,"strength" to s))
  }
  private fun fmt(x:Double)="%.4f".format(java.util.Locale.US,x)
 }
