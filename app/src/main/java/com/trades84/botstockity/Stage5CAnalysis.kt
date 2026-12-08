@@ -45,7 +45,7 @@ object Stage5CAnalysis {
   return out(s,label,.15,detail,mapOf("pattern" to name,"context" to context,"bodyToAverage" to bodyRatio,"upperWickToAverage" to uw/avg,"lowerWickToAverage" to lw/avg,"temporaryIncluded" to include,"candleCount" to data.size,"strength" to s))
  }
  fun bollingerEma(input:List<DetectedCandle>):Stage5CReading {
-  val data=bars(input.filterNot{it.temp});val c=data.map{it.c}
+  val data=bars(input.filterNot{it.temporary});val c=data.map{it.c}
   if(c.size<20)return out(0.0,"Belum cukup data",.10,"Bollinger 20 memerlukan 20 close",emptyMap())
   fun band(i:Int):Triple<Double,Double,Double>{val w=c.subList(i-19,i+1);val m=w.average();val sd=sqrt(w.sumOf{(it-m)*(it-m)}/20.0);return Triple(m,m+2*sd,m-2*sd)}
   val (mid,upper,lower)=band(c.lastIndex);val width=(upper-lower)/abs(mid).coerceAtLeast(1e-9);val pb=if(upper==lower).5 else (c.last()-lower)/(upper-lower)
