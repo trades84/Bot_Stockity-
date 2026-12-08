@@ -14,7 +14,7 @@ class Stage5CAnalysisTest {
   fun rising(type:String):List<DetectedCandle> {
    val a=mutableListOf<DetectedCandle>(); var p=100.0
    repeat(8){i->val q=p+2.0;a+=c(p,q,q+0.5,p-0.5,i);p=q}
-   if(type=="shooting") a+=c(p,p+0.1,p+4.5,p-0.1,8)
+   if(type=="shooting") a+=c(p+0.1,p-0.1,p+4.5,p-0.2,8)
    else {a+=c(p,p+2.0,p+2.2,p-0.2,8);a+=c(p+2.2,p-3.0,p+2.5,p-3.2,9)}
    return a
   }
@@ -75,11 +75,12 @@ class Stage5CAnalysisTest {
    val m5b=Stage5BAnalysis.evaluate(mirrored,num(json,"atr",m5a.atr),m5a.temporaryDecision.contains("ikut"))
    val m5c1=Stage5CAnalysis.candlestick(mirrored,m5a.candleAgeSeconds)
    val m5c2=Stage5CAnalysis.bollingerEma(mirrored)
+   val stored=json.substringAfter("\"factorStrengths\"").substringBefore("}")
    val rows=listOf(
-    Triple("Trend",a5a.trend?.strength?:0.0,m5a.trend?.strength?:0.0),
-    Triple("PriceAction",a5b.priceAction.strength,m5b.priceAction.strength),
-    Triple("S/R",a5b.supportResistance.strength,m5b.supportResistance.strength),
-    Triple("Momentum",a5a.momentum?.strength?:0.0,m5a.momentum?.strength?:0.0),
+    Triple("Trend",num(stored,"Trend",a5a.trend?.strength?:0.0),m5a.trend?.strength?:0.0),
+    Triple("PriceAction",num(stored,"PriceAction",a5b.priceAction.strength),m5b.priceAction.strength),
+    Triple("S/R",num(stored,"SupportResistance",a5b.supportResistance.strength),m5b.supportResistance.strength),
+    Triple("Momentum",num(stored,"Momentum",a5a.momentum?.strength?:0.0),m5a.momentum?.strength?:0.0),
     Triple("Candlestick",a5c1.strength,m5c1.strength),
     Triple("BollingerEMA",a5c2.strength,m5c2.strength))
    println(name+" | "+rows.joinToString(" | "){it.first+":"+it.second+","+it.third})
