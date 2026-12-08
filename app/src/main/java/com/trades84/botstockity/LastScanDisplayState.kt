@@ -20,7 +20,9 @@ data class LastScanDisplaySnapshot(
     val scanStartedElapsed: Long,
     val expiryAtElapsed: Long,
     val buyTimerAtScan: String,
-    val expiryTimerAtScan: String
+    val expiryTimerAtScan: String,
+    val buyTimerAtDisplay: String,
+    val expiryTimerAtDisplay: String
 )
 
 class LastScanDisplayState {
