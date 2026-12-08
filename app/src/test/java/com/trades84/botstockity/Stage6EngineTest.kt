@@ -59,4 +59,10 @@ class Stage6EngineTest {
         assertEquals("\"A\"\"B\"", Stage6Engine.csvEscape("A\"B"))
         assertEquals("plain", Stage6Engine.csvEscape("plain"))
     }
+    @Test fun csvRowPreservesColumnsAndEscapesQuotedMarketName() {
+        val row = Stage6Engine.csvRow(listOf("SCAN", "id-1", "Crypto, IDX", "WAIT", "reason with \"quote\""))
+        assertEquals("SCAN,id-1,\"Crypto, IDX\",WAIT,\"reason with \"\"quote\"\"\"", row)
+    }
+
+
 }
