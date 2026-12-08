@@ -60,7 +60,7 @@ class Stage5CAnalysisTest {
   for(name in names){
    val json=javaClass.classLoader!!.getResourceAsStream(name)!!.bufferedReader().use{it.readText()}
    val start=json.indexOf("\"candles\"");val arr=json.indexOf('[',start)
-   val objects=Regex("\\{[^{}]*\\}").findAll(json.substring(arr+1).substringBeforeLast("]")).map{it.value}.toList()
+   val end=json.indexOf("],",arr).takeIf{it>arr}?:json.indexOf(']',arr);val objects=Regex("\\{[^{}]*\\}").findAll(json.substring(arr+1,end)).map{it.value}.toList()
    val candles=objects.map{o->
     val top=num(o,"topY").toInt();val bottom=num(o,"bottomY").toInt();val bt=num(o,"bodyTopY").toInt();val bb=num(o,"bodyBottomY").toInt()
     val open=num(o,"openY").toInt();val close=num(o,"closeY").toInt();val x=num(o,"x").toFloat()
