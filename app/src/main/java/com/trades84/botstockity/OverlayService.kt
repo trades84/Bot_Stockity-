@@ -628,40 +628,40 @@ class OverlayService : Service() {
             root.post { runLayoutAudit(root) }
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
         } else {
-            root.orientation = LinearLayout.HORIZONTAL
-            root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(4), dp(2), dp(4), dp(2))
-            root.background = rounded(Color.rgb(20, 28, 44), dp(10))
-            compactMarketTextView = text(if (marketActive) "$market • $payout" else "Market tidak terbaca", 11, MUTED).apply {
-                maxLines = 1; includeFontPadding = false; ellipsize = android.text.TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
+                maxLines = 1
+                includeFontPadding = false
             }
-            compactSignalTextView = text("belum SCAN", 12, MUTED).apply {
-                maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            }
-            compactInfoTextView = compactMarketTextView
-            root.addView(compactMarketTextView, LinearLayout.LayoutParams(0, -1, 1.15f))
-            root.addView(text("•", 10, MUTED).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(8), -1))
-            root.addView(compactSignalTextView, LinearLayout.LayoutParams(0, -1, 0.85f))
-            var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+            root.addView(compactInfoTextView)
+            root.isClickable = true
+            var downX = 0f
+            var downY = 0f
+            var startX = 0
+            var startY = 0
+            var moved = false
             root.setOnTouchListener { view, event ->
                 val lp = view.layoutParams as WindowManager.LayoutParams
                 when (event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = lp.x; startY = lp.y; moved = false; true }
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        startX = lp.x; startY = lp.y; moved = false
+                        true
+                    }
                     android.view.MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt(); val dy = (event.rawY - downY).toInt()
+                        val dx = (event.rawX - downX).toInt()
+                        val dy = (event.rawY - downY).toInt()
                         if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(4)) moved = true
                         if (moved) {
                             lp.gravity = Gravity.TOP or Gravity.START
-                            val marketCardRight = (resources.displayMetrics.widthPixels / 2).coerceAtLeast(dp(180))
-                            lp.x = (startX + dx).coerceIn(marketCardRight, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(marketCardRight))
-                            lp.y = (startY + dy).coerceIn(dp(92), dp(170))
+                            lp.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
+                            lp.y = (startY + dy).coerceAtLeast(0)
                             wm.updateViewLayout(view, lp)
-                        }; true
+                        }
+                        true
                     }
                     android.view.MotionEvent.ACTION_UP -> {
-                        if (moved) getSharedPreferences("floating_bar", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y).apply() else expandPanel()
+                        if (moved) getSharedPreferences("floating_bar", MODE_PRIVATE).edit().putInt("x", lp.x).putInt("y", lp.y).apply()
+                        else expandPanel()
                         true
                     }
                     else -> true
@@ -670,19 +670,17 @@ class OverlayService : Service() {
         }
 
         panel = root
-        val compactLeft = (resources.displayMetrics.widthPixels / 2).coerceAtLeast(dp(180))
-        val compactWidth = (resources.displayMetrics.widthPixels - compactLeft - dp(4)).coerceAtLeast(dp(120))
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(38),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(244),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", compactLeft).coerceIn(compactLeft, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(compactLeft))
-            y = if (expanded) 0 else prefs.getInt("y", dp(106)).coerceIn(dp(92), dp(170))
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(260)).coerceAtLeast(0))
+            y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
         restoreLastScanDisplay()
