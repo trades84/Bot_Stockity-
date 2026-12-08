@@ -63,6 +63,8 @@ class OverlayService : Service() {
     private var detectionBitmap: Bitmap? = null
     private var lastCaptureFile = "—"
     private var scanInProgress = false
+    private var scanButtonView: View? = null
+    private var lastAutoScanAttemptAt = 0L
     private var lastMarketReadAt = 0L
     private var lastScanDebug = "SCAN belum dijalankan"
     private var layoutAuditSummary = "Audit belum berjalan"
@@ -140,6 +142,7 @@ class OverlayService : Service() {
             updateMarketFreshness()
             if (marketActive) refreshMarketFilterTimers()
             checkPendingSignalExpiry()
+            checkAutoScanSchedule()
             refreshLastScanDisplayAge()
             handler.postDelayed(this, 1000L)
         }
@@ -210,6 +213,7 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         compactInfoTextView = null
+        scanButtonView = null
         compactSignalTextView = null
         marketTextView = null
         payoutTextView = null
@@ -647,6 +651,7 @@ class OverlayService : Service() {
             }
             root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
             root.post { runLayoutAudit(root) }
+            scanButtonView = scanButton
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
         } else {
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 11, MUTED).apply {
@@ -1003,6 +1008,28 @@ class OverlayService : Service() {
         scanInProgress = false
     }
 
+    private fun checkAutoScanSchedule() {
+        val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) return
+        if (!marketActive || !hasFreshMarketRead() || scanInProgress) return
+        if (pendingSignal != null && !pendingOutcomeRecorded) return
+        val targetSecond = prefs.getInt("scan_second", 40).coerceIn(1, 59)
+        val remaining = currentTimerSeconds(buyTimerBase) ?: return
+        if (remaining !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAutoScanAttemptAt < 55000L) return
+        val expiryRemaining = currentTimerSeconds(expiryTimerBase)
+        if (expiryRemaining == null || expiryRemaining <= 0) {
+            Log.w("BotStockityAutoScan", "Auto Scan dilewati: timer expiry tidak terbaca")
+            lastAutoScanAttemptAt = now
+            return
+        }
+        val button = scanButtonView
+        if (button == null || !button.isShown || !button.isEnabled) return
+        lastAutoScanAttemptAt = now
+        Log.i("BotStockityAutoScan", "Pemicu Auto Scan pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
+        button.performClick()
+    }
     private fun refreshCompactBar() {
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
