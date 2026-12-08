@@ -4,6 +4,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.random.Random
+import java.io.ByteArrayInputStream
+import java.util.Base64
+import java.util.zip.InflaterInputStream
 
 class Stage5DReplayAuditTest {
     private val names = listOf(
@@ -89,6 +92,12 @@ class Stage5DReplayAuditTest {
         return Output(listOf(m.trend?.strength ?: 0.0, b.priceAction.strength, b.supportResistance.strength,
             m.momentum?.strength ?: 0.0, c.strength, d.strength), m.atr, b, legacy)
     }
+    private fun newV3Fixture(): String {
+        val encoded = resource("scan_candles_20261208_115604.json.deflate.b64").trim()
+        val bytes = Base64.getDecoder().decode(encoded)
+        return InflaterInputStream(ByteArrayInputStream(bytes)).bufferedReader().use { it.readText() }
+    }
+
     private fun jsonFactors(json: String): Map<String, Double> {
         val block = Regex("\"factorStrengths\"\\s*:\\s*\\{([^}]*)\\}").find(json)?.groupValues?.get(1) ?: ""
         return listOf("Trend", "Momentum", "PriceAction", "SupportResistance", "Candlestick", "BollingerEMA")
@@ -243,4 +252,34 @@ class Stage5DReplayAuditTest {
         report("PriceAction", pa); report("S/R", sr)
         assertTrue(pa.size == 1000 && sr.size == 1000)
     }
+    @Test fun replayNewV3FixtureMatchesStoredFactorStrengthsTo1e12() {
+        val json = newV3Fixture()
+        val candles = factorCandles(json)
+        val scanTimer = str(json, "scanBuyTime")
+        val result = output(candles, scanTimer)
+        val stored = jsonFactors(json)
+        val keys = listOf("Trend", "PriceAction", "SupportResistance", "Momentum", "Candlestick", "BollingerEMA")
+        val labels = listOf("Trend", "Price Action", "S/R", "Momentum", "Candlestick", "Bollinger + EMA")
+        println("5D_V3_EXACT_REPLAY | scan_candles_20261208_115604.json | factor | tersimpan | replay_produksi | delta")
+        for (i in keys.indices) {
+            val expected = stored[keys[i]] ?: Double.NaN
+            val actual = result.factors[i]
+            val delta = abs(expected - actual)
+            println("5D_V3_EXACT_REPLAY | ${labels[i]} | $expected | $actual | $delta")
+            assertTrue("replay ${labels[i]} delta=$delta harus <= 1e-12", delta <= 1e-12)
+        }
+        val indicesBlock = Regex("\\\"factorInputIndices\\\"\\s*:\\s*\\{[\\s\\S]*?\\\"BollingerEMA\\\"\\s*:\\s*\\[([^]]*)]")
+            .find(json)?.groupValues?.get(1) ?: error("factorInputIndices.BollingerEMA tidak ditemukan")
+        val bollingerIndexCount = indicesBlock.split(',').count { it.trim().isNotEmpty() }
+        val market = MarketAnalysis.evaluate(candles, true, scanTimer)
+        val bollingerReplay = Stage5CAnalysis.bollingerEma(candles, market.candleAgeSeconds)
+        val bollingerReplayCount = bollingerReplay.diagnostics["candleCount"] as? Int ?: -1
+        println("5D_V3_BOLLINGER_COUNT | indices=$bollingerIndexCount | replay=$bollingerReplayCount | fixtureLegacyCount=${num(json, "bollingerEmaCount", -1.0)}")
+        assertEquals(41, bollingerIndexCount)
+        assertEquals(bollingerIndexCount, bollingerReplayCount)
+        val oldArgument = str(json, "buyTimerArgumentPassedToMarketAnalysis")
+        println("5D_V3_TIMER_SNAPSHOT | scan=$scanTimer | fixtureArgument=$oldArgument | replayArgument=$scanTimer | policy=gunakan snapshot SCAN tanpa +1 detik")
+    }
+
+
 }
