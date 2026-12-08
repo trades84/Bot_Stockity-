@@ -26,9 +26,9 @@ class Stage5CAnalysisTest {
   val base=rising("bear")
   val mirror=base.map{x->x.copy(direction=if(x.direction=="hijau")"merah" else "hijau",
    topY=-x.bottomY,bottomY=-x.topY,bodyTopY=-x.bodyBottomY,bodyBottomY=-x.bodyTopY,
-   openY=-x.closeY,closeY=-x.openY,topYPrecise=-x.bottomYPrecise,bottomYPrecise=-x.topYPrecise,
+   openY=-x.openY,closeY=-x.closeY,topYPrecise=-x.bottomYPrecise,bottomYPrecise=-x.topYPrecise,
    bodyTopYPrecise=-x.bodyBottomYPrecise,bodyBottomYPrecise=-x.bodyTopYPrecise,
-   openYPrecise=-x.closeYPrecise,closeYPrecise=-x.openYPrecise)}
+   openYPrecise=-x.openYPrecise,closeYPrecise=-x.closeYPrecise)}
   val forward=Stage5CAnalysis.candlestick(base,null)
   val reverse=Stage5CAnalysis.candlestick(mirror,null)
   println("C5C_MIRROR | original="+forward.strength+" | mirrored="+reverse.strength+" | error="+abs(forward.strength+reverse.strength))
