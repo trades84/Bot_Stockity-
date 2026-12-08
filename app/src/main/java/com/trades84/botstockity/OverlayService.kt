@@ -1012,9 +1012,13 @@ class OverlayService : Service() {
         addView(value); addView(label)
         if (active) updateFactorTile(name, lastAnalysis)
         setOnClickListener {
-            if (active) AlertDialog.Builder(this@OverlayService).setTitle(name)
-                .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
-                .setPositiveButton("Tutup", null).show()
+            if (active) {
+                val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
+                    .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
+                    .setPositiveButton("Tutup", null).create()
+                dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                dialog.show()
+            }
         }
     }
 
