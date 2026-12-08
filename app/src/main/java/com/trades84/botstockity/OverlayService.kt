@@ -976,9 +976,7 @@ class OverlayService : Service() {
 
     private fun refreshCompactBar() {
         compactInfoTextView?.apply {
-            val age = lastScanDisplayState.ageSeconds(SystemClock.elapsedRealtime())
-            val scanLabel = age?.let { "  •  SCAN ${it} dtk lalu" } ?: if (lastScanDisplayState.expired) "  •  hasil kedaluwarsa" else ""
-            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel() + scanLabel
+            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
             setTextColor(MUTED)
         }
         compactSignalTextView?.apply {
