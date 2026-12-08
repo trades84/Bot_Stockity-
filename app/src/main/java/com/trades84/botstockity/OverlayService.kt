@@ -654,7 +654,8 @@ class OverlayService : Service() {
                         if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > dp(4)) moved = true
                         if (moved) {
                             lp.gravity = Gravity.TOP or Gravity.START
-                            lp.x = (startX + dx).coerceIn(0, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0))
+                            val marketCardRight = (resources.displayMetrics.widthPixels / 2).coerceAtLeast(dp(180))
+                            lp.x = (startX + dx).coerceIn(marketCardRight, (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(marketCardRight))
                             lp.y = (startY + dy).coerceIn(dp(92), dp(170))
                             wm.updateViewLayout(view, lp)
                         }; true
@@ -669,8 +670,10 @@ class OverlayService : Service() {
         }
 
         panel = root
+        val compactLeft = (resources.displayMetrics.widthPixels / 2).coerceAtLeast(dp(180))
+        val compactWidth = (resources.displayMetrics.widthPixels - compactLeft - dp(4)).coerceAtLeast(dp(120))
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(295),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(38),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -678,7 +681,7 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(299)).coerceAtLeast(0))
+            x = if (expanded) 0 else prefs.getInt("x", compactLeft).coerceIn(compactLeft, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(compactLeft))
             y = if (expanded) 0 else prefs.getInt("y", dp(106)).coerceIn(dp(92), dp(170))
         }
         wm.addView(root, params)
