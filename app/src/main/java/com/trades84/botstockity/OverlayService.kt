@@ -687,8 +687,17 @@ class OverlayService : Service() {
                 .putBoolean("mini_panel_full_width_migrated_v287", true)
                 .apply()
         }
+        // Match the requested default inset from the left edge (about 12 px on
+        // the reference device). Only migrate the old edge-aligned default;
+        // keep any position the user has manually dragged and saved.
+        if (!prefs.getBoolean("mini_panel_default_inset_migrated_v292", false)) {
+            prefs.edit()
+                .putInt("x", if (prefs.getInt("x", 0) == 0) dp(7) else prefs.getInt("x", 0))
+                .putBoolean("mini_panel_default_inset_migrated_v292", true)
+                .apply()
+        }
         val compactWidth = (resources.displayMetrics.widthPixels * 0.70f).toInt().coerceAtLeast(dp(120))
-        val compactX = prefs.getInt("x", 0).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
+        val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
