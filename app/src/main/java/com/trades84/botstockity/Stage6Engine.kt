@@ -20,7 +20,7 @@ object Stage6Engine {
     const val BUY_THRESHOLD = 0.15
     const val SELL_THRESHOLD = -0.15
     const val MIN_ALIGNED_FACTORS = 4
-    const val MIN_BUY_SECONDS = 12
+    const val MIN_BUY_SECONDS = 30
     const val NEUTRAL_EPSILON = 1e-12
 
     fun evaluate(
