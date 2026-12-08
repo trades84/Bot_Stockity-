@@ -1068,7 +1068,7 @@ class OverlayService : Service() {
             put("ageSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("included", temporaryIncluded)
             put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
-            put("reason", when { temporaryIndex < 0 -> "tidak ada candle sementara"; lastTemporaryAgeAtScan == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
+            put("reason", when { temporaryIndex < 0 -> "tidak ada candle sementara"; lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
         })
         root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("candleCount") ?: 0) })
         root.put("factorInputIndices", JSONObject().apply {
