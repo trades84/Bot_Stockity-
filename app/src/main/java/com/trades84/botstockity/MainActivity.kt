@@ -73,12 +73,13 @@ class MainActivity : Activity() {
                 .show()
         })
         val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        val autoScanToggle = actionButton(
+        lateinit var autoScanToggle: Button
+        autoScanToggle = actionButton(
             if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
         ) {
             val enabled = !autoPrefs.getBoolean("enabled", false)
             autoPrefs.edit().putBoolean("enabled", enabled).apply()
-            it.text = if (enabled) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
+            autoScanToggle.text = if (enabled) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
             statusView?.text = if (enabled) "Status: Auto Scan aktif" else "Status: Auto Scan nonaktif"
         }
         body.addView(autoScanToggle)
