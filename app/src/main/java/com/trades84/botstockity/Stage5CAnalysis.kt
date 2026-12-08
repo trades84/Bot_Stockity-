@@ -51,7 +51,7 @@ object Stage5CAnalysis {
   fun band(i:Int):Triple<Double,Double,Double>{val w=c.subList(i-19,i+1);val m=w.average();val sd=sqrt(w.sumOf{(it-m)*(it-m)}/20.0);return Triple(m,m+2*sd,m-2*sd)}
   val (mid,upper,lower)=band(c.lastIndex);val width=(upper-lower)/abs(mid).coerceAtLeast(1e-9);val pb=if(upper==lower).5 else (c.last()-lower)/(upper-lower)
   var ema=c.first();val alpha=2.0/22.0;c.drop(1).forEach{ema=alpha*it+(1-alpha)*ema}
-  val atr=data.takeLast(14).map{it.h-it.l}.average().coerceAtLeast(1e-9);val dist=(c.last()-ema)/atr
+  val trueRanges=data.indices.takeLast(14).map{i->val prev=if(i==0)data[i].c else data[i-1].c;max(data[i].h-data[i].l,max(abs(data[i].h-prev),abs(data[i].l-prev)))};val atr=trueRanges.average().coerceAtLeast(1e-9);val dist=(c.last()-ema)/atr
   val widths=(19..c.lastIndex).map{val b=band(it);(b.second-b.third)/abs(b.first).coerceAtLeast(1e-9)};val q=widths.sorted()[((widths.size-1)*.25).toInt()]
   val squeeze=width<=q&&widths.size>=4
   val prevBand=band(c.lastIndex-1);val prevWidth=(prevBand.second-prevBand.third)/abs(prevBand.first).coerceAtLeast(1e-9)
