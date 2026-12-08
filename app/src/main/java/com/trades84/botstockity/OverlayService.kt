@@ -1047,9 +1047,10 @@ class OverlayService : Service() {
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
         val temporaryIncluded = lastAnalysis?.temporaryDecision?.contains("ikut") == true
-        val lastIsTemporary = lastDetectedCandles.lastOrNull()?.temporary == true
-        val usableFactorIndices = lastFactorCandleIndices.filter { index -> !(lastIsTemporary && index == lastDetectedCandles.lastIndex && !temporaryIncluded) }
-        val closedPriceActionIndices = if (lastIsTemporary) usableFactorIndices.filterNot { it == lastDetectedCandles.lastIndex } else usableFactorIndices
+        val lastFactorIndex = lastFactorCandleIndices.lastOrNull()
+        val lastIsTemporary = lastFactorIndex?.let { lastDetectedCandles[it].temporary } == true
+        val usableFactorIndices = lastFactorCandleIndices.filter { index -> !(lastIsTemporary && index == lastFactorIndex && !temporaryIncluded) }
+        val closedPriceActionIndices = if (lastIsTemporary) usableFactorIndices.filterNot { it == lastFactorIndex } else usableFactorIndices
         val srIndices = usableFactorIndices
         root.put("timerInput", JSONObject().apply {
             put("buyTimeAtScan", scanBuyTime)
@@ -1064,12 +1065,12 @@ class OverlayService : Service() {
             put("temporaryThresholdSeconds", 45)
         })
         root.put("temporaryCandleDecision", JSONObject().apply {
-            val temporaryIndex = lastDetectedCandles.indexOfLast { it.temporary }
-            put("detectedIndex", if (temporaryIndex >= 0) temporaryIndex else JSONObject.NULL)
+            val temporaryIndex = lastFactorIndex?.takeIf { lastDetectedCandles[it].temporary }
+            put("detectedIndex", temporaryIndex ?: JSONObject.NULL)
             put("ageSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("included", temporaryIncluded)
             put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
-            put("reason", when { temporaryIndex < 0 -> "tidak ada candle sementara"; lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
+            put("reason", when { temporaryIndex == null -> "tidak ada candle sementara"; lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
         })
         root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("candleCount") ?: 0) })
         root.put("factorInputIndices", JSONObject().apply {
