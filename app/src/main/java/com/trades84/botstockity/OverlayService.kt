@@ -74,6 +74,7 @@ class OverlayService : Service() {
     private val factorZeroCounts = mutableMapOf<String, Int>()
     private val factorScanCounts = mutableMapOf<String, Int>()
     private var lastDetectedCandles: List<DetectedCandle> = emptyList()
+    private var lastFactorCandleIndices: List<Int> = emptyList()
     private var lastBitmapWidth = 0
     private var lastBitmapHeight = 0
     private var lastChartTop = 0
@@ -187,7 +188,7 @@ class OverlayService : Service() {
         }
         header.addView(text("BOT STOCKITY", 14, CYAN).apply { includeFontPadding = false; maxLines = 1 },
             LinearLayout.LayoutParams(0, dp(28), 1f))
-        val versionView = text("v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply {
+        val versionView = text("APK v" + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, MUTED).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
             setPadding(dp(8), dp(7), dp(8), dp(7))
@@ -402,7 +403,8 @@ class OverlayService : Service() {
                                 lastBoundsExpanded = detection.boundsExpanded
                                 lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
-                                val factorCandles = detection.candles.filterNot { it.clippedTop || it.clippedBottom }
+                                lastFactorCandleIndices = detection.candles.mapIndexedNotNull { index, candle -> index.takeUnless { candle.clippedTop || candle.clippedBottom } }
+                                val factorCandles = lastFactorCandleIndices.map { detection.candles[it] }
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
@@ -1009,7 +1011,10 @@ class OverlayService : Service() {
         if (lastDetectedCandles.isEmpty()) return "Gagal: belum ada data candle dari SCAN terakhir."
         if (Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
         val root = JSONObject()
-        root.put("schema", "BotStockity.ScanCandles.v2")
+        root.put("schema", "BotStockity.ScanCandles.v3")
+        val packageInfo = packageManager.getPackageInfo(packageName, 0)
+        root.put("apkVersionName", packageInfo.versionName ?: "tidak diketahui")
+        root.put("apkVersionCode", packageInfo.versionCode.toLong())
         root.put("bitmap", JSONObject().apply { put("width", lastBitmapWidth); put("height", lastBitmapHeight) })
         root.put("chartBounds", JSONObject().apply {
             put("source", lastChartBoundsSource)
@@ -1035,15 +1040,61 @@ class OverlayService : Service() {
         root.put("saveExpiryTime", currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
-        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", lastDetectedCandles.count { !it.temporary }) })
+        val temporaryIncluded = lastAnalysis?.temporaryDecision?.contains("ikut") == true
+        val usableFactorIndices = lastFactorCandleIndices.filter { index -> !(lastDetectedCandles[index].temporary && !temporaryIncluded) }
+        val closedPriceActionIndices = usableFactorIndices.filter { index -> !lastDetectedCandles[index].temporary }
+        val srIndices = if (temporaryIncluded) usableFactorIndices else closedPriceActionIndices
+        root.put("timerInput", JSONObject().apply {
+            put("buyTimeAtScan", scanBuyTime)
+            put("expiryTimeAtScan", scanExpiryTime)
+            put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
+            put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
+            put("temporaryAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+            put("temporaryAgeFormula", "(30 - buyTimerSeconds) mod 60")
+            put("temporaryThresholdSeconds", 45)
+        })
+        root.put("temporaryCandleDecision", JSONObject().apply {
+            val temporaryIndex = lastDetectedCandles.indexOfLast { it.temporary }
+            put("detectedIndex", if (temporaryIndex >= 0) temporaryIndex else JSONObject.NULL)
+            put("ageSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+            put("included", temporaryIncluded)
+            put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
+            put("reason", when { temporaryIndex < 0 -> "tidak ada candle sementara"; lastTemporaryAgeAtScan == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
+        })
+        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("candleCount") ?: 0) })
+        root.put("factorInputIndices", JSONObject().apply {
+            put("afterClippedFilter", JSONArray(lastFactorCandleIndices))
+            put("Trend", JSONArray(usableFactorIndices))
+            put("Momentum", JSONArray(usableFactorIndices))
+            put("PriceAction", JSONArray(closedPriceActionIndices))
+            put("SupportResistance", JSONArray(srIndices))
+            put("Candlestick", JSONArray(usableFactorIndices))
+            put("BollingerEMA", JSONArray(usableFactorIndices))
+        })
+        root.put("factorAtrInputs", JSONObject().apply {
+            val atrUsed: Any = lastAnalysis?.atr ?: JSONObject.NULL
+            put("Trend", JSONObject().apply { put("value", atrUsed); put("source", "MarketAnalysis.evaluate ATR") })
+            put("Momentum", JSONObject().apply { put("value", atrUsed); put("source", "MarketAnalysis.evaluate ATR") })
+            put("PriceAction", JSONObject().apply { put("value", atrUsed); put("source", "Stage5BAnalysis.evaluate atrInput") })
+            put("SupportResistance", JSONObject().apply { put("value", atrUsed); put("source", "Stage5BAnalysis.evaluate atrInput") })
+            put("Candlestick", JSONObject().apply { put("value", JSONObject.NULL); put("source", "tidak menerima ATR eksternal") })
+            put("BollingerEMA", JSONObject().apply { put("value", JSONObject.NULL); put("source", "ATR dihitung internal dari 14 true-range terakhir") })
+        })
         root.put("market", market)
         root.put("payout", payout)
         root.put("buyTimeAtScan", buyTime)
         root.put("expiryTimeAtScan", expiryTime)
         root.put("atr", lastAnalysis?.atr ?: JSONObject.NULL)
         val candles = JSONArray()
-        lastDetectedCandles.forEach { candle ->
+        lastDetectedCandles.forEachIndexed { detectedIndex, candle ->
             candles.put(JSONObject().apply {
+                put("detectedIndex", detectedIndex)
+                put("usedAfterClippedFilter", detectedIndex in lastFactorCandleIndices)
+                put("usedBy", JSONArray().apply {
+                    if (detectedIndex in usableFactorIndices) { put("Trend"); put("Momentum"); put("Candlestick"); put("BollingerEMA") }
+                    if (detectedIndex in closedPriceActionIndices) put("PriceAction")
+                    if (detectedIndex in srIndices) put("SupportResistance")
+                })
                 put("x", candle.centerX.toDouble())
                 put("direction", candle.direction)
                 put("topY", candle.topY)
