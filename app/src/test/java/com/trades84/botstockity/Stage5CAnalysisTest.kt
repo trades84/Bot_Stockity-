@@ -89,7 +89,7 @@ class Stage5CAnalysisTest {
     Triple("Momentum",num(stored,"Momentum",a5a.momentum?.strength?:0.0),m5a.momentum?.strength?:0.0),
     Triple("Candlestick",a5c1.strength,m5c1.strength),
     Triple("BollingerEMA",a5c2.strength,m5c2.strength))
-   println(name+" | "+rows.joinToString(" | "){it.first+":"+it.second+","+it.third})
+   println(name+" | age="+a5a.candleAgeSeconds+" | C2="+a5c2.diagnostics+" | "+rows.joinToString(" | "){it.first+":"+it.second+","+it.third})
    if(name.contains("141906")) assertTrue("upper Bollinger condong SELL",a5c2.strength<0.0)
    else assertTrue("lower Bollinger condong BUY",a5c2.strength>0.0)
    assertTrue("six factors "+name,rows.size==6)
