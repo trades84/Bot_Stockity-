@@ -665,12 +665,17 @@ class OverlayService : Service() {
             }
             root.addView(compactInfoTextView)
             compactSignalTextView = text("WAIT", 13, Color.rgb(242, 201, 76)).apply {
+                // Keep the signal visually anchored to the right edge of the market line,
+                // rather than leaving a short label floating at the far left.
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setPadding(dp(1), dp(1), dp(1), dp(1))
+                setPadding(0, 0, 0, 0)
                 maxLines = 1
             }
-            root.addView(compactSignalTextView)
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(2)
+            })
             root.isClickable = true
             var downX = 0f
             var downY = 0f
