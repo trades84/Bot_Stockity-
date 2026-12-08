@@ -120,6 +120,7 @@ class StockityAccessibilityService : AccessibilityService() {
             }
 
             lastChartBounds = findChartVerticalBounds(root)
+            val priceReading = extractRightAxisPrice(root)
             val lines = collectSafely(root)
             if (lines.isEmpty()) {
                 if (knownMarketPackage != null) setInactive("Stockity tidak aktif — teks layar tidak tersedia")
@@ -137,7 +138,6 @@ class StockityAccessibilityService : AccessibilityService() {
             lastMarketPackage = pkg
             lastBuyTime = extractClock(lines, "Waktu untuk membeli")
             lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
-            val priceReading = extractRightAxisPrice(root)
             lastPriceText = priceReading.first ?: ""
             lastPriceReason = priceReading.second
             status("Market terbaca")
