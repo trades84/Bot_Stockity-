@@ -1,0 +1,64 @@
+package com.trades84.botstockity
+
+import kotlin.math.abs
+
+data class Stage6Result(
+    val score: Double,
+    val buy: Double,
+    val sell: Double,
+    val difference: Double,
+    val signal: String,
+    val waitReason: String,
+    val buyAlignedFactors: Int,
+    val sellAlignedFactors: Int,
+    val nonNeutralFactors: Int
+)
+
+object Stage6Engine {
+    // Bobot adalah persentase dan jumlahnya tepat 100. Rumus faktor tidak disentuh.
+    val WEIGHTS = listOf(25.0, 20.0, 15.0, 15.0, 15.0, 10.0)
+    const val BUY_THRESHOLD = 0.15
+    const val SELL_THRESHOLD = -0.15
+    const val MIN_ALIGNED_FACTORS = 4
+    const val MIN_BUY_SECONDS = 12
+    const val NEUTRAL_EPSILON = 1e-12
+
+    fun evaluate(
+        strengths: List<Double>,
+        marketFilterPassed: Boolean,
+        buySecondsRemaining: Int?
+    ): Stage6Result {
+        require(strengths.size == 6) { "Harus ada enam strength faktor" }
+        require(strengths.all { it.isFinite() && it in -1.0..1.0 }) { "Strength harus finite dan dalam -1..+1" }
+        val score = strengths.indices.sumOf { WEIGHTS[it] * strengths[it] } / 100.0
+        val buy = 50.0 + score * 50.0
+        val sell = 100.0 - buy
+        val buyAligned = strengths.count { it > NEUTRAL_EPSILON }
+        val sellAligned = strengths.count { it < -NEUTRAL_EPSILON }
+        val nonNeutral = buyAligned + sellAligned
+
+        val signal: String
+        val reason: String
+        when {
+            !marketFilterPassed -> { signal = "WAIT"; reason = "Market Filter tidak Lolos" }
+            buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
+            buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Waktu beli tersisa kurang dari $MIN_BUY_SECONDS detik" }
+            score >= BUY_THRESHOLD && buyAligned < MIN_ALIGNED_FACTORS -> {
+                signal = "WAIT"; reason = "Faktor searah BUY kurang dari $MIN_ALIGNED_FACTORS/6"
+            }
+            score <= SELL_THRESHOLD && sellAligned < MIN_ALIGNED_FACTORS -> {
+                signal = "WAIT"; reason = "Faktor searah SELL kurang dari $MIN_ALIGNED_FACTORS/6"
+            }
+            score >= BUY_THRESHOLD -> { signal = "BUY"; reason = "" }
+            score <= SELL_THRESHOLD -> { signal = "SELL"; reason = "" }
+            else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±0.15)" }
+        }
+        return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason,
+            buyAligned, sellAligned, nonNeutral)
+    }
+
+    fun csvEscape(value: String): String =
+        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' })
+            "\"" + value.replace("\"", "\"\"") + "\""
+        else value
+}
