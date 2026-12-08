@@ -413,7 +413,7 @@ class OverlayService : Service() {
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
                                 lastStage5BDiagnostics = stage5b.diagnostics
                                 val stage5cCandlestick = Stage5CAnalysis.candlestick(factorCandles, lastAnalysis!!.candleAgeSeconds)
-                                val stage5cBollinger = Stage5CAnalysis.bollingerEma(factorCandles)
+                                val stage5cBollinger = Stage5CAnalysis.bollingerEma(factorCandles, lastAnalysis!!.candleAgeSeconds)
                                 updateStage5CTile("Candlestick", stage5cCandlestick)
                                 updateStage5CTile("Bollinger + EMA", stage5cBollinger)
                                 lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)

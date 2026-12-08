@@ -64,7 +64,7 @@ object Stage5CAnalysis {
   if(breakout!=0&&widening){s=if(breakout>0)max(0.0,s) else min(0.0,s);label=if(s==0.0)"Breakout pita • netral" else "Breakout pita • searah"}
   s=s.coerceIn(-.85,.85)
   val detail="%B: "+fmt(pb)+"\nBandwidth: "+fmt(width)+"\nJarak EMA21: "+fmt(dist)+" ATR\nEMA21: "+fmt(ema)+"\nSqueeze kuartil bawah: "+squeeze+"\nBreakout dua close melebar: "+(breakout!=0&&widening)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*.10/2)+"\nBobot: 10%"
-  return out(s,label,.10,detail,mapOf("percentB" to pb,"bandwidth" to width,"distanceEma21Atr" to dist,"ema21" to ema,"squeeze" to squeeze,"breakoutDirection" to breakout,"strength" to s,"label" to label,"buy" to (50+s*50).toInt().coerceIn(0,100),"sell" to (100-(50+s*50).toInt().coerceIn(0,100)),"weight" to 0.10,"impact" to (s*0.10/2)))
+  return out(s,label,.10,detail,mapOf("percentB" to pb,"bandwidth" to width,"distanceEma21Atr" to dist,"ema21" to ema,"squeeze" to squeeze,"breakoutDirection" to breakout,"temporaryIncluded" to includeTemporary,"strength" to s,"label" to label,"buy" to (50+s*50).toInt().coerceIn(0,100),"sell" to (100-(50+s*50).toInt().coerceIn(0,100)),"weight" to 0.10,"impact" to (s*0.10/2)))
  }
  private fun fmt(x:Double)="%.4f".format(java.util.Locale.US,x)
 }

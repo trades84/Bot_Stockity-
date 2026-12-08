@@ -14,7 +14,7 @@ class Stage5CAnalysisTest {
   val flat=(0 until 42).map{i->c(100.0,100.0,101.0,99.0,i)};val squeeze=Stage5CAnalysis.bollingerEma(flat);assertTrue("squeeze netral",squeeze.strength==0.0)
   val breakout=(0 until 40).map{i->val close=if(i<38)100.0 else if(i==38)110.0 else 130.0;c(100.0,close,maxOf(100.0,close)+0.5,minOf(100.0,close)-0.5,i)};val breakReading=Stage5CAnalysis.bollingerEma(breakout);println("C5C_BREAKOUT | "+breakReading.strength+" | "+breakReading.label);assertTrue("breakout tidak dilawan",breakReading.strength>=0.0)
  }
- @Test fun random1000NeutralStatsAndTrendCorrelation(){val cs=mutableListOf<Double>();val bs=mutableListOf<Double>();val tr=mutableListOf<Double>();repeat(1000){seed->val rnd=Random(53000+seed);var p=200.0;val a=(0 until 42).map{i->val old=p;p+=rnd.nextDouble(-1.5,1.5);c(old,p,maxOf(old,p)+rnd.nextDouble(0.1,1.0),minOf(old,p)-rnd.nextDouble(0.1,1.0),i,i==41)};cs+=Stage5CAnalysis.candlestick(a,50).strength;bs+=Stage5CAnalysis.bollingerEma(a).strength;tr+=MarketAnalysis.evaluate(a,true,"00:40").trend?.strength?:0.0};fun stats(n:String,v:List<Double>){val m=v.average();val sd=sqrt(v.sumOf{(it-m)*(it-m)}/999);val med=v.map{abs(it)}.sorted().let{(it[499]+it[500])/2};println("C5C_RANDOM1000 "+n+" | signed_mean="+m+" | SE="+(sd/sqrt(1000.0))+" | abs_gt_0.5="+(v.count{abs(it)>0.5}*0.1)+"% | exact_zero="+(v.count{it==0.0}*0.1)+"% | median_abs="+med)};stats("Candlestick",cs);stats("BollingerEMA",bs);val mc=cs.average();val mt=tr.average();val cov=cs.indices.sumOf{(cs[it]-mc)*(tr[it]-mt)}/1000;val sc=sqrt(cs.sumOf{(it-mc)*(it-mc)}/1000);val st=sqrt(tr.sumOf{(it-mt)*(it-mt)}/1000);println("C5C_CORRELATION Candlestick_vs_Trend | r="+(cov/(sc*st).coerceAtLeast(1e-12)))
+ @Test fun random1000NeutralStatsAndTrendCorrelation(){val cs=mutableListOf<Double>();val bs=mutableListOf<Double>();val tr=mutableListOf<Double>();repeat(1000){seed->val rnd=Random(53000+seed);var p=200.0;val a=(0 until 42).map{i->val old=p;p+=rnd.nextDouble(-1.5,1.5);c(old,p,maxOf(old,p)+rnd.nextDouble(0.1,1.0),minOf(old,p)-rnd.nextDouble(0.1,1.0),i,i==41)};cs+=Stage5CAnalysis.candlestick(a,50).strength;bs+=Stage5CAnalysis.bollingerEma(a,50).strength;tr+=MarketAnalysis.evaluate(a,true,"00:40").trend?.strength?:0.0};fun stats(n:String,v:List<Double>){val m=v.average();val sd=sqrt(v.sumOf{(it-m)*(it-m)}/999);val med=v.map{abs(it)}.sorted().let{(it[499]+it[500])/2};println("C5C_RANDOM1000 "+n+" | signed_mean="+m+" | SE="+(sd/sqrt(1000.0))+" | abs_gt_0.5="+(v.count{abs(it)>0.5}*0.1)+"% | exact_zero="+(v.count{it==0.0}*0.1)+"% | median_abs="+med)};stats("Candlestick",cs);stats("BollingerEMA",bs);val mc=cs.average();val mt=tr.average();val cov=cs.indices.sumOf{(cs[it]-mc)*(tr[it]-mt)}/1000;val sc=sqrt(cs.sumOf{(it-mc)*(it-mc)}/1000);val st=sqrt(tr.sumOf{(it-mt)*(it-mt)}/1000);println("C5C_CORRELATION Candlestick_vs_Trend | r="+(cov/(sc*st).coerceAtLeast(1e-12)))
   val mb=bs.average();val covB=bs.indices.sumOf{(bs[it]-mb)*(tr[it]-mt)}/1000;val sb=sqrt(bs.sumOf{(it-mb)*(it-mb)}/1000);println("C5C_CORRELATION BollingerEMA_vs_Trend | r="+(covB/(sb*st).coerceAtLeast(1e-12)));assertTrue(cs.size==1000)}
  @Test fun shootingStarBearishEngulfingAndMirror() {
   fun rising(type:String):List<DetectedCandle> {
@@ -68,11 +68,11 @@ class Stage5CAnalysisTest {
      bool(o,"terpotongAtas"),bool(o,"terpotongBawah"),num(o,"topYPrecise",top.toDouble()),num(o,"bottomYPrecise",bottom.toDouble()),
      num(o,"bodyTopYPrecise",bt.toDouble()),num(o,"bodyBottomYPrecise",bb.toDouble()),num(o,"openYPrecise",open.toDouble()),num(o,"closeYPrecise",close.toDouble()))
    }
-   val timer=str(json,"buyTimeAtScan","00:45")
+   val timer=str(json,"scanBuyTime",str(json,"buyTimeAtScan","00:45"))
    val a5a=MarketAnalysis.evaluate(candles,true,timer)
    val a5b=Stage5BAnalysis.evaluate(candles,num(json,"atr",a5a.atr),a5a.temporaryDecision.contains("ikut"))
    val a5c1=Stage5CAnalysis.candlestick(candles,a5a.candleAgeSeconds)
-   val a5c2=Stage5CAnalysis.bollingerEma(candles)
+   val a5c2=Stage5CAnalysis.bollingerEma(candles,a5a.candleAgeSeconds)
    val mirrored=candles.map{x->x.copy(direction=if(x.direction=="hijau")"merah" else "hijau",
     topY=-x.bottomY,bottomY=-x.topY,bodyTopY=-x.bodyBottomY,bodyBottomY=-x.bodyTopY,openY=-x.openY,closeY=-x.closeY,
     topYPrecise=-x.bottomYPrecise,bottomYPrecise=-x.topYPrecise,bodyTopYPrecise=-x.bodyBottomYPrecise,
@@ -80,7 +80,7 @@ class Stage5CAnalysisTest {
    val m5a=MarketAnalysis.evaluate(mirrored,true,timer)
    val m5b=Stage5BAnalysis.evaluate(mirrored,num(json,"atr",m5a.atr),m5a.temporaryDecision.contains("ikut"))
    val m5c1=Stage5CAnalysis.candlestick(mirrored,m5a.candleAgeSeconds)
-   val m5c2=Stage5CAnalysis.bollingerEma(mirrored)
+   val m5c2=Stage5CAnalysis.bollingerEma(mirrored,m5a.candleAgeSeconds)
    val stored=json.substringAfter("\"factorStrengths\"").substringBefore("}")
    val rows=listOf(
     Triple("Trend",num(stored,"Trend",a5a.trend?.strength?:0.0),m5a.trend?.strength?:0.0),
