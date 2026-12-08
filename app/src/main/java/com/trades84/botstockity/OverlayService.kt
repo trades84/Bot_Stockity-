@@ -1012,7 +1012,7 @@ class OverlayService : Service() {
         val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         if (!prefs.getBoolean("enabled", false)) return
         if (!marketActive || !hasFreshMarketRead() || scanInProgress) return
-        if (pendingSignal != null && !pendingOutcomeRecorded) return
+        if (pendingSignal != null && (pendingExpiryAt <= 0L || SystemClock.elapsedRealtime() < pendingExpiryAt)) return
         val targetSecond = prefs.getInt("scan_second", 40).coerceIn(1, 59)
         val remaining = currentTimerSeconds(buyTimerBase) ?: return
         if (remaining !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
@@ -1025,6 +1025,13 @@ class OverlayService : Service() {
             return
         }
         val button = scanButtonView
+        if (button == null && !expanded) {
+            lastAutoScanAttemptAt = now
+            Log.i("BotStockityAutoScan", "Membuka panel untuk menjalankan Auto Scan")
+            expandPanel()
+            handler.postDelayed({ scanButtonView?.takeIf { it.isShown && it.isEnabled }?.performClick() }, 500L)
+            return
+        }
         if (button == null || !button.isShown || !button.isEnabled) return
         lastAutoScanAttemptAt = now
         Log.i("BotStockityAutoScan", "Pemicu Auto Scan pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
