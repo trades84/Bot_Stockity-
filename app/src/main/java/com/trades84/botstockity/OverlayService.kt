@@ -1265,7 +1265,7 @@ class OverlayService : Service() {
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
-                out.appendLine(values.joinToString(",") { Stage6Engine.csvEscape(it) })
+                out.appendLine(Stage6Engine.csvRow(values))
             }
         } catch (e: Exception) {
             Log.e("BotStockitySignalLog", "Gagal menulis CSV sinyal", e)
