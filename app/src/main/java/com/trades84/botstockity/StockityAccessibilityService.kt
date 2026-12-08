@@ -22,6 +22,8 @@ class StockityAccessibilityService : AccessibilityService() {
     private var lastMarketPackage: String? = null
     private var lastBuyTime = "tidak terbaca"
     private var lastExpiryTime = "tidak terbaca"
+    private var lastPriceText = ""
+    private var lastPriceReason = "harga sumbu kanan belum terbaca"
     private var lastChartBounds: IntArray? = null
 
     private val poll = object : Runnable {
@@ -135,6 +137,9 @@ class StockityAccessibilityService : AccessibilityService() {
             lastMarketPackage = pkg
             lastBuyTime = extractClock(lines, "Waktu untuk membeli")
             lastExpiryTime = extractClock(lines, "Hingga kedaluwarsa")
+            val priceReading = extractRightAxisPrice(root)
+            lastPriceText = priceReading.first ?: ""
+            lastPriceReason = priceReading.second
             status("Market terbaca")
             lastSuccessfulReadAt = android.os.SystemClock.elapsedRealtime()
             lastMarket = parsed.market + "|" + parsed.payout + "|" + lastBuyTime + "|" + lastExpiryTime
@@ -143,6 +148,9 @@ class StockityAccessibilityService : AccessibilityService() {
                 .putExtra("payout", parsed.payout)
                 .putExtra("buy_time", lastBuyTime)
                 .putExtra("expiry_time", lastExpiryTime)
+                .putExtra("price_text", lastPriceText)
+                .putExtra("price_reason", lastPriceReason)
+                .putExtra("price_read_at", android.os.SystemClock.elapsedRealtime())
                 .putExtra("read_at", lastSuccessfulReadAt)
                 .putExtra("chart_top_screen", lastChartBounds?.get(0) ?: -1)
                 .putExtra("chart_bottom_screen", lastChartBounds?.get(1) ?: -1)
@@ -318,6 +326,54 @@ class StockityAccessibilityService : AccessibilityService() {
             callback(null, "Izin layanan aksesibilitas belum diberikan: ${e.message ?: "SecurityException"}", android.os.SystemClock.elapsedRealtime() - invocationAt)
         } catch (e: Exception) {
             callback(null, "API screenshot tidak tersedia: ${e.message ?: e.javaClass.simpleName}", android.os.SystemClock.elapsedRealtime() - invocationAt)
+        }
+    }
+
+
+    // Harga hanya diambil dari node teks pada sisi kanan chart. Jika ada beberapa
+    // tick harga dan tidak ada node yang menandai harga saat ini, hasil dianggap ambigu.
+    private fun extractRightAxisPrice(root: AccessibilityNodeInfo): Pair<String?, String> {
+        val width = resources.displayMetrics.widthPixels
+        if (width <= 0) return null to "lebar layar tidak tersedia"
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(AccessibilityNodeInfo.obtain(root))
+        val candidates = mutableListOf<Pair<String, Boolean>>()
+        val number = Regex("^[\\$€£]?\\s*-?\\d[\\d,.]*$")
+        val labelled = Regex("(?i)(?:current\\s*price|harga\\s*saat\\s*ini|price|harga)\\s*[:=]?\\s*([0-9][0-9,.]*)")
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 2500) {
+            val node = queue.removeFirst()
+            visited++
+            try {
+                val textValue = node.text?.toString()?.trim().orEmpty()
+                val descValue = node.contentDescription?.toString()?.trim().orEmpty()
+                val label = if (textValue.isNotBlank()) textValue else descValue
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.left >= (width * 0.68f).toInt() && label.isNotBlank()) {
+                    val marked = labelled.find(label)
+                    val raw = marked?.groupValues?.getOrNull(1) ?: label
+                    if (number.matches(raw.trim())) {
+                        val viewId = node.viewIdResourceName.orEmpty()
+                        candidates += raw.trim() to (marked != null || viewId.contains("price", true) || viewId.contains("harga", true))
+                    }
+                }
+                for (i in 0 until node.childCount.coerceIn(0, 2500)) {
+                    try { node.getChild(i)?.let(queue::addLast) } catch (_: Throwable) {}
+                }
+            } catch (_: Throwable) {
+                // Node individual yang tidak dapat dibaca dilewati; tidak menebak nilai.
+            } finally { recycleNode(node) }
+        }
+        while (queue.isNotEmpty()) recycleNode(queue.removeFirst())
+        val marked = candidates.filter { it.second }.map { it.first }.distinct()
+        if (marked.size == 1) return marked.first() to "node harga bertanda current price/price"
+        if (marked.size > 1) return null to "lebih dari satu node harga bertanda ditemukan"
+        val distinct = candidates.map { it.first }.distinct()
+        return when (distinct.size) {
+            0 -> null to "node angka harga pada sisi kanan chart tidak ditemukan"
+            1 -> distinct.first() to "satu node angka ditemukan pada sisi kanan chart"
+            else -> null to "harga sumbu kanan ambigu: \${distinct.size} label angka ditemukan tanpa penanda harga saat ini"
         }
     }
 
