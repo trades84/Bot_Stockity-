@@ -60,6 +60,16 @@ class Stage5DReplayAuditTest {
         bodyTopYPrecise = x.bodyTopYPrecise * k, bodyBottomYPrecise = x.bodyBottomYPrecise * k,
         openYPrecise = x.openYPrecise * k, closeYPrecise = x.closeYPrecise * k
     ) }
+    private fun partiallyScaled(a: List<DetectedCandle>, k: Double) = a.mapIndexed { i, x ->
+        if (i < a.size / 2) x else x.copy(
+            topY = (x.topY * k).toInt(), bottomY = (x.bottomY * k).toInt(),
+            bodyTopY = (x.bodyTopY * k).toInt(), bodyBottomY = (x.bodyBottomY * k).toInt(),
+            openY = (x.openY * k).toInt(), closeY = (x.closeY * k).toInt(),
+            topYPrecise = x.topYPrecise * k, bottomYPrecise = x.bottomYPrecise * k,
+            bodyTopYPrecise = x.bodyTopYPrecise * k, bodyBottomYPrecise = x.bodyBottomYPrecise * k,
+            openYPrecise = x.openYPrecise * k, closeYPrecise = x.closeYPrecise * k
+        )
+    }
     private fun spaced(a: List<DetectedCandle>, px: Float) = a.mapIndexed { i, x ->
         x.copy(centerX = i * px, leftX = (i * px).toInt() - 2, rightX = (i * px).toInt() + 2)
     }
@@ -171,6 +181,33 @@ class Stage5DReplayAuditTest {
                     assertTrue("spacing ${labels[i]} $name $px delta=$delta", delta < 1e-9)
                 }
             }
+        }
+    }
+
+    @Test fun negativeControlPartialScaleMustBeDetected() {
+        println("5D_NEGATIVE_CONTROL | scan | transform | maxDelta | scientific")
+        for (name in names) {
+            val json = resource(name)
+            val candles = factorCandles(json)
+            val timer = str(json, "scanBuyTime", str(json, "buyTimeAtScan", "00:45"))
+            val baseline = output(candles, timer).factors
+            val wrong = output(partiallyScaled(candles, 2.0), timer).factors
+            val deltas = baseline.indices.map { abs(baseline[it] - wrong[it]) }
+            val maxDelta = deltas.maxOrNull() ?: 0.0
+            val scientific = String.format(java.util.Locale.US, "%.6e", maxDelta)
+            println("5D_NEGATIVE_CONTROL | $name | scale-second-half-only=2.0 | maxDelta=$maxDelta | sci=$scientific")
+            assertTrue("negative control must be detected for $name; delta=$scientific", maxDelta > 1e-3)
+        }
+    }
+
+    @Test fun legacyFixturesDeclareMissingReplayInputs() {
+        for (name in names) {
+            val json = resource(name)
+            val hasIndices = json.contains("\\"factorInputIndices\\"")
+            val hasAtrInputs = json.contains("\\"factorAtrInputs\\"")
+            val hasVersion = json.contains("\\"apkVersionName\\"") && json.contains("\\"apkVersionCode\\"")
+            println("5D_LEGACY_INPUT_COMPLETENESS | $name | indices=\${hasIndices} | factorAtr=\${hasAtrInputs} | apkVersion=\${hasVersion} | exactReplay=\${hasIndices && hasAtrInputs && hasVersion}")
+            assertTrue("fixture lama memang belum punya input snapshot; jangan klaim exact replay", !hasIndices && !hasAtrInputs && !hasVersion)
         }
     }
 
