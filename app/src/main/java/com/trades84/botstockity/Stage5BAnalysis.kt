@@ -33,8 +33,7 @@ object Stage5BAnalysis {
         val pivotRows = pivots.map { p -> mapOf("index" to p.index, "high" to (if (p.high.isFinite()) p.high else "tidak_ada"), "low" to (if (p.low.isFinite()) p.low else "tidak_ada")) }
         val tolerance = atr * 0.30
         val raw = pivots.flatMap { p -> listOfNotNull(if (p.high.isFinite()) Zone(p.high, p.high-tolerance, p.high+tolerance, 0, "resistance") else null, if (p.low.isFinite()) Zone(p.low, p.low-tolerance, p.low+tolerance, 0, "support") else null) }
-        val merged = mutableListOf<Zone>()
-        raw.sortedBy { it.center }.forEach { z -> val ix = merged.indexOfFirst { it.kind == z.kind && abs(it.center-z.center) <= tolerance }; if (ix < 0) merged.add(z) else { val center=(merged[ix].center+z.center)/2.0; merged[ix]=Zone(center,center-tolerance,center+tolerance,0,z.kind) } }
+        val merged = mergeZones(raw, tolerance)
         val zoneHits = merged.map { z -> val hits=bars.mapIndexedNotNull { i,bar -> if (if (z.kind == "resistance") abs(bar.high-z.center)<=tolerance else abs(bar.low-z.center)<=tolerance) i else null }; z to hits }
         val zones = zoneHits.filter { it.second.size >= 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"lower" to z.lower,"upper" to z.upper,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"distanceAtr" to (if (bars.isEmpty() || atr<=1e-9) 0.0 else abs(bars.last().close-z.center)/atr),"strengthReason" to sr.detail) }
         val rejectedZones = zoneHits.filter { it.second.size < 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"reason" to "sentuhan kurang dari 2") }
