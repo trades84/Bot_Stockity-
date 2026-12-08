@@ -61,4 +61,6 @@ object Stage6Engine {
         if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' })
             "\"" + value.replace("\"", "\"\"") + "\""
         else value
+
+    fun csvRow(values: List<String>): String = values.joinToString(",") { csvEscape(it) }
 }
