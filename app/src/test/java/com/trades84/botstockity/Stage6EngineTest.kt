@@ -37,7 +37,11 @@ class Stage6EngineTest {
         val unreadable = Stage6Engine.evaluate(alignedBuy, true, null)
         assertEquals("Waktu beli tidak terbaca", unreadable.waitReason)
         val short = Stage6Engine.evaluate(alignedBuy, true, 11)
-        assertEquals("Waktu beli tersisa kurang dari 12 detik", short.waitReason)
+        assertEquals("Waktu beli tersisa kurang dari 30 detik", short.waitReason)
+        val boundary = Stage6Engine.evaluate(alignedBuy, true, 29)
+        assertEquals("WAIT", boundary.signal)
+        val ready = Stage6Engine.evaluate(alignedBuy, true, 30)
+        assertEquals("BUY", ready.signal)
     }
 
     @Test fun waitWhenScoreDoesNotReachThreshold() {
