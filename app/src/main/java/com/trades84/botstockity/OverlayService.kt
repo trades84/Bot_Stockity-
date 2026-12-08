@@ -132,6 +132,8 @@ class OverlayService : Service() {
     private var lastBoundsExpanded = false
     private var lastStage5BDiagnostics: Map<String, Any> = emptyMap()
     private var lastStage5CDiagnostics: Map<String, Any> = emptyMap()
+    // Simpan hasil Stage 5C agar kartu tetap terisi setelah panel mini dibuka kembali.
+    private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
     private var lastTemporaryAgeAtScan: Int? = null
     private var lastTimerReadableAtScan = false
     private var lastBuyTimerArgument = "tidak terbaca"
@@ -1150,7 +1152,10 @@ class OverlayService : Service() {
         val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE }
         factorValueViews[name] = value; factorLabelViews[name] = label
         addView(value); addView(label)
-        if (active) updateFactorTile(name, lastAnalysis)
+        if (active) {
+            updateFactorTile(name, lastAnalysis)
+            lastStage5CReadings[name]?.let { updateStage5CTile(name, it) }
+        }
         setOnClickListener {
             if (active) {
                 val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
@@ -1179,10 +1184,11 @@ class OverlayService : Service() {
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
+        // Hasil tetap disimpan meskipun kartu faktor sedang tidak terpasang di panel mini.
+        lastStage5CReadings[name] = reading
         factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
         factorLabelViews[name]?.text = reading.label
         factorDetails[name] = reading.detail
-
     }
 
     private fun applyStage5A(result: MarketAnalysisResult) {
