@@ -78,6 +78,7 @@ class OverlayService : Service() {
     private var lastScanPriceText = ""
     private var lastScanPriceReason = "harga sumbu kanan belum terbaca"
     private var lastScanId = ""
+    private var lastScanStartedElapsed = 0L
     private var pendingScanId = ""
     private var pendingSignal: String? = null
     private var pendingMarket = ""
@@ -357,6 +358,7 @@ class OverlayService : Service() {
                     }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
                     val scanStartedAt = SystemClock.elapsedRealtime()
+                    lastScanStartedElapsed = scanStartedAt
                     scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
@@ -1285,7 +1287,7 @@ class OverlayService : Service() {
         pendingEntryPrice = lastScanPrice
         val expirySeconds = parseTimerSeconds(scanExpiryTime)
         pendingExpiryAt = if (pendingSignal != null && expirySeconds != null)
-            SystemClock.elapsedRealtime() + expirySeconds * 1000L else 0L
+            lastScanStartedElapsed + expirySeconds * 1000L else 0L
         pendingManualReady = pendingSignal != null && expirySeconds == null
         pendingOutcomeRecorded = false
     }
@@ -1392,7 +1394,9 @@ class OverlayService : Service() {
             val losses = prefs.getInt("market:$name:loss", 0)
             val cancels = prefs.getInt("market:$name:cancel", 0)
             val sample = wins + losses
-            val payoutValue = (prefs.getString("payout:$name", "") ?: "").replace("%", "").toDoubleOrNull()?.div(100.0)
+            val payoutRaw = prefs.getString("payout:$name", "") ?: ""
+            val payoutNumber = payoutRaw.replace("%", "").toDoubleOrNull()
+            val payoutValue = payoutNumber?.let { if (payoutRaw.contains("%") || it > 1.0) it / 100.0 else it }
             val breakEven = payoutValue?.takeIf { it >= 0.0 }?.let { 1.0 / (1.0 + it) }
             val winRate = if (sample > 0) wins * 100.0 / sample else null
             lines += "$name: win rate ${winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"}; break-even ${breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}; sampel=$sample; batal=$cancels"
