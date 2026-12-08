@@ -1212,6 +1212,191 @@ class OverlayService : Service() {
         }
     }
 
+
+    private fun updateSignalViews() {
+        val r = lastStage6Result ?: return
+        signalValueViews["SIGNAL"]?.text = r.signal
+        signalValueViews["SCORE"]?.text = "%.3f".format(Locale.US, r.score)
+        signalValueViews["BUY"]?.text = "%.1f".format(Locale.US, r.buy)
+        signalValueViews["SELISIH"]?.text = "%.1f".format(Locale.US, r.difference)
+        signalValueViews["SELL"]?.text = "%.1f".format(Locale.US, r.sell)
+        signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
+            "Faktor searah \${if (r.signal == "BUY") "BUY" else "SELL"}: \${if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors}/6"
+    }
+
+    private fun parsePriceValue(raw: String): Double? {
+        var value = raw.trim().replace(Regex("[^0-9,.-]"), "")
+        if (value.isBlank()) return null
+        val comma = value.lastIndexOf(',')
+        val dot = value.lastIndexOf('.')
+        value = when {
+            comma >= 0 && dot >= 0 && comma > dot -> value.replace(".", "").replace(',', '.')
+            comma >= 0 && dot >= 0 -> value.replace(",", "")
+            comma >= 0 -> value.replace(',', '.')
+            else -> value
+        }
+        return value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun signalLogFile() = File(filesDir, "stockity_signal_log.csv")
+
+    private fun appendSignalCsv(values: List<String>) {
+        try {
+            val file = signalLogFile()
+            if (!file.exists() || file.length() == 0L) {
+                openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice")
+                }
+            }
+            openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
+                out.appendLine(values.joinToString(",") { Stage6Engine.csvEscape(it) })
+            }
+        } catch (e: Exception) {
+            Log.e("BotStockitySignalLog", "Gagal menulis CSV sinyal", e)
+        }
+    }
+
+    private fun recordSignalScan(strengths: List<Double>, result: Stage6Result) {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
+        appendSignalCsv(listOf(
+            "SCAN", lastScanId, scanStartedAtIso, version, market, payout,
+            *strengths.map { it.toString() }.toTypedArray(),
+            result.score.toString(), result.signal, result.waitReason, scanBuyTime, scanExpiryTime,
+            lastScanPrice?.toString() ?: "", lastScanPriceReason, "", "", ""
+        ))
+        val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+        val markets = prefs.getStringSet("markets", emptySet())?.toMutableSet() ?: mutableSetOf()
+        markets.add(market)
+        prefs.edit().putStringSet("markets", markets)
+            .putString("payout:$market", payout)
+            .putInt("global:BUY", prefs.getInt("global:BUY", 0) + if (result.signal == "BUY") 1 else 0)
+            .putInt("global:SELL", prefs.getInt("global:SELL", 0) + if (result.signal == "SELL") 1 else 0)
+            .putInt("global:WAIT", prefs.getInt("global:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
+            .putInt("market:$market:BUY", prefs.getInt("market:$market:BUY", 0) + if (result.signal == "BUY") 1 else 0)
+            .putInt("market:$market:SELL", prefs.getInt("market:$market:SELL", 0) + if (result.signal == "SELL") 1 else 0)
+            .putInt("market:$market:WAIT", prefs.getInt("market:$market:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
+            .apply()
+        pendingSignal = result.signal.takeIf { it == "BUY" || it == "SELL" }
+        pendingScanId = lastScanId
+        pendingMarket = market
+        pendingPayout = payout
+        pendingEntryPrice = lastScanPrice
+        val expirySeconds = parseTimerSeconds(scanExpiryTime)
+        pendingExpiryAt = if (pendingSignal != null && expirySeconds != null)
+            SystemClock.elapsedRealtime() + expirySeconds * 1000L else 0L
+        pendingManualReady = pendingSignal != null && expirySeconds == null
+        pendingOutcomeRecorded = false
+    }
+
+    private fun checkPendingSignalExpiry() {
+        if (pendingSignal == null || pendingOutcomeRecorded) return
+        if (pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt) return
+        pendingManualReady = true
+        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
+        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
+        val entry = pendingEntryPrice
+        if (entry != null && exitPrice != null) {
+            val signal = pendingSignal
+            val outcome = when {
+                exitPrice == entry -> "BATAL"
+                signal == "BUY" && exitPrice > entry -> "MENANG"
+                signal == "SELL" && exitPrice < entry -> "MENANG"
+                else -> "KALAH"
+            }
+            recordSignalOutcome(outcome, "otomatis", exitPrice)
+        }
+    }
+
+    private fun recordSignalOutcome(outcome: String, mode: String, expiryPrice: Double? = null) {
+        if (pendingOutcomeRecorded || pendingSignal == null) return
+        val time = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
+        appendSignalCsv(listOf(
+            "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
+            "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
+            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
+        ))
+        val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+        val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
+        prefs.edit().putInt("market:$pendingMarket:$key", prefs.getInt("market:$pendingMarket:$key", 0) + 1).apply()
+        pendingOutcomeRecorded = true
+        pendingSignal = null
+        pendingManualReady = false
+    }
+
+    private var activeSignalDialog: AlertDialog? = null
+    private fun dialogSafeDismiss() { activeSignalDialog?.dismiss(); activeSignalDialog = null }
+
+    private fun showSignalDialog() {
+        val result = lastStage6Result
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(text(
+                if (result == null) "Belum ada hasil SCAN." else
+                    "Sinyal: \${result.signal}\\nScore: \${"%.4f".format(Locale.US, result.score)}\\nBUY: \${"%.1f".format(Locale.US, result.buy)} • SELISIH: \${"%.1f".format(Locale.US, result.difference)} • SELL: \${"%.1f".format(Locale.US, result.sell)}\\nAlasan: \${result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }}",
+                13, Color.WHITE
+            ))
+            if (pendingSignal != null) {
+                addView(text(
+                    if (pendingManualReady) "Expiry selesai. Catat hasil manual:" else "Menunggu expiry untuk $pendingSignal.",
+                    12, CYAN
+                ))
+                if (pendingManualReady) {
+                    val row = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.HORIZONTAL }
+                    listOf("MENANG", "KALAH", "BATAL").forEach { outcome ->
+                        val b = Button(this@OverlayService).apply {
+                            text = outcome
+                            textSize = 10f
+                            setOnClickListener {
+                                recordSignalOutcome(outcome, "manual")
+                                dialogSafeDismiss()
+                                showSignalDialog()
+                            }
+                        }
+                        row.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(3) })
+                    }
+                    addView(row)
+                }
+            }
+            addView(Button(this@OverlayService).apply {
+                text = "STATISTIK SINYAL"
+                setOnClickListener { showSignalStatsDialog() }
+            })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
+            .setPositiveButton("Tutup", null).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        activeSignalDialog = dialog
+        dialog.show()
+    }
+
+    private fun showSignalStatsDialog() {
+        val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+        val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
+        val lines = mutableListOf(
+            "BUY: \${prefs.getInt("global:BUY", 0)}",
+            "SELL: \${prefs.getInt("global:SELL", 0)}",
+            "WAIT: \${prefs.getInt("global:WAIT", 0)}",
+            ""
+        )
+        markets.forEach { name ->
+            val wins = prefs.getInt("market:$name:win", 0)
+            val losses = prefs.getInt("market:$name:loss", 0)
+            val cancels = prefs.getInt("market:$name:cancel", 0)
+            val sample = wins + losses
+            val payoutValue = (prefs.getString("payout:$name", "") ?: "").replace("%", "").toDoubleOrNull()?.div(100.0)
+            val breakEven = payoutValue?.takeIf { it >= 0.0 }?.let { 1.0 / (1.0 + it) }
+            val winRate = if (sample > 0) wins * 100.0 / sample else null
+            lines += "$name: win rate \${winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"}; break-even \${breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}; sampel=$sample; batal=$cancels"
+            if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
+            .setMessage(lines.joinToString("\\n")).setPositiveButton("Tutup", null).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+    }
+
     private fun statsPrefs() = getSharedPreferences("stockity_cumulative_stats", MODE_PRIVATE)
 
     private fun loadCumulativeStats() {
