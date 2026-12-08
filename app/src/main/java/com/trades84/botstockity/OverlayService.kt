@@ -630,7 +630,7 @@ class OverlayService : Service() {
         } else {
             root.orientation = LinearLayout.HORIZONTAL
             root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(9), dp(4), dp(5), dp(4))
+            root.setPadding(dp(6), dp(2), dp(3), dp(2))
             root.background = rounded(Color.rgb(20, 28, 44), dp(12))
             val chipText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
             compactSignalTextView = text("belum SCAN", 13, MUTED).apply { maxLines = 1; includeFontPadding = false; typeface = android.graphics.Typeface.DEFAULT_BOLD }
@@ -640,7 +640,7 @@ class OverlayService : Service() {
             chipText.addView(compactMarketTextView, LinearLayout.LayoutParams(-1, 0, 1f))
             root.addView(chipText, LinearLayout.LayoutParams(0, -1, 1f))
             root.addView(headerControl("BUKA", "Buka panel penuh") { expandPanel() },
-                LinearLayout.LayoutParams(dp(54), dp(34)).apply { marginStart = dp(4) })
+                LinearLayout.LayoutParams(dp(48), dp(30)).apply { marginStart = dp(3) })
             var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
             root.setOnTouchListener { view, event ->
                 val lp = view.layoutParams as WindowManager.LayoutParams
@@ -667,15 +667,15 @@ class OverlayService : Service() {
 
         panel = root
         val params = WindowManager.LayoutParams(
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(260),
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(54),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(190),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(40),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(270)).coerceAtLeast(0))
+            x = if (expanded) 0 else prefs.getInt("x", (resources.displayMetrics.widthPixels - dp(198)).coerceAtLeast(0))
             y = if (expanded) 0 else prefs.getInt("y", dp(122)).coerceIn(dp(92), dp(170))
         }
         wm.addView(root, params)
