@@ -351,6 +351,14 @@ class OverlayService : Service() {
                 setOnClickListener {
                     if (!marketActive) {
                         captureResultText = if (marketStatusLabel() == "Data usang") "GAGAL: data market usang (lebih dari 3 detik)" else "GAGAL: ${marketStatusLabel()}"
+                        scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
+                        lastScanStartedElapsed = SystemClock.elapsedRealtime()
+                        lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + lastScanStartedElapsed
+                        scanBuyTime = "tidak terbaca"
+                        scanExpiryTime = "tidak terbaca"
+                        lastScanPrice = null
+                        lastScanPriceReason = "harga tidak dibaca karena Stockity tidak aktif"
+                        recordRejectedScan(captureResultText)
                         captureBitmap?.takeUnless { it.isRecycled }?.recycle(); captureBitmap = null
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         status = captureResultText; statusTextView?.text = status
@@ -377,6 +385,7 @@ class OverlayService : Service() {
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
                         captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
+                        recordRejectedScan(captureResultText)
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
                     }
@@ -534,6 +543,7 @@ class OverlayService : Service() {
                                 .also { if (it !== source) source.recycle() }
                         }
                         captureResultText = resultText
+                        if (resultBitmap == null || reason != null) recordRejectedScan(reason ?: "hasil tangkapan tidak tersedia")
                         val displayStartedAt = SystemClock.elapsedRealtime()
                         progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=diukur saat render\n" +
@@ -1260,6 +1270,30 @@ class OverlayService : Service() {
         } catch (e: Exception) {
             Log.e("BotStockitySignalLog", "Gagal menulis CSV sinyal", e)
         }
+    }
+
+    private fun recordRejectedScan(reason: String) {
+        val logMarket = if (marketActive) market else "tidak aktif"
+        val logPayout = if (marketActive) payout else "tidak terbaca"
+        val waitReason = "SCAN gagal: $reason"
+        lastStage6Result = Stage6Result(0.0, 50.0, 50.0, 0.0, "WAIT", waitReason, 0, 0, 0)
+        updateSignalViews()
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
+        appendSignalCsv(listOf(
+            "SCAN", lastScanId, scanStartedAtIso, version, logMarket, logPayout,
+            "", "", "", "", "", "", "", "WAIT", waitReason, scanBuyTime, scanExpiryTime,
+            "", lastScanPriceReason, "", "", ""
+        ))
+        val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+        val markets = prefs.getStringSet("markets", emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (logMarket.isNotBlank()) markets.add(logMarket)
+        val edit = prefs.edit().putStringSet("markets", markets)
+            .putInt("global:WAIT", prefs.getInt("global:WAIT", 0) + 1)
+        if (logMarket.isNotBlank()) {
+            edit.putString("payout:$logMarket", logPayout)
+                .putInt("market:$logMarket:WAIT", prefs.getInt("market:$logMarket:WAIT", 0) + 1)
+        }
+        edit.apply()
     }
 
     private fun recordSignalScan(strengths: List<Double>, result: Stage6Result) {
