@@ -437,7 +437,7 @@ class OverlayService : Service() {
                                     if (strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                 }
                                 saveCumulativeStats()
-                                Log.i("BotStockityStage5C", "netralPerScan=" + listOf("Candlestick" to stage5cCandlestick.strength, "BollingerEMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + if (it.second == 0.0) "100%" else "0%" } + " | kumulatif=" + factorNeutralStats())
+                                Log.i("BotStockityStage5C", "netralPerScan=" + listOf("Trend" to (lastAnalysis!!.trend?.strength ?: 0.0), "Momentum" to (lastAnalysis!!.momentum?.strength ?: 0.0), "Price Action" to (lastAnalysis!!.priceAction?.strength ?: 0.0), "Support / Resistance" to (lastAnalysis!!.supportResistance?.strength ?: 0.0), "Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + if (it.second == 0.0) "100%" else "0%" } + " | kumulatif=" + factorNeutralStats())
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)

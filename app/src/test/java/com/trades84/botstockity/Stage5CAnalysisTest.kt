@@ -90,6 +90,8 @@ class Stage5CAnalysisTest {
     Triple("Candlestick",a5c1.strength,m5c1.strength),
     Triple("BollingerEMA",a5c2.strength,m5c2.strength))
    println(name+" | "+rows.joinToString(" | "){it.first+":"+it.second+","+it.third})
+   if(name.contains("141906")) assertTrue("upper Bollinger condong SELL",a5c2.strength<0.0)
+   else assertTrue("lower Bollinger condong BUY",a5c2.strength>0.0)
    assertTrue("six factors "+name,rows.size==6)
    assertTrue("Candlestick mirror "+name,abs(a5c1.strength+m5c1.strength)<0.05)
    assertTrue("Bollinger mirror "+name,abs(a5c2.strength+m5c2.strength)<0.05)
