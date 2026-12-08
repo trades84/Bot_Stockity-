@@ -1319,7 +1319,7 @@ class OverlayService : Service() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
-            "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
+            "", "", "", "", "", "", "", pendingSignal ?: "", "", "",
             pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
