@@ -31,7 +31,29 @@ class Stage5DReplayAuditTest {
     private fun rawCandles(json: String): List<DetectedCandle> {
         val start = json.indexOf("\"candles\"")
         val arr = json.indexOf('[', start)
-        val end = json.indexOf("],", arr).takeIf { it > arr } ?: json.indexOf(']', arr)
+        require(start >= 0 && arr >= 0) { "array candles tidak ditemukan" }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var end = -1
+        for (i in arr until json.length) {
+            val ch = json[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (ch == '\\\\') escaped = true
+                else if (ch == '"') inString = false
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '[' -> depth++
+                    ']' -> {
+                        depth--
+                        if (depth == 0) { end = i; break }
+                    }
+                }
+            }
+        }
+        require(end > arr) { "akhir array candles tidak ditemukan" }
         return Regex("\\{[^{}]*\\}").findAll(json.substring(arr + 1, end)).map { m ->
             val o = m.value
             val top = num(o, "topY").toInt(); val bottom = num(o, "bottomY").toInt()
@@ -256,6 +278,7 @@ class Stage5DReplayAuditTest {
     @Test fun replayNewV3FixtureMatchesStoredFactorStrengthsTo1e12() {
         val json = newV3Fixture()
         val candles = factorCandles(json)
+        assertEquals(41, candles.size)
         val scanTimer = str(json, "scanBuyTime")
         val result = output(candles, scanTimer)
         val stored = jsonFactors(json)
