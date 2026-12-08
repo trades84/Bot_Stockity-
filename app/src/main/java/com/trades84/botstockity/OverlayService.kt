@@ -957,29 +957,11 @@ class OverlayService : Service() {
     }
 
     private fun refreshCompactBar() {
-        val saved = lastScanDisplayState.current(SystemClock.elapsedRealtime())
-        val invalid = marketPayoutMismatch()
-        val result = lastStage6Result
-        compactSignalTextView?.apply {
-            text = when {
-                saved == null && result == null -> "belum SCAN"
-                invalid -> "WAIT"
-                saved?.signal == "WAIT" || result?.signal == "WAIT" -> if (saved?.reason?.contains("TERLAMBAT", true) == true) "WAIT • TERLAMBAT" else "WAIT"
-                else -> {
-                    val side = saved?.signal ?: result?.signal ?: "WAIT"
-                    val amount = if (side == "BUY") (result?.buy ?: saved?.buy?.replace("%","")?.toDoubleOrNull() ?: 50.0) else (result?.sell ?: saved?.sell?.replace("%","")?.toDoubleOrNull() ?: 50.0)
-                    "$side ${amount.toInt()}"
-                }
-            }
-            setTextColor(if (invalid || text.startsWith("WAIT")) MUTED else if (text.startsWith("BUY")) GREEN else RED)
-        }
-        compactMarketTextView?.apply {
-            text = when {
-                !marketActive || !hasFreshMarketRead() -> "Market tidak terbaca"
-                marketPayoutMismatch() -> "Market/payout tidak sesuai"
-                else -> "$market • $payout"
-            }
-            setTextColor(if (marketPayoutMismatch()) RED else if (marketActive) GREEN else MUTED)
+        compactInfoTextView?.apply {
+            val age = lastScanDisplayState.ageSeconds(SystemClock.elapsedRealtime())
+            val scanLabel = age?.let { "  •  SCAN ${it} dtk lalu" } ?: if (lastScanDisplayState.expired) "  •  hasil kedaluwarsa" else ""
+            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel() + scanLabel
+            setTextColor(MUTED)
         }
     }
 
