@@ -354,6 +354,7 @@ class OverlayService : Service() {
                 addView(label); addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
                 setOnClickListener {
                     if (!marketActive) {
+                        lastScanDisplayState.clear()
                         captureResultText = if (marketStatusLabel() == "Data usang") "GAGAL: data market usang (lebih dari 3 detik)" else "GAGAL: ${marketStatusLabel()}"
                         scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
                         lastScanStartedElapsed = SystemClock.elapsedRealtime()
@@ -1247,7 +1248,7 @@ class OverlayService : Service() {
             FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
         }
         val expiryAt = parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
-        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime))
+        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, currentTimerSeconds(buyTimerBase)?.let(::formatTimer) ?: "tidak terbaca", currentTimerSeconds(expiryTimerBase)?.let(::formatTimer) ?: "tidak terbaca"))
         Log.i("BotStockityResultState", "saved scanId=$lastScanId expiryAt=$expiryAt factors=${factors.size}")
     }
 
@@ -1267,6 +1268,19 @@ class OverlayService : Service() {
         bindCaptureResult()
         val age = lastScanDisplayState.ageSeconds(now) ?: 0L
         signalReasonView?.text = (saved.reason.ifBlank { if (saved.signal == "WAIT") "WAIT" else "Faktor searah ${saved.signal}" }) + " • SCAN ${age} dtk lalu"
+        refreshCompactBar()
+    }
+
+    private fun showResetScanState() {
+        signalValueViews["SIGNAL"]?.text = "RESET"
+        listOf("SCORE", "BUY", "SELISIH", "SELL").forEach { signalValueViews[it]?.text = "—" }
+        signalReasonView?.text = "Hasil SCAN direset"
+        factorValueViews.keys.forEach { name -> factorValueViews[name]?.text = "Belum dipindai"; factorLabelViews[name]?.text = "Belum dipindai"; factorDetails[name] = "Belum ada hasil. Tekan SCAN." }
+        marketFilterViews["status"]?.text = "Belum dipindai"
+        marketFilterViews["candle"]?.text = "Belum dipindai"
+        captureResultText = "Hasil SCAN direset"
+        captureBitmap?.takeUnless { it.isRecycled }?.recycle(); captureBitmap = null
+        bindCaptureResult()
         refreshCompactBar()
     }
 
@@ -1586,9 +1600,7 @@ class OverlayService : Service() {
 
     private fun resetCumulativeStats() {
         lastScanDisplayState.clear()
-        // Reset hanya statistik kumulatif; hasil SCAN terakhir dan file candle
-        // sengaja dipertahankan. Hapus seluruh key lama agar tidak terbaca lagi
-        // setelah service/aplikasi dimulai ulang.
+        // Reset statistik kumulatif dan snapshot hasil SCAN yang sedang ditampilkan.
         totalFilterScans = 0
         totalFactorScans = 0
         filterScanCounts.clear()
@@ -1610,7 +1622,8 @@ class OverlayService : Service() {
             append("Filter tertahan kumulatif: ").append(filterScanStats()).append("\n")
             append("Strength tepat 0 kumulatif: ").append(factorNeutralStats())
         }
-        Log.i("BotStockityStats", "Statistik kumulatif di-reset; filter=0, SCAN nyata=0")
+        showResetScanState()
+        Log.i("BotStockityStats", "Statistik kumulatif dan snapshot SCAN di-reset; filter=0, SCAN nyata=0")
     }
 
     private fun filterScanStats(): String {
