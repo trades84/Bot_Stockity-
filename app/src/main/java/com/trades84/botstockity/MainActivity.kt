@@ -16,6 +16,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.EditText
+import android.text.InputType
 
 class MainActivity : Activity() {
     private val bg = Color.rgb(10, 17, 29)
@@ -69,6 +71,38 @@ class MainActivity : Activity() {
                 .setMessage("Uji otomatis A/B/C belum aman dijalankan pada build ini karena hasil sebelumnya tidak tampil dan proses dapat melewati 20 detik. Tombol ini belum menjalankan pengujian agar tidak menyajikan hasil perkiraan.")
                 .setPositiveButton("Tutup", null)
                 .show()
+        })
+        val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val autoScanToggle = actionButton(
+            if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
+        ) {
+            val enabled = !autoPrefs.getBoolean("enabled", false)
+            autoPrefs.edit().putBoolean("enabled", enabled).apply()
+            it.text = if (enabled) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
+            statusView?.text = if (enabled) "Status: Auto Scan aktif" else "Status: Auto Scan nonaktif"
+        }
+        body.addView(autoScanToggle)
+        body.addView(actionButton("ATUR DETIK SCAN (DEFAULT 40)") {
+            val input = EditText(this@MainActivity).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(autoPrefs.getInt("scan_second", 40).toString())
+                setSelection(text.length)
+                hint = "1–59"
+            }
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Detik pemicu Auto Scan")
+                .setMessage("Masukkan detik countdown M1 (1–59). Contoh 40 berarti mulai saat timer mendekati 00:40.")
+                .setView(input)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan") { _, _ ->
+                    val value = input.text.toString().toIntOrNull()
+                    if (value == null || value !in 1..59) {
+                        statusView?.text = "Status: Detik harus 1–59"
+                    } else {
+                        autoPrefs.edit().putInt("scan_second", value).apply()
+                        statusView?.text = "Status: Auto Scan disetel pada 00:" + "%02d".format(value)
+                    }
+                }.show()
         })
         body.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
