@@ -1224,8 +1224,10 @@ class OverlayService : Service() {
         signalValueViews["BUY"]?.text = "%.1f".format(Locale.US, r.buy)
         signalValueViews["SELISIH"]?.text = "%.1f".format(Locale.US, r.difference)
         signalValueViews["SELL"]?.text = "%.1f".format(Locale.US, r.sell)
+        val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
+        val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
-            "Faktor searah ${if (r.signal == "BUY") "BUY" else "SELL"}: ${if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors}/6"
+            "Faktor searah $directionLabel: $alignedCount/6"
     }
 
     private fun parsePriceValue(raw: String): Double? {
@@ -1338,11 +1340,15 @@ class OverlayService : Service() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(8))
-            addView(text(
-                if (result == null) "Belum ada hasil SCAN." else
-                    "Sinyal: ${result.signal}\nScore: ${"%.4f".format(Locale.US, result.score)}\nBUY: ${"%.1f".format(Locale.US, result.buy)} • SELISIH: ${"%.1f".format(Locale.US, result.difference)} • SELL: ${"%.1f".format(Locale.US, result.sell)}\nAlasan: ${result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }}",
-                13, Color.WHITE
-            ))
+            val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
+                val scoreText = "%.4f".format(Locale.US, result.score)
+                val buyText = "%.1f".format(Locale.US, result.buy)
+                val differenceText = "%.1f".format(Locale.US, result.difference)
+                val sellText = "%.1f".format(Locale.US, result.sell)
+                val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+                "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+            }
+            addView(text(signalSummary, 13, Color.WHITE))
             if (lastOutcomeDisplay.isNotBlank()) {
                 addView(text("Hasil terakhir: $lastOutcomeDisplay", 12, GREEN))
             }
@@ -1383,12 +1389,10 @@ class OverlayService : Service() {
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
-        val lines = mutableListOf(
-            "BUY: ${prefs.getInt("global:BUY", 0)}",
-            "SELL: ${prefs.getInt("global:SELL", 0)}",
-            "WAIT: ${prefs.getInt("global:WAIT", 0)}",
-            ""
-        )
+        val globalBuy = prefs.getInt("global:BUY", 0)
+        val globalSell = prefs.getInt("global:SELL", 0)
+        val globalWait = prefs.getInt("global:WAIT", 0)
+        val lines = mutableListOf("BUY: $globalBuy", "SELL: $globalSell", "WAIT: $globalWait", "")
         markets.forEach { name ->
             val wins = prefs.getInt("market:$name:win", 0)
             val losses = prefs.getInt("market:$name:loss", 0)
@@ -1399,7 +1403,9 @@ class OverlayService : Service() {
             val payoutValue = payoutNumber?.let { if (payoutRaw.contains("%") || it > 1.0) it / 100.0 else it }
             val breakEven = payoutValue?.takeIf { it >= 0.0 }?.let { 1.0 / (1.0 + it) }
             val winRate = if (sample > 0) wins * 100.0 / sample else null
-            lines += "$name: win rate ${winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"}; break-even ${breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}; sampel=$sample; batal=$cancels"
+            val winRateText = winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"
+            val breakEvenText = breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"
+            lines += "$name: win rate $winRateText; break-even $breakEvenText; sampel=$sample; batal=$cancels"
             if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
         }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
