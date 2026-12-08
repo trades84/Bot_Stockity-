@@ -213,7 +213,10 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         compactInfoTextView = null
-        scanButtonView = null
+        // Keep the last full-panel SCAN control as a detached action trigger while
+        // the mini panel is active. Its click handler runs the same capture pipeline
+        // against the current panel window, without expanding the UI.
+        if (expanded) scanButtonView = null
         compactSignalTextView = null
         marketTextView = null
         payoutTextView = null
@@ -1024,17 +1027,16 @@ class OverlayService : Service() {
             lastAutoScanAttemptAt = now
             return
         }
+        // The SCAN view is retained after minimizing the panel. It is detached
+        // from WindowManager, but performClick() still invokes the existing handler.
+        // That handler uses the current panel reference (the mini window) for capture.
         val button = scanButtonView
-        if (button == null && !expanded) {
-            lastAutoScanAttemptAt = now
-            Log.i("BotStockityAutoScan", "Membuka panel untuk menjalankan Auto Scan")
-            expandPanel()
-            handler.postDelayed({ scanButtonView?.takeIf { it.isShown && it.isEnabled }?.performClick() }, 500L)
+        if (button == null || !button.isEnabled) {
+            Log.w("BotStockityAutoScan", "Auto Scan belum siap: aksi SCAN belum tersedia")
             return
         }
-        if (button == null || !button.isShown || !button.isEnabled) return
         lastAutoScanAttemptAt = now
-        Log.i("BotStockityAutoScan", "Pemicu Auto Scan pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
+        Log.i("BotStockityAutoScan", "Pemicu Auto Scan tanpa membuka fullscreen pada " + formatTimer(remaining) + "; expiry tersisa " + formatTimer(expiryRemaining))
         button.performClick()
     }
     private fun refreshCompactBar() {
