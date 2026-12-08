@@ -73,38 +73,78 @@ class MainActivity : Activity() {
                 .show()
         })
         val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        lateinit var autoScanToggle: Button
-        autoScanToggle = actionButton(
-            if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
-        ) {
-            val enabled = !autoPrefs.getBoolean("enabled", false)
-            autoPrefs.edit().putBoolean("enabled", enabled).apply()
-            autoScanToggle.text = if (enabled) "AUTO SCAN: ON" else "AUTO SCAN: OFF"
-            statusView?.text = if (enabled) "Status: Auto Scan aktif" else "Status: Auto Scan nonaktif"
+        val autoSection = sectionBox("PENGATURAN AUTO SCAN")
+        val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
+        val autoControls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        fun updateAutoModeStatus() {
+            val m1 = autoPrefs.getBoolean("enabled", false)
+            val m5 = autoPrefs.getBoolean("enabled_m5", false)
+            statusView?.text = when {
+                m1 -> "Status: Auto Scan M1 aktif"
+                m5 -> "Status: Auto Scan M5 dipilih — menunggu pembacaan countdown candle M5"
+                else -> "Status: Auto Scan nonaktif"
+            }
         }
-        body.addView(autoScanToggle)
-        body.addView(actionButton("ATUR DETIK SCAN (DEFAULT 40)") {
+        lateinit var m1Toggle: Button
+        lateinit var m5Toggle: Button
+        fun refreshAutoButtons() {
+            m1Toggle.text = if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN M1: ON" else "AUTO SCAN M1: OFF"
+            m5Toggle.text = if (autoPrefs.getBoolean("enabled_m5", false)) "AUTO SCAN M5: ON" else "AUTO SCAN M5: OFF"
+        }
+        m1Toggle = actionButton("AUTO SCAN M1: OFF") {
+            val enable = !autoPrefs.getBoolean("enabled", false)
+            autoPrefs.edit().putBoolean("enabled", enable).putBoolean("enabled_m5", false).apply()
+            refreshAutoButtons(); updateAutoModeStatus()
+        }
+        autoControls.addView(m1Toggle)
+        autoControls.addView(actionButton("ATUR DETIK SCAN M1") {
             val input = EditText(this@MainActivity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
                 setText(autoPrefs.getInt("scan_second", 40).toString())
-                setSelection(text.length)
-                hint = "1–59"
+                setSelection(text.length); hint = "1–59"
             }
             android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Detik pemicu Auto Scan")
+                .setTitle("Detik pemicu Auto Scan M1")
                 .setMessage("Masukkan detik countdown M1 (1–59). Contoh 40 berarti mulai saat timer mendekati 00:40.")
-                .setView(input)
-                .setNegativeButton("Batal", null)
+                .setView(input).setNegativeButton("Batal", null)
                 .setPositiveButton("Simpan") { _, _ ->
                     val value = input.text.toString().toIntOrNull()
-                    if (value == null || value !in 1..59) {
-                        statusView?.text = "Status: Detik harus 1–59"
-                    } else {
-                        autoPrefs.edit().putInt("scan_second", value).apply()
-                        statusView?.text = "Status: Auto Scan disetel pada 00:" + "%02d".format(value)
-                    }
+                    if (value == null || value !in 1..59) statusView?.text = "Status: Detik harus 1–59"
+                    else { autoPrefs.edit().putInt("scan_second", value).apply(); statusView?.text = "Status: Pemicu M1 disetel 00:" + "%02d".format(value) }
                 }.show()
         })
+        m5Toggle = actionButton("AUTO SCAN M5: OFF") {
+            val enable = !autoPrefs.getBoolean("enabled_m5", false)
+            autoPrefs.edit().putBoolean("enabled_m5", enable).putBoolean("enabled", false).apply()
+            refreshAutoButtons(); updateAutoModeStatus()
+        }
+        autoControls.addView(m5Toggle)
+        autoControls.addView(actionButton("ATUR DETIK SCAN M5") {
+            val input = EditText(this@MainActivity).apply {
+                inputType = InputType.TYPE_CLASS_NUMBER
+                setText(autoPrefs.getInt("scan_second_m5", 40).toString())
+                setSelection(text.length); hint = "1–59"
+            }
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Detik pemicu Auto Scan M5")
+                .setMessage("Simpan detik pemicu M5 secara terpisah dari M1 (1–59). Pemicu M5 baru akan dijalankan setelah countdown pergantian candle M5 dapat dibaca secara valid.")
+                .setView(input).setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan") { _, _ ->
+                    val value = input.text.toString().toIntOrNull()
+                    if (value == null || value !in 1..59) statusView?.text = "Status: Detik harus 1–59"
+                    else { autoPrefs.edit().putInt("scan_second_m5", value).apply(); statusView?.text = "Status: Pemicu M5 disimpan pada 00:" + "%02d".format(value) }
+                }.show()
+        })
+        autoControls.addView(label("M1 mengikuti siklus M1. M5 mengikuti pergantian candle M5 dan masa berlaku sinyal 1 menit. Hanya satu mode dapat aktif. Countdown candle M5 belum tersedia pada pembaca saat ini; mode M5 belum memicu SCAN otomatis.", 11, muted))
+        refreshAutoButtons()
+        autoMenuButton.setOnClickListener {
+            val show = autoControls.visibility != android.view.View.VISIBLE
+            autoControls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+            autoMenuButton.text = if (show) "TUTUP PENGATURAN AUTO SCAN  ▴" else "BUKA PENGATURAN AUTO SCAN  ▾"
+        }
+        autoSection.addView(autoMenuButton)
+        autoSection.addView(autoControls)
+        body.addView(autoSection)
         body.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
