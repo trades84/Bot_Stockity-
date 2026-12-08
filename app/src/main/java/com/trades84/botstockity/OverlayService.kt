@@ -210,6 +210,7 @@ class OverlayService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         compactInfoTextView = null
+        compactSignalTextView = null
         marketTextView = null
         payoutTextView = null
         timingTextView = null
@@ -633,6 +634,13 @@ class OverlayService : Service() {
                 includeFontPadding = false
             }
             root.addView(compactInfoTextView)
+            compactSignalTextView = text("WAIT", 13, Color.rgb(242, 201, 76)).apply {
+                includeFontPadding = false
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding(dp(1), dp(1), dp(1), dp(1))
+                maxLines = 1
+            }
+            root.addView(compactSignalTextView)
             root.isClickable = true
             var downX = 0f
             var downY = 0f
@@ -973,6 +981,27 @@ class OverlayService : Service() {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel() + scanLabel
             setTextColor(MUTED)
         }
+        compactSignalTextView?.apply {
+            val result = lastStage6Result
+            when {
+                lastScanDisplayState.expired || result == null || result.signal == "WAIT" -> {
+                    text = "WAIT"
+                    setTextColor(Color.rgb(242, 201, 76))
+                }
+                result.signal == "BUY" -> {
+                    text = "BUY  ${"%.0f".format(Locale.US, result.buy)}"
+                    setTextColor(GREEN)
+                }
+                result.signal == "SELL" -> {
+                    text = "SELL  ${"%.0f".format(Locale.US, result.sell)}"
+                    setTextColor(RED)
+                }
+                else -> {
+                    text = "WAIT"
+                    setTextColor(Color.rgb(242, 201, 76))
+                }
+            }
+        }
     }
 
     private fun minimizePanel() {
@@ -1297,6 +1326,7 @@ class OverlayService : Service() {
     }
 
     private fun showResetScanState() {
+        lastStage6Result = null
         signalValueViews["SIGNAL"]?.text = "RESET"
         listOf("SCORE", "BUY", "SELISIH", "SELL").forEach { signalValueViews[it]?.text = "—" }
         signalReasonView?.text = "Hasil SCAN direset"
@@ -1310,6 +1340,7 @@ class OverlayService : Service() {
     }
 
     private fun showExpiredScanState() {
+        lastStage6Result = null
         signalValueViews["SIGNAL"]?.text = "KEDALUWARSA"
         listOf("SCORE", "BUY", "SELISIH", "SELL").forEach { signalValueViews[it]?.text = "—" }
         signalReasonView?.text = "Hasil SCAN kedaluwarsa"
