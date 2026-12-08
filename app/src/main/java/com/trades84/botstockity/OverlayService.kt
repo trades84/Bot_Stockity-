@@ -671,8 +671,15 @@ class OverlayService : Service() {
 
         panel = root
         val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
-        val defaultCompactX = (resources.displayMetrics.widthPixels - dp(260)).coerceAtLeast(0)
-        val compactX = prefs.getInt("x", defaultCompactX).coerceIn(0, (resources.displayMetrics.widthPixels - dp(120)).coerceAtLeast(0))
+        // One-time migration: widen the mini panel to the left edge so it covers
+        // the dollar/account shortcut area, while preserving future drag positions.
+        if (!prefs.getBoolean("mini_panel_full_width_migrated_v287", false)) {
+            prefs.edit()
+                .putInt("x", 0)
+                .putBoolean("mini_panel_full_width_migrated_v287", true)
+                .apply()
+        }
+        val compactX = prefs.getInt("x", 0).coerceIn(0, (resources.displayMetrics.widthPixels - dp(120)).coerceAtLeast(0))
         val compactWidth = (resources.displayMetrics.widthPixels - compactX - dp(3)).coerceAtLeast(dp(120))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
