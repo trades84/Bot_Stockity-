@@ -8,7 +8,7 @@ class LastScanDisplayStateTest {
         LastScanDisplaySnapshot(
             signal, "0.725", "86.3%", "72.5%", "13.7%", "",
             mapOf("Trend" to FactorDisplaySnapshot("BUY 90 | SELL 10", "Kuat", "detail")),
-            "Lolos", "SCAN: ikut", "OK • 720x1544", start, expiry, "00:45", "00:05"
+            "Lolos", "SCAN: ikut", "OK • 720x1544", start, expiry, "00:45", "00:05", "00:42", "00:02"
         )
 
     @Test fun savedResultSurvivesViewRecreation() {
