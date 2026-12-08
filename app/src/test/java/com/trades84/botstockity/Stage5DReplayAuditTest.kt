@@ -206,7 +206,7 @@ class Stage5DReplayAuditTest {
             val hasIndices = json.contains("\"factorInputIndices\"")
             val hasAtrInputs = json.contains("\"factorAtrInputs\"")
             val hasVersion = json.contains("\"apkVersionName\"") && json.contains("\"apkVersionCode\"")
-            println("5D_LEGACY_INPUT_COMPLETENESS | $name | indices=\${hasIndices} | factorAtr=\${hasAtrInputs} | apkVersion=\${hasVersion} | exactReplay=\${hasIndices && hasAtrInputs && hasVersion}")
+            println("5D_LEGACY_INPUT_COMPLETENESS | " + name + " | indices=" + hasIndices + " | factorAtr=" + hasAtrInputs + " | apkVersion=" + hasVersion + " | exactReplay=" + (hasIndices && hasAtrInputs && hasVersion))
             assertTrue("fixture lama memang belum punya input snapshot; jangan klaim exact replay", !hasIndices && !hasAtrInputs && !hasVersion)
         }
     }
