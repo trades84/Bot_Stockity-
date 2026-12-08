@@ -77,17 +77,28 @@ class StockityAccessibilityService : AccessibilityService() {
 
     private fun readWindowSafely() {
         var root: AccessibilityNodeInfo? = rootInActiveWindow
-        if (root?.packageName?.toString() == packageName) {
+        val expectedMarketPackage = lastMarketPackage
+        val activePackage = root?.packageName?.toString()
+        // Overlay/dialog Bot Stockity dapat menjadi rootInActiveWindow. Dalam kondisi itu,
+        // cari jendela Stockity yang sudah dikenal di seluruh interactive windows,
+        // bukan hanya window.isActive (jendela Stockity berada di belakang overlay).
+        val mustFindMarketWindow = activePackage == packageName ||
+            (expectedMarketPackage != null && activePackage != expectedMarketPackage)
+        if (mustFindMarketWindow) {
             recycleNode(root)
             root = null
-            // Cari jendela aplikasi lain tanpa membiarkan node root sementara bocor.
             try {
                 for (window in windows) {
                     var candidate: AccessibilityNodeInfo? = null
                     try {
-                        if (!window.isActive) continue
                         candidate = window.root
-                        if (candidate != null && candidate.packageName?.toString() != packageName) {
+                        val candidatePackage = candidate?.packageName?.toString()
+                        val matchesKnownMarket = expectedMarketPackage != null &&
+                            candidatePackage == expectedMarketPackage
+                        val firstExternalActiveWindow = expectedMarketPackage == null &&
+                            window.isActive && candidatePackage != null &&
+                            candidatePackage != packageName
+                        if (candidate != null && (matchesKnownMarket || firstExternalActiveWindow)) {
                             root = candidate
                             candidate = null
                             break
@@ -97,7 +108,7 @@ class StockityAccessibilityService : AccessibilityService() {
                     }
                 }
             } catch (t: Throwable) {
-                android.util.Log.w("BotStockityAccessibility", "Unable to inspect other windows", t)
+                android.util.Log.w("BotStockityAccessibility", "Unable to inspect Stockity window behind overlay", t)
             }
         }
 
