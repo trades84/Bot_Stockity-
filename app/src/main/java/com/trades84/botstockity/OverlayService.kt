@@ -521,18 +521,18 @@ class OverlayService : Service() {
                                     stage5cBollinger.strength
                                 )
                                 lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
-                                val payoutReferenceAtScan = payoutReference(scanMarketName)
-                                if (scanMarketValidAtStart && payoutReferenceAtScan.isBlank()) {
-                                    payoutReferencePrefs.edit().putString("reference:$scanMarketName", scanPayoutValue).commit()
+                                // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
+                                // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
+                                // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
+                                val currentPayoutNumber = normalizedPayout(scanPayoutValue)
+                                if (scanMarketValidAtStart && currentPayoutNumber != null) {
+                                    payoutReferencePrefs.edit()
+                                        .putString("reference:$scanMarketName", scanPayoutValue)
+                                        .commit()
                                 }
-                                val payoutMatchesReference = payoutReferenceAtScan.isBlank() ||
-                                    normalizedPayout(scanPayoutValue) == normalizedPayout(payoutReferenceAtScan)
-                                when {
-                                    !scanMarketValidAtStart -> lastStage6Result = lastStage6Result!!.copy(
+                                if (!scanMarketValidAtStart || currentPayoutNumber == null) {
+                                    lastStage6Result = lastStage6Result!!.copy(
                                         signal = "WAIT", waitReason = "market/payout tidak valid saat SCAN"
-                                    )
-                                    !payoutMatchesReference -> lastStage6Result = lastStage6Result!!.copy(
-                                        signal = "WAIT", waitReason = "payout berbeda dari acuan (${payoutReferenceAtScan})"
                                     )
                                 }
                                 updateSignalViews()
@@ -1702,16 +1702,12 @@ class OverlayService : Service() {
             if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
         }
         val ref = payoutReference()
-        lines += "Acuan payout $market: ${if (ref.isBlank()) "belum ditetapkan" else ref}"
+        lines += "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
             .setMessage(lines.joinToString("\n")).setNeutralButton("EKSPOR CSV", null)
-            .setPositiveButton("SET ACUAN", null).setNegativeButton("Tutup", null).create()
+            .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-            val message = if (establishPayoutReference()) "Acuan payout $market ditetapkan: $payout" else "Gagal menetapkan acuan: market harus terbaca sebagai Crypto IDX dan payout valid."
-            AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY); it.show() }
-        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             val message = exportSignalCsvToDownloads()
             val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
