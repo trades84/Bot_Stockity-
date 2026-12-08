@@ -1290,13 +1290,14 @@ class OverlayService : Service() {
         val expirySeconds = parseTimerSeconds(scanExpiryTime)
         pendingExpiryAt = if (pendingSignal != null && expirySeconds != null)
             lastScanStartedElapsed + expirySeconds * 1000L else 0L
-        pendingManualReady = pendingSignal != null && expirySeconds == null
+        pendingManualReady = false
         pendingOutcomeRecorded = false
     }
 
     private fun checkPendingSignalExpiry() {
         if (pendingSignal == null || pendingOutcomeRecorded) return
-        if (pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt) return
+        if (pendingExpiryAt <= 0L) return
+        if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
         pendingManualReady = true
         val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
         val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
@@ -1353,10 +1354,22 @@ class OverlayService : Service() {
                 addView(text("Hasil terakhir: $lastOutcomeDisplay", 12, GREEN))
             }
             if (pendingSignal != null) {
-                addView(text(
-                    if (pendingManualReady) "Expiry selesai. Catat hasil manual:" else "Menunggu expiry untuk $pendingSignal.",
-                    12, CYAN
-                ))
+                val expiryStatus = when {
+                    pendingManualReady -> "Expiry selesai. Catat hasil manual:"
+                    pendingExpiryAt <= 0L -> "Timer expiry tidak terbaca. Konfirmasi setelah expiry selesai."
+                    else -> "Menunggu expiry untuk $pendingSignal."
+                }
+                addView(text(expiryStatus, 12, CYAN))
+                if (pendingExpiryAt <= 0L && !pendingManualReady) {
+                    addView(Button(this@OverlayService).apply {
+                        text = "KONFIRMASI EXPIRY SELESAI"
+                        setOnClickListener {
+                            pendingManualReady = true
+                            dialogSafeDismiss()
+                            showSignalDialog()
+                        }
+                    })
+                }
                 if (pendingManualReady) {
                     val row = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.HORIZONTAL }
                     listOf("MENANG", "KALAH", "BATAL").forEach { outcome ->
