@@ -965,7 +965,7 @@ class OverlayService : Service() {
         val factorCount = findings.count { it.startsWith("factor_tile:") }
         val signalCount = findings.count { it.startsWith("signal_cell:") }
         val failures = findings.count { it.endsWith("GAGAL") }
-        layoutAuditSummary = "Audit layout: faktor $factorCount/6, sel sinyal $signalCount/6, gagal $failures\\n" + findings.joinToString("\\n")
+        layoutAuditSummary = "Audit layout: faktor $factorCount/6, sel sinyal $signalCount/6, gagal $failures\n" + findings.joinToString("\n")
         Log.i("BotStockityLayoutAudit", layoutAuditSummary)
     }
     private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float, gap: Int) { parent.addView(view, LinearLayout.LayoutParams(-1, 0, weight).apply { bottomMargin = gap }) }
@@ -1017,9 +1017,9 @@ class OverlayService : Service() {
         }
         value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
         label?.text = reading.label
-        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
-            "\\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
-            "\\nBobot: ${(reading.weight * 100).toInt()}%"
+        factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
+            "\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
+            "\nBobot: ${(reading.weight * 100).toInt()}%"
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
@@ -1223,7 +1223,7 @@ class OverlayService : Service() {
         signalValueViews["SELISIH"]?.text = "%.1f".format(Locale.US, r.difference)
         signalValueViews["SELL"]?.text = "%.1f".format(Locale.US, r.sell)
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
-            "Faktor searah \${if (r.signal == "BUY") "BUY" else "SELL"}: \${if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors}/6"
+            "Faktor searah ${if (r.signal == "BUY") "BUY" else "SELL"}: ${if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors}/6"
     }
 
     private fun parsePriceValue(raw: String): Double? {
@@ -1338,7 +1338,7 @@ class OverlayService : Service() {
             setPadding(dp(18), dp(8), dp(18), dp(8))
             addView(text(
                 if (result == null) "Belum ada hasil SCAN." else
-                    "Sinyal: \${result.signal}\\nScore: \${"%.4f".format(Locale.US, result.score)}\\nBUY: \${"%.1f".format(Locale.US, result.buy)} • SELISIH: \${"%.1f".format(Locale.US, result.difference)} • SELL: \${"%.1f".format(Locale.US, result.sell)}\\nAlasan: \${result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }}",
+                    "Sinyal: ${result.signal}\nScore: ${"%.4f".format(Locale.US, result.score)}\nBUY: ${"%.1f".format(Locale.US, result.buy)} • SELISIH: ${"%.1f".format(Locale.US, result.difference)} • SELL: ${"%.1f".format(Locale.US, result.sell)}\nAlasan: ${result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }}",
                 13, Color.WHITE
             ))
             if (lastOutcomeDisplay.isNotBlank()) {
@@ -1382,9 +1382,9 @@ class OverlayService : Service() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
         val lines = mutableListOf(
-            "BUY: \${prefs.getInt("global:BUY", 0)}",
-            "SELL: \${prefs.getInt("global:SELL", 0)}",
-            "WAIT: \${prefs.getInt("global:WAIT", 0)}",
+            "BUY: ${prefs.getInt("global:BUY", 0)}",
+            "SELL: ${prefs.getInt("global:SELL", 0)}",
+            "WAIT: ${prefs.getInt("global:WAIT", 0)}",
             ""
         )
         markets.forEach { name ->
@@ -1395,11 +1395,11 @@ class OverlayService : Service() {
             val payoutValue = (prefs.getString("payout:$name", "") ?: "").replace("%", "").toDoubleOrNull()?.div(100.0)
             val breakEven = payoutValue?.takeIf { it >= 0.0 }?.let { 1.0 / (1.0 + it) }
             val winRate = if (sample > 0) wins * 100.0 / sample else null
-            lines += "$name: win rate \${winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"}; break-even \${breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}; sampel=$sample; batal=$cancels"
+            lines += "$name: win rate ${winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"}; break-even ${breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"}; sampel=$sample; batal=$cancels"
             if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
         }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\\n")).setPositiveButton("Tutup", null).create()
+            .setMessage(lines.joinToString("\n")).setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
     }
