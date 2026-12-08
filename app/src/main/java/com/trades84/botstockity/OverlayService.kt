@@ -311,8 +311,10 @@ class OverlayService : Service() {
                             append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
-                    AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
-                        .setPositiveButton("Tutup", null).show()
+                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
+                        .setPositiveButton("Tutup", null).create()
+                    dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    dialog.show()
                 }
             }
             addWeightedCard(body, marketFilter, 1.2f, gap)
