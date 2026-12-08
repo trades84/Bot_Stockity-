@@ -1,6 +1,7 @@
 package com.trades84.botstockity
 
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.random.Random
