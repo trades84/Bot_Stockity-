@@ -909,6 +909,7 @@ class OverlayService : Service() {
             .setView(image)
             .setPositiveButton("Tutup", null)
             .create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.94f).toInt(),
