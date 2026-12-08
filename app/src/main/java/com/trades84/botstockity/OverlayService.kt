@@ -705,6 +705,18 @@ class OverlayService : Service() {
             }
         }
 
+        // Keep the existing SCAN action attached to the mini-panel window while
+        // collapsed. A detached View must not be used as an automatic click target:
+        // attach it invisibly at 1x1 so its existing handler remains lifecycle-safe.
+        if (!expanded) {
+            scanButtonView?.let { action ->
+                (action.parent as? android.view.ViewGroup)?.removeView(action)
+                action.visibility = View.INVISIBLE
+                action.isEnabled = true
+                root.addView(action, LinearLayout.LayoutParams(1, 1))
+            }
+        }
+
         panel = root
         val prefs = getSharedPreferences("floating_bar", MODE_PRIVATE)
         // One-time migration: widen the mini panel to the left edge so it covers
