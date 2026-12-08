@@ -687,8 +687,8 @@ class OverlayService : Service() {
                 .putBoolean("mini_panel_full_width_migrated_v287", true)
                 .apply()
         }
-        val compactX = prefs.getInt("x", 0).coerceIn(0, (resources.displayMetrics.widthPixels - dp(120)).coerceAtLeast(0))
-        val compactWidth = (resources.displayMetrics.widthPixels - compactX - dp(3)).coerceAtLeast(dp(120))
+        val compactWidth = (resources.displayMetrics.widthPixels * 0.74f).toInt().coerceAtLeast(dp(120))
+        val compactX = prefs.getInt("x", 0).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
