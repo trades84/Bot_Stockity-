@@ -86,6 +86,7 @@ class OverlayService : Service() {
     private var pendingExpiryAt = 0L
     private var pendingManualReady = false
     private var pendingOutcomeRecorded = false
+    private var lastOutcomeDisplay = ""
     private var lastAnalysis: MarketAnalysisResult? = null
     private var totalFilterScans = 0
     private val filterScanCounts = mutableMapOf<String, Int>()
@@ -366,6 +367,7 @@ class OverlayService : Service() {
                     lastScanPrice = lastScanPriceText.takeIf { it.isNotBlank() }?.let(::parsePriceValue)
                     lastScanPriceReason = when {
                         !priceFresh -> "harga sumbu kanan tidak terbaca pada saat SCAN: $latestPriceReason"
+                        latestPriceText.isBlank() -> "harga sumbu kanan tidak terbaca: $latestPriceReason"
                         lastScanPrice == null -> "teks harga sumbu kanan tidak dapat diparse: $latestPriceText"
                         else -> "terbaca dari node aksesibilitas sumbu kanan: $lastScanPriceText"
                     }
@@ -1320,6 +1322,8 @@ class OverlayService : Service() {
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
         prefs.edit().putInt("market:$pendingMarket:$key", prefs.getInt("market:$pendingMarket:$key", 0) + 1).apply()
         pendingOutcomeRecorded = true
+        lastOutcomeDisplay = "$outcome • $mode"
+        signalReasonView?.text = "HASIL: $lastOutcomeDisplay"
         pendingSignal = null
         pendingManualReady = false
     }
@@ -1337,6 +1341,9 @@ class OverlayService : Service() {
                     "Sinyal: \${result.signal}\\nScore: \${"%.4f".format(Locale.US, result.score)}\\nBUY: \${"%.1f".format(Locale.US, result.buy)} • SELISIH: \${"%.1f".format(Locale.US, result.difference)} • SELL: \${"%.1f".format(Locale.US, result.sell)}\\nAlasan: \${result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }}",
                 13, Color.WHITE
             ))
+            if (lastOutcomeDisplay.isNotBlank()) {
+                addView(text("Hasil terakhir: $lastOutcomeDisplay", 12, GREEN))
+            }
             if (pendingSignal != null) {
                 addView(text(
                     if (pendingManualReady) "Expiry selesai. Catat hasil manual:" else "Menunggu expiry untuk $pendingSignal.",
