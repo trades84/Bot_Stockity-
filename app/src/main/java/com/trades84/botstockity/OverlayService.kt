@@ -36,6 +36,7 @@ import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.ImageView
+import java.io.File
 
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -67,6 +68,24 @@ class OverlayService : Service() {
     private val factorValueViews = mutableMapOf<String, TextView>()
     private val factorLabelViews = mutableMapOf<String, TextView>()
     private val factorDetails = mutableMapOf<String, String>()
+    private val signalValueViews = mutableMapOf<String, TextView>()
+    private var signalReasonView: TextView? = null
+    private var lastStage6Result: Stage6Result? = null
+    private var latestPriceText = ""
+    private var latestPriceReason = "harga sumbu kanan belum terbaca"
+    private var latestPriceReadAt = 0L
+    private var lastScanPrice: Double? = null
+    private var lastScanPriceText = ""
+    private var lastScanPriceReason = "harga sumbu kanan belum terbaca"
+    private var lastScanId = ""
+    private var pendingScanId = ""
+    private var pendingSignal: String? = null
+    private var pendingMarket = ""
+    private var pendingPayout = ""
+    private var pendingEntryPrice: Double? = null
+    private var pendingExpiryAt = 0L
+    private var pendingManualReady = false
+    private var pendingOutcomeRecorded = false
     private var lastAnalysis: MarketAnalysisResult? = null
     private var totalFilterScans = 0
     private val filterScanCounts = mutableMapOf<String, Int>()
@@ -104,6 +123,7 @@ class OverlayService : Service() {
         override fun run() {
             updateMarketFreshness()
             if (marketActive) refreshMarketFilterTimers()
+            checkPendingSignalExpiry()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -116,6 +136,9 @@ class OverlayService : Service() {
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
+                    latestPriceText = intent.getStringExtra("price_text").orEmpty()
+                    latestPriceReason = intent.getStringExtra("price_reason") ?: "harga sumbu kanan tidak ditemukan"
+                    latestPriceReadAt = intent.getLongExtra("price_read_at", SystemClock.elapsedRealtime())
                     nodeChartTopScreen = intent.getIntExtra("chart_top_screen", -1)
                     nodeChartBottomScreen = intent.getIntExtra("chart_bottom_screen", -1)
                     nodeScreenWidth = intent.getIntExtra("screen_width", 0)
@@ -179,6 +202,8 @@ class OverlayService : Service() {
         factorValueViews.clear()
         factorLabelViews.clear()
         factorDetails.clear()
+        signalValueViews.clear()
+        signalReasonView = null
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -240,6 +265,7 @@ class OverlayService : Service() {
                 val bottom = horizontalRow()
                 bottom.addView(cell("BUY", "--", GREEN), weightedCell()); bottom.addView(cell("SELISIH", "--"), weightedCell()); bottom.addView(cell("SELL", "--", RED), weightedCell())
                 addView(bottom, LinearLayout.LayoutParams(-1, 0, 1f))
+                setOnClickListener { showSignalDialog() }
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
@@ -334,6 +360,15 @@ class OverlayService : Service() {
                     scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
                     lastTemporaryAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(30 - it, 60) }
+                    lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
+                    val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
+                    lastScanPriceText = if (priceFresh) latestPriceText else ""
+                    lastScanPrice = lastScanPriceText.takeIf { it.isNotBlank() }?.let(::parsePriceValue)
+                    lastScanPriceReason = when {
+                        !priceFresh -> "harga sumbu kanan tidak terbaca pada saat SCAN: $latestPriceReason"
+                        lastScanPrice == null -> "teks harga sumbu kanan tidak dapat diparse: $latestPriceText"
+                        else -> "terbaca dari node aksesibilitas sumbu kanan: $lastScanPriceText"
+                    }
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
@@ -397,7 +432,7 @@ class OverlayService : Service() {
                                 val nodeBoundsValid = nodeChartTopScreen >= 0 && nodeChartBottomScreen > nodeChartTopScreen && nodeScreenHeight > 0
                                 val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val detection = CandleDetector.detect(original, buyTime, scaledTop, scaledBottom,
+                                val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
                                     if (nodeBoundsValid) "node" else "proporsi")
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
@@ -407,15 +442,15 @@ class OverlayService : Service() {
                                 lastChartBoundsSource = detection.chartBoundsSource
                                 lastDetectedCandles = detection.candles.toList()
                                 lastTimerReadableAtScan = detection.timerReadable
-                                lastBuyTimerArgument = buyTime
-                                lastExpiryTimerArgument = expiryTime
+                                lastBuyTimerArgument = scanBuyTime
+                                lastExpiryTimerArgument = scanExpiryTime
                                 lastFactorCandleIndices = detection.candles.mapIndexedNotNull { index, candle -> index.takeUnless { candle.clippedTop || candle.clippedBottom } }
                                 val factorCandles = lastFactorCandleIndices.map { detection.candles[it] }
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
                                 val factorStartedAt = SystemClock.elapsedRealtime()
-                                lastAnalysis = MarketAnalysis.evaluate(factorCandles, detection.timerReadable, buyTime)
+                                lastAnalysis = MarketAnalysis.evaluate(factorCandles, detection.timerReadable, scanBuyTime)
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
@@ -427,6 +462,17 @@ class OverlayService : Service() {
                                 lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)
                                 factorDetails["Candlestick"] = stage5cCandlestick.detail
                                 factorDetails["Bollinger + EMA"] = stage5cBollinger.detail
+                                val stage6Strengths = listOf(
+                                    lastAnalysis!!.trend?.strength ?: 0.0,
+                                    stage5b.priceAction.strength,
+                                    stage5b.supportResistance.strength,
+                                    lastAnalysis!!.momentum?.strength ?: 0.0,
+                                    stage5cCandlestick.strength,
+                                    stage5cBollinger.strength
+                                )
+                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
+                                updateSignalViews()
+                                recordSignalScan(stage6Strengths, lastStage6Result!!)
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
@@ -932,10 +978,14 @@ class OverlayService : Service() {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
         addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(if (label == "SIGNAL") "Analisis belum digabung (5C)" else "", 8, MUTED).apply {
+        val valueView = getChildAt(1) as TextView
+        signalValueViews[label] = valueView
+        val hintView = text(if (label == "SIGNAL") "Menunggu SCAN" else "", 8, MUTED).apply {
             gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
             visibility = if (label == "SIGNAL") View.VISIBLE else View.INVISIBLE
-        })
+        }
+        if (label == "SIGNAL") signalReasonView = hintView
+        addView(hintView)
     }
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
@@ -1057,6 +1107,7 @@ class OverlayService : Service() {
             put("expiryTimeAtScan", scanExpiryTime)
             put("buyTimerArgumentPassedToMarketAnalysis", lastBuyTimerArgument)
             put("expiryTimerArgumentAtScan", lastExpiryTimerArgument)
+            put("timerArgumentAdjustmentReason", "Tidak ada penyesuaian: argumen analisis disamakan dengan snapshot timer pada detik SCAN. Properti timer terbaru sebelumnya dapat maju satu detik dari snapshot.")
             put("timerReadablePassedToMarketAnalysis", lastTimerReadableAtScan)
             put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
@@ -1072,7 +1123,7 @@ class OverlayService : Service() {
             put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
             put("reason", when { temporaryIndex == null -> "tidak ada candle sementara"; lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
         })
-        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("candleCount") ?: 0) })
+        root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", usableFactorIndices.size) })
         root.put("factorInputIndices", JSONObject().apply {
             put("afterClippedFilter", JSONArray(lastFactorCandleIndices))
             put("Trend", JSONArray(usableFactorIndices))
@@ -1093,8 +1144,8 @@ class OverlayService : Service() {
         })
         root.put("market", market)
         root.put("payout", payout)
-        root.put("buyTimeAtScan", buyTime)
-        root.put("expiryTimeAtScan", expiryTime)
+        root.put("buyTimeAtScan", scanBuyTime)
+        root.put("expiryTimeAtScan", scanExpiryTime)
         root.put("atr", lastAnalysis?.atr ?: JSONObject.NULL)
         val candles = JSONArray()
         lastDetectedCandles.forEachIndexed { detectedIndex, candle ->
