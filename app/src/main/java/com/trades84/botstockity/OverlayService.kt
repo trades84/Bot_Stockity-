@@ -1221,9 +1221,9 @@ class OverlayService : Service() {
         val r = lastStage6Result ?: return
         signalValueViews["SIGNAL"]?.text = r.signal
         signalValueViews["SCORE"]?.text = "%.3f".format(Locale.US, r.score)
-        signalValueViews["BUY"]?.text = "%.1f".format(Locale.US, r.buy)
-        signalValueViews["SELISIH"]?.text = "%.1f".format(Locale.US, r.difference)
-        signalValueViews["SELL"]?.text = "%.1f".format(Locale.US, r.sell)
+        signalValueViews["BUY"]?.text = "%.1f%%".format(Locale.US, r.buy)
+        signalValueViews["SELISIH"]?.text = "%.1f%%".format(Locale.US, r.difference)
+        signalValueViews["SELL"]?.text = "%.1f%%".format(Locale.US, r.sell)
         val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
@@ -1386,6 +1386,31 @@ class OverlayService : Service() {
         dialog.show()
     }
 
+    private fun exportSignalCsvToDownloads(): String {
+        if (Build.VERSION.SDK_INT < 29) return "Ekspor CSV ke Download memerlukan Android 10+."
+        val source = signalLogFile()
+        if (!source.exists() || source.length() == 0L) return "Belum ada log SCAN untuk diekspor."
+        val filename = "stockity_signal_log_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BotStockity")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return "Gagal membuat file CSV di Download/BotStockity."
+        return try {
+            contentResolver.openOutputStream(uri)?.use { output ->
+                source.inputStream().use { input -> input.copyTo(output) }
+            } ?: throw IllegalStateException("stream CSV tidak tersedia")
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            "CSV tersimpan: Download/BotStockity/$filename"
+        } catch (e: Exception) {
+            contentResolver.delete(uri, null, null)
+            "Gagal mengekspor CSV: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
@@ -1409,9 +1434,16 @@ class OverlayService : Service() {
             if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
         }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\n")).setPositiveButton("Tutup", null).create()
+            .setMessage(lines.joinToString("\n")).setNeutralButton("EKSPOR CSV", null)
+            .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            val message = exportSignalCsvToDownloads()
+            val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
+            resultDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            resultDialog.show()
+        }
     }
 
     private fun statsPrefs() = getSharedPreferences("stockity_cumulative_stats", MODE_PRIVATE)
