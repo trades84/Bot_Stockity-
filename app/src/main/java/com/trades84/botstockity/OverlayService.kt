@@ -93,6 +93,7 @@ class OverlayService : Service() {
     private var lastBoundaryOriginalBottom = 0
     private var lastBoundsExpanded = false
     private var lastStage5BDiagnostics: Map<String, Any> = emptyMap()
+    private var lastStage5CDiagnostics: Map<String, Any> = emptyMap()
     private var lastTemporaryAgeAtScan: Int? = null
     private lateinit var handler: Handler
     private val timerTick = object : Runnable {
@@ -238,7 +239,7 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to false, "Bollinger + EMA" to false)
+                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to true, "Bollinger + EMA" to true)
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
                     pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
@@ -411,6 +412,13 @@ class OverlayService : Service() {
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
                                 lastStage5BDiagnostics = stage5b.diagnostics
+                                val stage5cCandlestick = Stage5CAnalysis.candlestick(factorCandles, lastAnalysis!!.candleAgeSeconds)
+                                val stage5cBollinger = Stage5CAnalysis.bollingerEma(factorCandles)
+                                updateStage5CTile("Candlestick", stage5cCandlestick)
+                                updateStage5CTile("Bollinger + EMA", stage5cBollinger)
+                                lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)
+                                factorDetails["Candlestick"] = stage5cCandlestick.detail
+                                factorDetails["Bollinger + EMA"] = stage5cBollinger.detail
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
@@ -424,7 +432,12 @@ class OverlayService : Service() {
                                             if (reading.strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                         }
                                     }
+                                listOf("Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).forEach { (name, strength) ->
+                                    factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
+                                    if (strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
+                                }
                                 saveCumulativeStats()
+                                Log.i("BotStockityStage5C", "neutral=" + listOf("Candlestick" to stage5cCandlestick.strength, "BollingerEMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + (it.second == 0.0) } + " | kumulatif=" + factorNeutralStats())
                                 Log.i("BotStockityStage5B", stage5ALog(lastAnalysis!!, detection.candles.size) + ", netral=" +
                                     listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                         "PriceAction" to lastAnalysis!!.priceAction, "SupportResistance" to lastAnalysis!!.supportResistance)
@@ -911,7 +924,7 @@ class OverlayService : Service() {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
         addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
         addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(if (label == "SIGNAL") "Analisis belum lengkap (5B)" else "", 8, MUTED).apply {
+        addView(text(if (label == "SIGNAL") "Analisis belum digabung (5C)" else "", 8, MUTED).apply {
             gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
             visibility = if (label == "SIGNAL") View.VISIBLE else View.INVISIBLE
         })
@@ -947,6 +960,13 @@ class OverlayService : Service() {
         factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
             "\\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
             "\\nBobot: ${(reading.weight * 100).toInt()}%"
+    }
+
+    private fun updateStage5CTile(name: String, reading: Stage5CReading) {
+        factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        factorLabelViews[name]?.text = reading.label
+        factorDetails[name] = reading.detail
+
     }
 
     private fun applyStage5A(result: MarketAnalysisResult) {
@@ -1055,6 +1075,7 @@ class OverlayService : Service() {
         result?.trendDiagnostics?.let { d -> diagnostics.put("trend", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
         result?.momentumDiagnostics?.let { d -> diagnostics.put("momentum", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
         diagnostics.put("stage5B", JSONObject().apply { lastStage5BDiagnostics.forEach { (k,v) -> put(k,v) } })
+        diagnostics.put("stage5C", JSONObject().apply { lastStage5CDiagnostics.forEach { (k,v) -> put(k,v) } })
         root.put("diagnostics", diagnostics)
         val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
         val values = ContentValues().apply {
@@ -1086,7 +1107,7 @@ class OverlayService : Service() {
             "Volatilitas terlalu tinggi", "timer tidak terbaca", "Lolos").forEach { key ->
             filterScanCounts[key] = prefs.getInt("filter:$key", 0)
         }
-        listOf("Trend", "Momentum", "Price Action", "Support / Resistance").forEach { key ->
+        listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").forEach { key ->
             factorScanCounts[key] = prefs.getInt("factorN:$key", 0)
             factorZeroCounts[key] = prefs.getInt("factorZero:$key", 0)
         }
@@ -1158,7 +1179,7 @@ class OverlayService : Service() {
 
     private fun factorNeutralStats(): String {
         if (totalFactorScans == 0) return "belum ada SCAN nyata"
-        return listOf("Trend", "Momentum", "Price Action", "Support / Resistance").joinToString(", ") { name ->
+        return listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").joinToString(", ") { name ->
             val n = factorScanCounts[name] ?: 0
             val zero = factorZeroCounts[name] ?: 0
             "$name ${if (n == 0) "—" else "%.1f".format(Locale.US, zero * 100.0 / n)}% (0 tepat; n=$n)"
