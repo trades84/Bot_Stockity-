@@ -1441,7 +1441,7 @@ class OverlayService : Service() {
             put("candlePeriodSeconds", lastScanCandlePeriodSeconds)
             put("timeframeAtScan", if (lastScanCandlePeriodSeconds == 300) "M5" else "M1")
             put("temporaryAgeFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds")
-            put("temporaryThresholdSeconds", 45)
+            put("temporaryThresholdSeconds", if (validityPrefs.getBoolean("candle_age_enabled_$timeframeKey", true)) validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, 59) else 0)
         })
         root.put("temporaryCandleDecision", JSONObject().apply {
             val temporaryIndex = lastFactorIndex?.takeIf { lastDetectedCandles[it].temporary }
