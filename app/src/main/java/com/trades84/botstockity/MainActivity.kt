@@ -178,7 +178,8 @@ class MainActivity : Activity() {
             val menu = actionButton("PENGATURAN $title  ▾") { }
             fun refresh() {
                 val ageOn = validityPrefs.getBoolean("candle_age_enabled_$tf", true)
-                val ageSeconds = validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, 59)
+                val ageMax = if (tf == "m5") 299 else 59
+                val ageSeconds = validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, ageMax)
                 val expiryOn = validityPrefs.getBoolean("expiry_enabled_$tf", true)
                 val expirySeconds = validityPrefs.getInt("expiry_seconds_$tf", 10).coerceIn(1, 59)
                 controls.findViewWithTag<Button>("ageToggle_$tf")?.text =
@@ -205,7 +206,7 @@ class MainActivity : Activity() {
                         if (value == null || value !in 1..59) statusView?.text = "Status: detik scan harus 1–59"
                         else {
                             autoPrefs.edit().putInt(key, value).apply()
-                            scanSecondButton.text = "DE TIK SCAN $title: $value"
+                            scanSecondButton.text = "DETIK SCAN $title: $value"
                             statusView?.text = "Status: pemicu $title disimpan pada 00:" + "%02d".format(value)
                         }
                     }.show()
@@ -221,16 +222,17 @@ class MainActivity : Activity() {
             val ageValue = actionButton("UMUR CANDLE: 45 DETIK") {
                 val input = EditText(this@MainActivity).apply {
                     inputType = InputType.TYPE_CLASS_NUMBER
-                    setText(validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, 59).toString())
-                    setSelection(text.length); hint = "1–59"
+                    setText(validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, if (tf == "m5") 299 else 59).toString())
+                    setSelection(text.length); hint = if (tf == "m5") "1–299" else "1–59"
                 }
+                val ageMax = if (tf == "m5") 299 else 59
                 android.app.AlertDialog.Builder(this@MainActivity)
                     .setTitle("Batas umur candle $title")
-                    .setMessage("Candle sementara dimasukkan ke analisis jika umurnya mencapai batas ini. Masukkan 1–59 detik.")
+                    .setMessage("Candle sementara dimasukkan ke analisis jika umurnya mencapai batas ini. Masukkan 1–$ageMax detik.")
                     .setView(input).setNegativeButton("Batal", null)
                     .setPositiveButton("Simpan") { _, _ ->
                         val value = input.text.toString().toIntOrNull()
-                        if (value == null || value !in 1..59) statusView?.text = "Status: batas umur harus 1–59 detik"
+                        if (value == null || value !in 1..ageMax) statusView?.text = "Status: batas umur harus 1–$ageMax detik"
                         else {
                             validityPrefs.edit().putInt("candle_age_seconds_$tf", value).apply()
                             refresh()
