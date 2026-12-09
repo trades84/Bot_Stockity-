@@ -34,6 +34,10 @@ class CandleAgeClockTest {
         }
     }
 
+    @Test fun suppliedScanFixtureTime19_49_01Is241SecondsForM5() {
+        assertEquals(241, CandleAgeClock.ageSeconds(timestamp(49, 1), 300))
+    }
+
     @Test fun suppliedScanFixtureTime19_49_14Is254SecondsForM5() {
         assertEquals(254, CandleAgeClock.ageSeconds(timestamp(49, 14), 300))
     }
