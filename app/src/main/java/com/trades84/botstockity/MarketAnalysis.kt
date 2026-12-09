@@ -24,6 +24,7 @@ data class MarketAnalysisResult(
 object MarketAnalysis {
     data class Config(
         val temporaryMinAgeSeconds: Int = 45,
+        val candlePeriodSeconds: Int = 60,
         val emaFlatSlopeAtr: Double = 0.035,
         val adxSidewaysThreshold: Double = 16.0,
         val atrHighMultiple: Double = 2.5,
@@ -35,7 +36,8 @@ object MarketAnalysis {
 
     fun evaluate(detected: List<DetectedCandle>, timerReadable: Boolean, buyTimer: String,
                  config: Config = Config()): MarketAnalysisResult {
-        val age = parseSeconds(buyTimer)?.let { Math.floorMod(30 - it, 60) }?.takeIf { timerReadable }
+        val periodSeconds = config.candlePeriodSeconds.coerceAtLeast(1)
+        val age = parseSeconds(buyTimer)?.let { Math.floorMod(periodSeconds - 30 - it, periodSeconds) }?.takeIf { timerReadable }
         val lastTemporary = detected.lastOrNull()?.temporary == true
         val includeTemporary = lastTemporary && age != null && age >= config.temporaryMinAgeSeconds
         val usable = detected.filterIndexed { i, c -> !(c.temporary && i == detected.lastIndex) || includeTemporary }
