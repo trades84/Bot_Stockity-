@@ -205,7 +205,7 @@ object CandleDetector {
             hasOverlap = hasOverlap, wickCount = wickCount, leftClipped = candles.firstOrNull()?.clipped == true,
             greenCount = candles.count { it.direction == "hijau" },
             redCount = candles.count { it.direction == "merah" },
-            lastAgeSeconds = age, timerReadable = parseSeconds(buyTimer) != null, error = null,
+            lastAgeSeconds = age, timerReadable = age != null, error = null,
             annotated = drawEvidence(source, candles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom)
         )
     }
