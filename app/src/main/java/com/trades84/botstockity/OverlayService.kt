@@ -1696,7 +1696,7 @@ class OverlayService : Service() {
             val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
-                val firstLine = existingCsv.substringBefore("\\n")
+                val firstLine = existingCsv.substringBefore("\n")
                 if (!firstLine.contains("candleAgePhoneSeconds")) {
                     val migratedCsv = firstLine + addedCsvColumns + existingCsv.removePrefix(firstLine)
                     file.writeText(migratedCsv, Charsets.UTF_8)
