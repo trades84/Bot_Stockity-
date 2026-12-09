@@ -103,44 +103,12 @@ class MainActivity : Activity() {
             refreshAutoButtons(); updateAutoModeStatus()
         }
         autoControls.addView(m1Toggle)
-        autoControls.addView(actionButton("ATUR DETIK SCAN M1") {
-            val input = EditText(this@MainActivity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setText(autoPrefs.getInt("scan_second", 40).toString())
-                setSelection(text.length); hint = "1–59"
-            }
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Detik pemicu Auto Scan M1")
-                .setMessage("Masukkan detik countdown M1 (1–59). Contoh 40 berarti mulai saat timer mendekati 00:40.")
-                .setView(input).setNegativeButton("Batal", null)
-                .setPositiveButton("Simpan") { _, _ ->
-                    val value = input.text.toString().toIntOrNull()
-                    if (value == null || value !in 1..59) statusView?.text = "Status: Detik harus 1–59"
-                    else { autoPrefs.edit().putInt("scan_second", value).apply(); statusView?.text = "Status: Pemicu M1 disetel 00:" + "%02d".format(value) }
-                }.show()
-        })
         m5Toggle = actionButton("AUTO SCAN M5: OFF") {
             val enable = !autoPrefs.getBoolean("enabled_m5", false)
             autoPrefs.edit().putBoolean("enabled_m5", enable).putBoolean("enabled", false).apply()
             refreshAutoButtons(); updateAutoModeStatus()
         }
         autoControls.addView(m5Toggle)
-        autoControls.addView(actionButton("ATUR DETIK SCAN M5") {
-            val input = EditText(this@MainActivity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setText(autoPrefs.getInt("scan_second_m5", 40).toString())
-                setSelection(text.length); hint = "1–59"
-            }
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Detik pemicu Auto Scan M5")
-                .setMessage("Simpan detik pemicu M5 secara terpisah dari M1 (1–59). Pemicu M5 baru akan dijalankan setelah countdown pergantian candle M5 dapat dibaca secara valid.")
-                .setView(input).setNegativeButton("Batal", null)
-                .setPositiveButton("Simpan") { _, _ ->
-                    val value = input.text.toString().toIntOrNull()
-                    if (value == null || value !in 1..59) statusView?.text = "Status: Detik harus 1–59"
-                    else { autoPrefs.edit().putInt("scan_second_m5", value).apply(); statusView?.text = "Status: Pemicu M5 disimpan pada 00:" + "%02d".format(value) }
-                }.show()
-        })
         lateinit var soundToggle: Button
         soundToggle = actionButton("SUARA SINYAL: ON") {
             val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
@@ -220,6 +188,29 @@ class MainActivity : Activity() {
                     "BATAS KEDALUWARSA: " + if (expiryOn) "ON" else "OFF"
                 controls.findViewWithTag<Button>("expiryValue_$tf")?.text = "KEDALUWARSA: $expirySeconds DETIK"
             }
+            val scanSecondButton = actionButton("DE TIK SCAN $title") {
+                val key = if (tf == "m5") "scan_second_m5" else "scan_second"
+                val input = EditText(this@MainActivity).apply {
+                    inputType = InputType.TYPE_CLASS_NUMBER
+                    setText(autoPrefs.getInt(key, 40).coerceIn(1, 59).toString())
+                    setSelection(text.length); hint = "1–59"
+                }
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Detik Auto Scan $title")
+                    .setMessage("Atur sisa detik menuju pergantian candle $title (1–59). Nilai ini terpisah dari timeframe lainnya.")
+                    .setView(input).setNegativeButton("Batal", null)
+                    .setPositiveButton("Simpan") { _, _ ->
+                        val value = input.text.toString().toIntOrNull()
+                        if (value == null || value !in 1..59) statusView?.text = "Status: detik scan harus 1–59"
+                        else {
+                            autoPrefs.edit().putInt(key, value).apply()
+                            scanSecondButton.text = "DE TIK SCAN $title: $value"
+                            statusView?.text = "Status: pemicu $title disimpan pada 00:" + "%02d".format(value)
+                        }
+                    }.show()
+            }
+            scanSecondButton.text = "DETIK SCAN $title: " + autoPrefs.getInt(if (tf == "m5") "scan_second_m5" else "scan_second", 40).coerceIn(1, 59)
+            controls.addView(scanSecondButton)
             val ageToggle = actionButton("BATAS UMUR CANDLE: ON") {
                 val enabled = !validityPrefs.getBoolean("candle_age_enabled_$tf", true)
                 validityPrefs.edit().putBoolean("candle_age_enabled_$tf", enabled).apply()
