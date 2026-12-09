@@ -38,7 +38,9 @@ object MarketAnalysis {
     fun evaluate(detected: List<DetectedCandle>, timerReadable: Boolean, buyTimer: String,
                  config: Config = Config()): MarketAnalysisResult {
         val periodSeconds = config.candlePeriodSeconds.coerceAtLeast(1)
+        // Aplikasi selalu memasok phoneCandleAgeSeconds. Fallback timer hanya untuk replay fixture lama/test legacy.
         val age = config.phoneCandleAgeSeconds?.coerceIn(0, periodSeconds - 1)
+            ?: parseSeconds(buyTimer)?.let { Math.floorMod(periodSeconds - 30 - it, periodSeconds) }?.takeIf { timerReadable }
         val lastTemporary = detected.lastOrNull()?.temporary == true
         val includeTemporary = lastTemporary && age != null && age >= config.temporaryMinAgeSeconds
         val usable = detected.filterIndexed { i, c -> !(c.temporary && i == detected.lastIndex) || includeTemporary }
@@ -101,7 +103,7 @@ object MarketAnalysis {
             config.momentumWeight, "RSI 7 (rata-rata 3): ${fmt(rsi)}\nClose terakhir: ${fmt(closes.last())}")
 
         val reason = when {
-            age == null -> "umur candle dari jam HP tidak tersedia"
+            age == null -> "timer tidak terbaca"
             abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold -> "Pasar sideways"
             atr <= 0.0 || (medianAtr > 0.0 && atr < medianAtr * config.atrLowMedianRatio) -> "Volatilitas terlalu rendah"
             atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
