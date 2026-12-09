@@ -1722,6 +1722,9 @@ class OverlayService : Service() {
     }
 
     private fun recordRejectedScan(reason: String) {
+        lastTemporaryAgeAtScan = null
+        lastStockityTimerAgeAtScan = null
+        lastPhoneClockAtScanMillis = null
         val logMarket = if (marketActive) market else "tidak aktif"
         val logPayout = if (marketActive) payout else "tidak terbaca"
         val waitReason = "SCAN gagal: $reason"
