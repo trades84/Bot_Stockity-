@@ -26,10 +26,30 @@ class StockityAccessibilityService : AccessibilityService() {
     private var lastPriceReason = "harga sumbu kanan belum terbaca"
     private var lastChartBounds: IntArray? = null
 
+    private val recheckReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action != ACTION_RECHECK) return
+            android.util.Log.i("BotStockityAccessibility", "Recheck requested by dashboard")
+            restartPolling()
+        }
+    }
+
+    private var recheckReceiverRegistered = false
+
     private val poll = object : Runnable {
         override fun run() {
+            if (instance !== this@StockityAccessibilityService) return
             readWindow()
-            handler.postDelayed(this, 2000L)
+            handler.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    private fun restartPolling() {
+        handler.removeCallbacks(poll)
+        if (instance === this) {
+            handler.post(poll)
+        } else {
+            android.util.Log.w("BotStockityAccessibility", "Recheck received before service connection")
         }
     }
 
@@ -38,8 +58,17 @@ class StockityAccessibilityService : AccessibilityService() {
         instance = this
         android.util.Log.i("BotStockityAccessibility", "Accessibility service connected")
         status("Layanan pembaca aktif")
-        handler.removeCallbacks(poll)
-        handler.post(poll)
+        if (!recheckReceiverRegistered) {
+            val filter = android.content.IntentFilter(ACTION_RECHECK)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(recheckReceiver, filter, RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(recheckReceiver, filter)
+            }
+            recheckReceiverRegistered = true
+        }
+        restartPolling()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -51,13 +80,18 @@ class StockityAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        android.util.Log.w("BotStockityAccessibility", "Accessibility service interrupted")
-        status("Layanan pembaca terhenti")
+        android.util.Log.w("BotStockityAccessibility", "Accessibility service interrupted; restarting reader polling")
+        status("Layanan pembaca memulihkan koneksi")
+        handler.postDelayed({ restartPolling() }, 500L)
     }
 
     override fun onDestroy() {
         android.util.Log.w("BotStockityAccessibility", "Accessibility service destroyed")
         handler.removeCallbacks(poll)
+        if (recheckReceiverRegistered) {
+            try { unregisterReceiver(recheckReceiver) } catch (_: Exception) {}
+            recheckReceiverRegistered = false
+        }
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -415,5 +449,7 @@ class StockityAccessibilityService : AccessibilityService() {
             private set
         const val ACTION_MARKET = "com.trades84.botstockity.MARKET"
         const val ACTION_STATUS = "com.trades84.botstockity.STATUS"
+        const val ACTION_RECHECK = "com.trades84.botstockity.RECHECK_ACCESSIBILITY"
+        private const val POLL_INTERVAL_MS = 2000L
     }
 }
