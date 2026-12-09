@@ -90,6 +90,15 @@ class MainActivity : Activity() {
             refreshAutoButtons(); updateAutoModeStatus()
         }
         autoControls.addView(m1Toggle)
+        lateinit var soundToggle: Button
+        soundToggle = actionButton("SUARA SINYAL: ON") {
+            val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
+            autoPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
+            soundToggle.text = if (enabled) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+            statusView?.text = if (enabled) "Status: Nada sinyal diaktifkan" else "Status: Nada sinyal dimatikan"
+        }
+        soundToggle.text = if (autoPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+        autoControls.addView(soundToggle)
         autoControls.addView(actionButton("ATUR DETIK SCAN M1") {
             val input = EditText(this@MainActivity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
