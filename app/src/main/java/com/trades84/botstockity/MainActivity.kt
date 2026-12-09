@@ -188,7 +188,8 @@ class MainActivity : Activity() {
                     "BATAS KEDALUWARSA: " + if (expiryOn) "ON" else "OFF"
                 controls.findViewWithTag<Button>("expiryValue_$tf")?.text = "KEDALUWARSA: $expirySeconds DETIK"
             }
-            val scanSecondButton = actionButton("DE TIK SCAN $title") {
+            lateinit var scanSecondButton: Button
+            scanSecondButton = actionButton("DETIK SCAN $title") {
                 val key = if (tf == "m5") "scan_second_m5" else "scan_second"
                 val input = EditText(this@MainActivity).apply {
                     inputType = InputType.TYPE_CLASS_NUMBER
