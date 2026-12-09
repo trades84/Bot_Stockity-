@@ -10,6 +10,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.view.Gravity
 import android.widget.Button
@@ -287,7 +290,33 @@ class MainActivity : Activity() {
         text = value
         textSize = 14f
         setTextColor(Color.WHITE)
-        setBackgroundColor(Color.rgb(0, 115, 145))
+        isAllCaps = false
+        val buttonColor = Color.rgb(0, 115, 145)
+        val shape = GradientDrawable().apply {
+            setColor(buttonColor)
+            cornerRadius = dp(12).toFloat()
+        }
+        val rippleMask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = dp(12).toFloat()
+        }
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(75, 220, 250, 255)),
+            shape,
+            rippleMask
+        )
+        stateListAnimator = null
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate()
+                    .scaleX(0.975f).scaleY(0.975f).alpha(0.92f)
+                    .setDuration(75L).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate()
+                    .scaleX(1f).scaleY(1f).alpha(1f)
+                    .setDuration(130L).start()
+            }
+            false
+        }
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(7)
