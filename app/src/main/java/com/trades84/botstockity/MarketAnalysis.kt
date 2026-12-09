@@ -25,6 +25,7 @@ object MarketAnalysis {
     data class Config(
         val temporaryMinAgeSeconds: Int = 45,
         val candlePeriodSeconds: Int = 60,
+        val phoneCandleAgeSeconds: Int? = null,
         val emaFlatSlopeAtr: Double = 0.035,
         val adxSidewaysThreshold: Double = 16.0,
         val atrHighMultiple: Double = 2.5,
@@ -37,7 +38,7 @@ object MarketAnalysis {
     fun evaluate(detected: List<DetectedCandle>, timerReadable: Boolean, buyTimer: String,
                  config: Config = Config()): MarketAnalysisResult {
         val periodSeconds = config.candlePeriodSeconds.coerceAtLeast(1)
-        val age = parseSeconds(buyTimer)?.let { Math.floorMod(periodSeconds - 30 - it, periodSeconds) }?.takeIf { timerReadable }
+        val age = config.phoneCandleAgeSeconds?.coerceIn(0, periodSeconds - 1)
         val lastTemporary = detected.lastOrNull()?.temporary == true
         val includeTemporary = lastTemporary && age != null && age >= config.temporaryMinAgeSeconds
         val usable = detected.filterIndexed { i, c -> !(c.temporary && i == detected.lastIndex) || includeTemporary }
@@ -100,7 +101,7 @@ object MarketAnalysis {
             config.momentumWeight, "RSI 7 (rata-rata 3): ${fmt(rsi)}\nClose terakhir: ${fmt(closes.last())}")
 
         val reason = when {
-            !timerReadable || age == null -> "timer tidak terbaca"
+            age == null -> "umur candle dari jam HP tidak tersedia"
             abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold -> "Pasar sideways"
             atr <= 0.0 || (medianAtr > 0.0 && atr < medianAtr * config.atrLowMedianRatio) -> "Volatilitas terlalu rendah"
             atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
