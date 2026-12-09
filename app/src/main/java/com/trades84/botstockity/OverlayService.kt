@@ -1439,6 +1439,11 @@ class OverlayService : Service() {
             put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
             put("temporaryAgeSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
+            put("phoneClockAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
+            put("stockityTimerAgeComparisonSeconds", lastStockityTimerAgeAtScan ?: JSONObject.NULL)
+            put("phoneClockAtScanEpochMillis", lastPhoneClockAtScanMillis ?: JSONObject.NULL)
+            put("phoneClockSource", "System.currentTimeMillis; Android device clock; network time synchronization expected")
+            put("stockityTimerAgeDifferenceSeconds", if (lastTemporaryAgeAtScan != null && lastStockityTimerAgeAtScan != null) kotlin.math.abs(lastTemporaryAgeAtScan!! - lastStockityTimerAgeAtScan!!) else JSONObject.NULL)
             val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
             val timeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
             put("temporaryAgeLimitSeconds", validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59))
@@ -1448,8 +1453,10 @@ class OverlayService : Service() {
             put("validitySettingsTimeframe", timeframeKey.uppercase(Locale.US))
             put("candlePeriodSeconds", lastScanCandlePeriodSeconds)
             put("timeframeAtScan", if (lastScanCandlePeriodSeconds == 300) "M5" else "M1")
-            put("temporaryAgeFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds")
+            put("temporaryAgeFormula", "M1: second_HP; M5: (minute_HP mod 5) * 60 + second_HP")
+            put("temporaryAgeComparisonFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds; diagnostic only")
             put("temporaryThresholdSeconds", if (validityPrefs.getBoolean("candle_age_enabled_$timeframeKey", true)) validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0)
+            put("temporaryAgeClockBasis", "phone_local_clock")
         })
         root.put("temporaryCandleDecision", JSONObject().apply {
             val temporaryIndex = lastFactorIndex?.takeIf { lastDetectedCandles[it].temporary }
@@ -1461,8 +1468,8 @@ class OverlayService : Service() {
                 temporaryIndex == null -> "tidak ada candle sementara"
                 lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"
                 !getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("candle_age_enabled_${if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"}", true) -> "batas umur OFF: candle sementara diikutkan"
-                temporaryIncluded -> "umur >= ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds_${if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"}", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59)} detik"
-                else -> "umur < ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds_${if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"}", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59)} detik"
+                temporaryIncluded -> "umur jam HP >= ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds_${if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"}", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59)} detik"
+                else -> "umur jam HP < ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds_${if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"}", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59)} detik"
             })
         })
         root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", usableFactorIndices.size) })
