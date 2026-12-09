@@ -1187,7 +1187,7 @@ class OverlayService : Service() {
                     val waitReason = result?.waitReason?.trim()?.takeIf { it.isNotBlank() }
                         ?: lastAnalysis?.takeIf { !it.filterPassed }?.filterReason
                     text = if (result != null && !lastScanDisplayState.expired && !waitReason.isNullOrBlank()) {
-                        "WAIT • $waitReason"
+                        "WAIT • ${compactWaitReason(waitReason)}"
                     } else {
                         "WAIT"
                     }
@@ -1206,6 +1206,20 @@ class OverlayService : Service() {
                     setTextColor(Color.rgb(242, 201, 76))
                 }
             }
+        }
+    }
+
+    private fun compactWaitReason(reason: String): String {
+        val value = reason.trim()
+        return when {
+            value.contains("Score belum mencapai ambang", ignoreCase = true) -> "Skor belum cukup"
+            value.contains("market/payout", ignoreCase = true) -> "Market/payout tidak valid"
+            value.contains("sideways", ignoreCase = true) -> "Market sideways"
+            value.contains("volatilitas terlalu rendah", ignoreCase = true) -> "Volatilitas rendah"
+            value.contains("volatilitas terlalu tinggi", ignoreCase = true) -> "Volatilitas tinggi"
+            value.contains("data candle kurang", ignoreCase = true) -> "Data candle kurang"
+            value.contains("terlambat", ignoreCase = true) -> "Timer terlambat"
+            else -> value.take(24).trimEnd()
         }
     }
 
