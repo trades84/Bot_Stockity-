@@ -143,6 +143,8 @@ class OverlayService : Service() {
     // Simpan hasil Stage 5C agar kartu tetap terisi setelah panel mini dibuka kembali.
     private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
     private var lastTemporaryAgeAtScan: Int? = null
+    private var lastPhoneClockAtScanMillis: Long? = null
+    private var lastStockityTimerAgeAtScan: Int? = null
     private var lastScanCandlePeriodSeconds: Int = 60
     private var lastTimerReadableAtScan = false
     private var lastBuyTimerArgument = "tidak terbaca"
@@ -333,7 +335,7 @@ class OverlayService : Service() {
             addWeightedCard(body, factorCard, 3.0f, gap)
             val buySeconds = parseTimerSeconds(buyTime)
             val expirySeconds = parseTimerSeconds(expiryTime)
-            val liveAge = buySeconds?.let { Math.floorMod(activeCandlePeriodSeconds() - 30 - it, activeCandlePeriodSeconds()) }
+            val liveAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), activeCandlePeriodSeconds())
             val marketFilter = card("MARKET FILTER").apply {
                 addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel()))
                     .also { marketFilterViews["status"] = it }
@@ -343,7 +345,9 @@ class OverlayService : Service() {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
                     val currentExpiry = currentTimerSeconds(expiryTimerBase)
-                    val currentAge = currentBuy?.let { Math.floorMod(activeCandlePeriodSeconds() - 30 - it, activeCandlePeriodSeconds()) }
+                    val currentPeriod = activeCandlePeriodSeconds()
+                    val currentAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), currentPeriod)
+                    val currentStockityAge = currentBuy?.let { Math.floorMod(currentPeriod - 30 - it, currentPeriod) }
                     val message = buildString {
                         append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
                         append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
@@ -351,7 +355,9 @@ class OverlayService : Service() {
                         append("\nSelisih timer: ").append(
                             if (currentBuy != null && currentExpiry != null) "${kotlin.math.abs(currentBuy - currentExpiry)} detik" else "tidak terbaca"
                         )
-                        append("\nUmur candle saat ini: ").append(currentAge?.let { "${it} detik" } ?: "timer tidak terbaca")
+                        append("\nUmur (jam HP): ").append("${currentAge} detik")
+                        append("\nUmur (timer Stockity, pembanding): ").append(currentStockityAge?.let { "$it detik" } ?: "timer tidak terbaca")
+                        append("\nSelisih umur: ").append(currentStockityAge?.let { "${kotlin.math.abs(currentAge - it)} detik" } ?: "tidak terbaca")
                         append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "timer tidak terbaca")
                         append("\nKeputusan candle: ").append(analysis?.temporaryDecision ?: "Belum dipindai")
                         if (analysis != null) {
