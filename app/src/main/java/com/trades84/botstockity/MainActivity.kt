@@ -157,6 +157,29 @@ class MainActivity : Activity() {
         autoSection.addView(autoMenuButton)
         autoSection.addView(autoControls)
         body.addView(autoSection)
+
+        val capturePrefs = getSharedPreferences("capture_settings", MODE_PRIVATE)
+        val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
+        lateinit var captureSaveToggle: Button
+        fun refreshCaptureSaveToggle() {
+            captureSaveToggle.text = if (capturePrefs.getBoolean("save_capture_images", false))
+                "SIMPAN HASIL TANGKAPAN: ON" else "SIMPAN HASIL TANGKAPAN: OFF"
+        }
+        captureSaveToggle = actionButton("SIMPAN HASIL TANGKAPAN: OFF") {
+            val enabled = !capturePrefs.getBoolean("save_capture_images", false)
+            capturePrefs.edit().putBoolean("save_capture_images", enabled).apply()
+            refreshCaptureSaveToggle()
+            statusView?.text = if (enabled) "Status: gambar SCAN akan disimpan ke Galeri"
+                else "Status: gambar SCAN tidak disimpan ke Galeri"
+        }
+        refreshCaptureSaveToggle()
+        captureSection.addView(captureSaveToggle)
+        captureSection.addView(label(
+            "OFF (default): gambar hanya dipakai sementara untuk analisis dan thumbnail. ON: gambar tangkapan asli dan bukti deteksi disimpan ke Pictures/BotStockity. Penyimpanan JSON/CSV tidak terpengaruh.",
+            11, muted
+        ))
+        body.addView(captureSection)
+
         val panelSection = sectionBox("PANEL ANALISIS")
         panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
