@@ -65,13 +65,6 @@ class MainActivity : Activity() {
         body.addView(actionButton("PENGATURAN ACCESSIBILITY") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        body.addView(actionButton("UJI MODE TANGKAPAN") {
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Uji Mode Tangkapan")
-                .setMessage("Uji otomatis A/B/C belum aman dijalankan pada build ini karena hasil sebelumnya tidak tampil dan proses dapat melewati 20 detik. Tombol ini belum menjalankan pengujian agar tidak menyajikan hasil perkiraan.")
-                .setPositiveButton("Tutup", null)
-                .show()
-        })
         val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         val autoSection = sectionBox("PENGATURAN AUTO SCAN")
         val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
