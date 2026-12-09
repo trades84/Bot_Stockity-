@@ -1888,10 +1888,27 @@ class OverlayService : Service() {
         val ref = payoutReference()
         lines += "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\n")).setNeutralButton("EKSPOR CSV", null)
+            .setMessage(lines.joinToString("\n"))
+            .setNegativeButton("RESET STATISTIK", null)
+            .setNeutralButton("EKSPOR CSV", null)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+            val confirm = AlertDialog.Builder(this)
+                .setTitle("Reset statistik sinyal?")
+                .setMessage("Jumlah BUY, SELL, WAIT, serta data hasil per market akan dihapus dan dimulai dari nol. Riwayat CSV tidak dihapus.")
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Reset") { _, _ ->
+                    prefs.edit().clear().commit()
+                    dialog.dismiss()
+                    showSignalStatsDialog()
+                    Log.i("BotStockityStats", "Statistik sinyal di-reset oleh pengguna; riwayat CSV dipertahankan")
+                }
+                .create()
+            confirm.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            confirm.show()
+        }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             val message = exportSignalCsvToDownloads()
             val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
