@@ -232,6 +232,13 @@ class MainActivity : Activity() {
         updateManager.register()
         updateManager.installDownloadedApk()
         updateManager.checkAutomatically()
+        // Minta AccessibilityService membaca ulang window aktif setiap dashboard dibuka.
+        sendBroadcast(Intent(StockityAccessibilityService.ACTION_RECHECK).setPackage(packageName))
+        if (StockityAccessibilityService.instance != null) {
+            statusView?.text = "●  PEMBACA MARKET TERHUBUNG"
+        } else {
+            statusView?.text = "●  MEMULIHKAN KONEKSI PEMBACA MARKET"
+        }
     }
 
     override fun onStop() {
