@@ -44,7 +44,7 @@ data class CandleDetectionResult(
 }
 
 object CandleDetector {
-    fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60): CandleDetectionResult {
+    fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60, phoneCandleAgeSeconds: Int? = null): CandleDetectionResult {
         val width = source.width
         val height = source.height
         if (width < 200 || height < 300) return failure("Data candle kurang: gambar terlalu kecil")
@@ -125,7 +125,7 @@ object CandleDetector {
         if (groups.size < 25 && boundsSource == "node") {
             android.util.Log.w("CandleDetector",
                 "ROI node tidak cukup: groups=${groups.size}, top=${top}, bottom=${bottom}, bitmap=${width}x${height}; retry proporsi")
-            return detect(source, buyTimer, null, null, "proporsi", candlePeriodSeconds)
+            return detect(source, buyTimer, null, null, "proporsi", candlePeriodSeconds, phoneCandleAgeSeconds)
         }
         android.util.Log.i("CandleDetector",
             "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
@@ -149,7 +149,7 @@ object CandleDetector {
         }
 
         val periodSeconds = candlePeriodSeconds.coerceAtLeast(1)
-        val age = parseSeconds(buyTimer)?.let { Math.floorMod(periodSeconds - 30 - it, periodSeconds) }
+        val age = phoneCandleAgeSeconds?.coerceIn(0, periodSeconds - 1)
         val candles = groups.mapIndexed { index, group ->
             var green = 0
             var red = 0
