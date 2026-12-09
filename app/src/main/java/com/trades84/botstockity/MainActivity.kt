@@ -176,6 +176,23 @@ class MainActivity : Activity() {
                 setPadding(dp(4), dp(2), dp(4), dp(4))
             }
             val menu = actionButton("PENGATURAN $title  ▾") { }
+            val closedMenuColor = Color.rgb(0, 115, 145)
+            val openMenuColor = Color.rgb(48, 61, 105)
+            controls.background = GradientDrawable().apply {
+                setColor(Color.rgb(15, 27, 44))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(48, 75, 112))
+            }
+            controls.setPadding(dp(8), dp(8), dp(8), dp(10))
+            fun setMenuAppearance(open: Boolean) {
+                menu.background = GradientDrawable().apply {
+                    setColor(if (open) openMenuColor else closedMenuColor)
+                    cornerRadius = dp(12).toFloat()
+                    if (open) setStroke(dp(2), Color.rgb(113, 139, 220))
+                }
+                menu.setTextColor(if (open) Color.rgb(224, 231, 255) else Color.WHITE)
+                menu.alpha = 1f
+            }
             fun refresh() {
                 val ageOn = validityPrefs.getBoolean("candle_age_enabled_$tf", true)
                 val ageMax = if (tf == "m5") 299 else 59
@@ -271,10 +288,12 @@ class MainActivity : Activity() {
             controls.addView(expiryToggle)
             controls.addView(expiryValue)
             refresh()
+            setMenuAppearance(false)
             menu.setOnClickListener {
                 val show = controls.visibility != android.view.View.VISIBLE
                 controls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
                 menu.text = if (show) "TUTUP PENGATURAN $title  ▴" else "PENGATURAN $title  ▾"
+                setMenuAppearance(show)
             }
             validitySection.addView(menu)
             validitySection.addView(controls)
