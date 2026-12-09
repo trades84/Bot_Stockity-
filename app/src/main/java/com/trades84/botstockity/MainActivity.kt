@@ -184,72 +184,111 @@ class MainActivity : Activity() {
         body.addView(captureSection)
 
         val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
-        val validitySection = sectionBox("BATAS KEDALUWARSA & UMUR CANDLE")
-        lateinit var signalExpiryToggle: Button
-        lateinit var candleAgeToggle: Button
-        fun refreshValidityButtons() {
-            signalExpiryToggle.text = if (validityPrefs.getBoolean("expiry_enabled", true))
-                "BATAS KEDALUWARSA SINYAL: ON" else "BATAS KEDALUWARSA SINYAL: OFF"
-            candleAgeToggle.text = if (validityPrefs.getBoolean("candle_age_enabled", true))
-                "BATAS UMUR CANDLE: ON" else "BATAS UMUR CANDLE: OFF"
+        // Migrasi satu kali: nilai pengaturan lama menjadi nilai awal M1 dan M5,
+        // setelah itu masing-masing timeframe tersimpan secara independen.
+        listOf("m1", "m5").forEach { tf ->
+            val ageEnabledKey = "candle_age_enabled_$tf"
+            val ageSecondsKey = "candle_age_seconds_$tf"
+            val expiryEnabledKey = "expiry_enabled_$tf"
+            val expirySecondsKey = "expiry_seconds_$tf"
+            if (!validityPrefs.contains(ageEnabledKey)) validityPrefs.edit()
+                .putBoolean(ageEnabledKey, validityPrefs.getBoolean("candle_age_enabled", true)).apply()
+            if (!validityPrefs.contains(ageSecondsKey)) validityPrefs.edit()
+                .putInt(ageSecondsKey, validityPrefs.getInt("candle_age_seconds", 45).coerceIn(1, 59)).apply()
+            if (!validityPrefs.contains(expiryEnabledKey)) validityPrefs.edit()
+                .putBoolean(expiryEnabledKey, validityPrefs.getBoolean("expiry_enabled", true)).apply()
+            if (!validityPrefs.contains(expirySecondsKey)) validityPrefs.edit()
+                .putInt(expirySecondsKey, validityPrefs.getInt("expiry_seconds", 10).coerceIn(1, 59)).apply()
         }
-        signalExpiryToggle = actionButton("BATAS KEDALUWARSA SINYAL: ON") {
-            val enabled = !validityPrefs.getBoolean("expiry_enabled", true)
-            validityPrefs.edit().putBoolean("expiry_enabled", enabled).apply()
-            refreshValidityButtons()
-            statusView?.text = if (enabled) "Status: batas kedaluwarsa sinyal aktif"
-                else "Status: batas kedaluwarsa sinyal nonaktif"
-        }
-        validitySection.addView(signalExpiryToggle)
-        validitySection.addView(actionButton("ATUR BATAS KEDALUWARSA (DETIK)") {
-            val input = EditText(this@MainActivity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setText(validityPrefs.getInt("expiry_seconds", 10).toString())
-                setSelection(text.length); hint = "1–59"
+        val validitySection = sectionBox("PENGATURAN UMUR CANDLE & KEDALUWARSA")
+        fun addTimeframeValidityDropdown(tf: String, title: String) {
+            val controls = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = android.view.View.GONE
+                setPadding(dp(4), dp(2), dp(4), dp(4))
             }
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Batas kedaluwarsa sinyal")
-                .setMessage("Sinyal BUY/SELL ditandai KEDALUWARSA saat timer EXP tersisa sebanyak atau kurang dari batas ini. Masukkan 1–59 detik.")
-                .setView(input).setNegativeButton("Batal", null)
-                .setPositiveButton("Simpan") { _, _ ->
-                    val value = input.text.toString().toIntOrNull()
-                    if (value == null || value !in 1..59) statusView?.text = "Status: batas kedaluwarsa harus 1–59 detik"
-                    else {
-                        validityPrefs.edit().putInt("expiry_seconds", value).apply()
-                        statusView?.text = "Status: batas kedaluwarsa disimpan $value detik"
-                    }
-                }.show()
-        })
-        candleAgeToggle = actionButton("BATAS UMUR CANDLE: ON") {
-            val enabled = !validityPrefs.getBoolean("candle_age_enabled", true)
-            validityPrefs.edit().putBoolean("candle_age_enabled", enabled).apply()
-            refreshValidityButtons()
-            statusView?.text = if (enabled) "Status: batas umur candle aktif"
-                else "Status: batas umur candle nonaktif"
-        }
-        validitySection.addView(candleAgeToggle)
-        validitySection.addView(actionButton("ATUR BATAS UMUR CANDLE (DETIK)") {
-            val input = EditText(this@MainActivity).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                setText(validityPrefs.getInt("candle_age_seconds", 45).toString())
-                setSelection(text.length); hint = "1–59"
+            val menu = actionButton("PENGATURAN $title  ▾") { }
+            fun refresh() {
+                val ageOn = validityPrefs.getBoolean("candle_age_enabled_$tf", true)
+                val ageSeconds = validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, 59)
+                val expiryOn = validityPrefs.getBoolean("expiry_enabled_$tf", true)
+                val expirySeconds = validityPrefs.getInt("expiry_seconds_$tf", 10).coerceIn(1, 59)
+                controls.findViewWithTag<Button>("ageToggle_$tf")?.text =
+                    "BATAS UMUR CANDLE: " + if (ageOn) "ON" else "OFF"
+                controls.findViewWithTag<Button>("ageValue_$tf")?.text = "UMUR CANDLE: $ageSeconds DETIK"
+                controls.findViewWithTag<Button>("expiryToggle_$tf")?.text =
+                    "BATAS KEDALUWARSA: " + if (expiryOn) "ON" else "OFF"
+                controls.findViewWithTag<Button>("expiryValue_$tf")?.text = "KEDALUWARSA: $expirySeconds DETIK"
             }
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Batas umur candle")
-                .setMessage("Candle sementara dimasukkan ke analisis jika umurnya mencapai batas ini. Masukkan 1–59 detik.")
-                .setView(input).setNegativeButton("Batal", null)
-                .setPositiveButton("Simpan") { _, _ ->
-                    val value = input.text.toString().toIntOrNull()
-                    if (value == null || value !in 1..59) statusView?.text = "Status: batas umur candle harus 1–59 detik"
-                    else {
-                        validityPrefs.edit().putInt("candle_age_seconds", value).apply()
-                        statusView?.text = "Status: batas umur candle disimpan $value detik"
-                    }
-                }.show()
-        })
-        refreshValidityButtons()
+            val ageToggle = actionButton("BATAS UMUR CANDLE: ON") {
+                val enabled = !validityPrefs.getBoolean("candle_age_enabled_$tf", true)
+                validityPrefs.edit().putBoolean("candle_age_enabled_$tf", enabled).apply()
+                refresh()
+                statusView?.text = "Status: batas umur candle $title " + if (enabled) "aktif" else "nonaktif"
+            }.apply { tag = "ageToggle_$tf" }
+            val ageValue = actionButton("UMUR CANDLE: 45 DETIK") {
+                val input = EditText(this@MainActivity).apply {
+                    inputType = InputType.TYPE_CLASS_NUMBER
+                    setText(validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, 59).toString())
+                    setSelection(text.length); hint = "1–59"
+                }
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Batas umur candle $title")
+                    .setMessage("Candle sementara dimasukkan ke analisis jika umurnya mencapai batas ini. Masukkan 1–59 detik.")
+                    .setView(input).setNegativeButton("Batal", null)
+                    .setPositiveButton("Simpan") { _, _ ->
+                        val value = input.text.toString().toIntOrNull()
+                        if (value == null || value !in 1..59) statusView?.text = "Status: batas umur harus 1–59 detik"
+                        else {
+                            validityPrefs.edit().putInt("candle_age_seconds_$tf", value).apply()
+                            refresh()
+                            statusView?.text = "Status: umur candle $title disimpan $value detik"
+                        }
+                    }.show()
+            }.apply { tag = "ageValue_$tf" }
+            val expiryToggle = actionButton("BATAS KEDALUWARSA: ON") {
+                val enabled = !validityPrefs.getBoolean("expiry_enabled_$tf", true)
+                validityPrefs.edit().putBoolean("expiry_enabled_$tf", enabled).apply()
+                refresh()
+                statusView?.text = "Status: batas kedaluwarsa $title " + if (enabled) "aktif" else "nonaktif"
+            }.apply { tag = "expiryToggle_$tf" }
+            val expiryValue = actionButton("KEDALUWARSA: 10 DETIK") {
+                val input = EditText(this@MainActivity).apply {
+                    inputType = InputType.TYPE_CLASS_NUMBER
+                    setText(validityPrefs.getInt("expiry_seconds_$tf", 10).coerceIn(1, 59).toString())
+                    setSelection(text.length); hint = "1–59"
+                }
+                android.app.AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Batas kedaluwarsa sinyal $title")
+                    .setMessage("Sinyal BUY/SELL ditandai KEDALUWARSA saat timer EXP tersisa sebanyak atau kurang dari batas ini. Durasi EXP tetap 60 detik. Masukkan 1–59 detik.")
+                    .setView(input).setNegativeButton("Batal", null)
+                    .setPositiveButton("Simpan") { _, _ ->
+                        val value = input.text.toString().toIntOrNull()
+                        if (value == null || value !in 1..59) statusView?.text = "Status: batas kedaluwarsa harus 1–59 detik"
+                        else {
+                            validityPrefs.edit().putInt("expiry_seconds_$tf", value).apply()
+                            refresh()
+                            statusView?.text = "Status: kedaluwarsa $title disimpan $value detik"
+                        }
+                    }.show()
+            }.apply { tag = "expiryValue_$tf" }
+            controls.addView(ageToggle)
+            controls.addView(ageValue)
+            controls.addView(expiryToggle)
+            controls.addView(expiryValue)
+            refresh()
+            menu.setOnClickListener {
+                val show = controls.visibility != android.view.View.VISIBLE
+                controls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+                menu.text = if (show) "TUTUP PENGATURAN $title  ▴" else "PENGATURAN $title  ▾"
+            }
+            validitySection.addView(menu)
+            validitySection.addView(controls)
+        }
+        addTimeframeValidityDropdown("m1", "M1")
+        addTimeframeValidityDropdown("m5", "M5")
         validitySection.addView(label(
-            "Default: kedaluwarsa ON 10 detik; umur candle ON 45 detik. Pengaturan diterapkan pada SCAN berikutnya dan tersimpan otomatis.",
+            "Pengaturan M1 dan M5 tersimpan terpisah. Default masing-masing: umur candle ON 45 detik; kedaluwarsa ON 10 detik. Durasi EXP tetap 1 menit. Perubahan berlaku pada SCAN berikutnya.",
             11, muted
         ))
         body.addView(validitySection)
