@@ -107,6 +107,7 @@ class OverlayService : Service() {
     private var pendingMarket = ""
     private var pendingPayout = ""
     private var pendingEntryPrice: Double? = null
+    private var pendingEntryStartAt = 0L
     private var pendingExpiryAt = 0L
     private var pendingManualReady = false
     private var pendingOutcomeRecorded = false
@@ -927,15 +928,22 @@ class OverlayService : Service() {
         val period = if (useM5) 300 else 60
         val usePhoneCycle = useM5 || useM1
         val buy = if (usePhoneCycle) phoneCycleRemainingSeconds(period) else accessibilityBuy
-        val expiry = if (usePhoneCycle) {
-            // Masa EXP 60 detik dihitung dari awal candle pada jam perangkat.
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val pendingExpiryLabel = when {
+            pendingSignal != "BUY" && pendingSignal != "SELL" -> null
+            pendingEntryStartAt > nowElapsed -> "menunggu entry"
+            pendingExpiryAt > nowElapsed -> formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())
+            else -> "00:00"
+        }
+        val expiry = if (pendingExpiryLabel != null) null else if (usePhoneCycle) {
+            // Tampilan timer umum tetap mengikuti siklus perangkat.
             val elapsedInCycle = period - phoneCycleRemainingSeconds(period)
             (60 - elapsedInCycle).coerceAtLeast(0)
         } else accessibilityExpiry
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
         val age = accessibilityBuy?.let { Math.floorMod(30 - it, 60) }
         marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
-        timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+        timingTextView?.text = if (pendingExpiryLabel != null) "${clock(buy)} / $pendingExpiryLabel" else if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 3000L
@@ -1470,7 +1478,11 @@ class OverlayService : Service() {
         val factors = factorValueViews.keys.associateWith { name ->
             FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
         }
-        val expiryAt = parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+        val expiryAt = if (result.signal == "BUY" || result.signal == "SELL") {
+            pendingExpiryAt
+        } else {
+            parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+        }
         lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, currentTimerSeconds(buyTimerBase)?.let(::formatTimer) ?: "tidak terbaca", currentTimerSeconds(expiryTimerBase)?.let(::formatTimer) ?: "tidak terbaca"))
         Log.i("BotStockityResultState", "saved scanId=$lastScanId expiryAt=$expiryAt factors=${factors.size}")
     }
@@ -1640,8 +1652,16 @@ class OverlayService : Service() {
             pendingMarket = market
             pendingPayout = payout
             pendingEntryPrice = lastScanPrice
-            val expirySeconds = parseTimerSeconds(scanExpiryTime)
-            pendingExpiryAt = expirySeconds?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+            // EXP dimulai pada pembukaan candle entry berikutnya, bukan saat SCAN/sinyal muncul.
+            // M1/M5 mengikuti batas siklus jam perangkat; durasi EXP tetap 1 menit.
+            val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+            val periodSeconds = if (prefs.getBoolean("enabled_m5", false)) 300 else 60
+            val nowWall = System.currentTimeMillis()
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val remainder = Math.floorMod(nowWall / 1000L, periodSeconds.toLong()).toInt()
+            val secondsToEntry = if (remainder == 0) 0 else periodSeconds - remainder
+            pendingEntryStartAt = nowElapsed + secondsToEntry * 1000L
+            pendingExpiryAt = pendingEntryStartAt + 60_000L
             pendingManualReady = false
             pendingOutcomeRecorded = false
         }
@@ -1715,10 +1735,12 @@ class OverlayService : Service() {
                 addView(text("Hasil terakhir: $lastOutcomeDisplay", 12, GREEN))
             }
             if (pendingSignal != null) {
+                val nowElapsed = SystemClock.elapsedRealtime()
                 val expiryStatus = when {
-                    pendingManualReady -> "Expiry selesai. Catat hasil manual:"
-                    pendingExpiryAt <= 0L -> "Timer expiry tidak terbaca. Konfirmasi setelah expiry selesai."
-                    else -> "Menunggu expiry untuk $pendingSignal."
+                    pendingManualReady -> "EXP selesai. Catat hasil manual:"
+                    pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
+                    pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
+                    else -> "EXP selesai. Catat hasil manual:"
                 }
                 addView(text(expiryStatus, 12, CYAN))
                 if (pendingExpiryAt <= 0L && !pendingManualReady) {
