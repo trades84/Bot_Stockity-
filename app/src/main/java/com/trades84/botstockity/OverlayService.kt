@@ -511,9 +511,13 @@ class OverlayService : Service() {
                                 capturedHeight = original.height
                                 lastBitmapWidth = original.width
                                 lastBitmapHeight = original.height
-                                val saved = saveCaptureToGallery(original)
-                                if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
-                                else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
+                                if (captureSavingEnabled()) {
+                                    val saved = saveCaptureToGallery(original)
+                                    if (saved.first == null) lastCaptureFile = "Galeri gagal: ${saved.second ?: "tidak diketahui"}"
+                                    else lastCaptureFile = "Pictures/BotStockity/${saved.first!!}"
+                                } else {
+                                    lastCaptureFile = "Tidak disimpan (pengaturan OFF)"
+                                }
 
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
@@ -604,11 +608,15 @@ class OverlayService : Service() {
                                     val annotated = detection.annotated
                                     detectionBitmap?.takeUnless { it.isRecycled }?.recycle()
                                     detectionBitmap = annotated.copy(Bitmap.Config.ARGB_8888, false)
-                                    val evidenceSaved = saveDetectionToGallery(annotated)
-                                    detectionFile = if (evidenceSaved.first != null) {
-                                        "Pictures/BotStockity/${evidenceSaved.first}"
+                                    if (captureSavingEnabled()) {
+                                        val evidenceSaved = saveDetectionToGallery(annotated)
+                                        detectionFile = if (evidenceSaved.first != null) {
+                                            "Pictures/BotStockity/${evidenceSaved.first}"
+                                        } else {
+                                            "Gagal simpan bukti: ${evidenceSaved.second ?: "tidak diketahui"}"
+                                        }
                                     } else {
-                                        "Gagal simpan bukti: ${evidenceSaved.second ?: "tidak diketahui"}"
+                                        detectionFile = "Tidak disimpan (pengaturan OFF)"
                                     }
                                     resultBitmap = annotated
                                     original.recycle()
@@ -996,6 +1004,9 @@ class OverlayService : Service() {
         if (variance < 2.0) return "gambar hampir seragam/kosong (variasi ${"%.1f".format(variance)})"
         return null
     }
+
+    private fun captureSavingEnabled(): Boolean =
+        getSharedPreferences("capture_settings", MODE_PRIVATE).getBoolean("save_capture_images", false)
 
     private fun saveCaptureToGallery(bitmap: Bitmap): Pair<String?, String?> {
         if (Build.VERSION.SDK_INT < 29) return null to "penyimpanan Galeri tanpa izin tambahan memerlukan Android 10+"
