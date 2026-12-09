@@ -716,7 +716,8 @@ class OverlayService : Service() {
                 includeFontPadding = false
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 setPadding(0, 0, 0, 0)
-                maxLines = 1
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f).apply {
                 topMargin = dp(1)
@@ -1172,7 +1173,13 @@ class OverlayService : Service() {
             val result = lastStage6Result
             when {
                 lastScanDisplayState.expired || result == null || result.signal == "WAIT" -> {
-                    text = "WAIT"
+                    val waitReason = result?.waitReason?.trim()?.takeIf { it.isNotBlank() }
+                        ?: lastAnalysis?.takeIf { !it.filterPassed }?.filterReason
+                    text = if (result != null && !lastScanDisplayState.expired && !waitReason.isNullOrBlank()) {
+                        "WAIT • $waitReason"
+                    } else {
+                        "WAIT"
+                    }
                     setTextColor(Color.rgb(242, 201, 76))
                 }
                 result.signal == "BUY" -> {
