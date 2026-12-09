@@ -908,10 +908,21 @@ class OverlayService : Service() {
             return
         }
         val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
-        val buy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
-        val expiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
+        val accessibilityBuy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
+        val accessibilityExpiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
+        val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val useM5 = prefs.getBoolean("enabled_m5", false)
+        val useM1 = prefs.getBoolean("enabled", false)
+        val period = if (useM5) 300 else 60
+        val usePhoneCycle = useM5 || useM1
+        val buy = if (usePhoneCycle) phoneCycleRemainingSeconds(period) else accessibilityBuy
+        val expiry = if (usePhoneCycle) {
+            // Masa EXP 60 detik dihitung dari awal candle pada jam perangkat.
+            val elapsedInCycle = period - phoneCycleRemainingSeconds(period)
+            (60 - elapsedInCycle).coerceAtLeast(0)
+        } else accessibilityExpiry
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val age = buy?.let { Math.floorMod(30 - it, 60) }
+        val age = accessibilityBuy?.let { Math.floorMod(30 - it, 60) }
         marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         timingTextView?.text = if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
@@ -1081,8 +1092,10 @@ class OverlayService : Service() {
         val targetSecond = prefs.getInt(if (m5) "scan_second_m5" else "scan_second", 40).coerceIn(1, 59)
         val remaining = phoneCycleRemainingSeconds(if (m5) 300 else 60)
         // Pemicu berada pada detik target di bagian akhir siklus M1/M5.
-        val triggerSecond = remaining % 60
-        if (triggerSecond !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
+        // Nilai detik Dashboard adalah sisa waktu menuju batas candle mode terpilih.
+        // M1: 00:40 berarti 40 detik menuju candle M1 baru.
+        // M5: 00:40 berarti 40 detik menuju candle M5 baru (bukan setiap menit di dalam M5).
+        if (remaining !in (targetSecond - 2).coerceAtLeast(0)..targetSecond) return
         val now = SystemClock.elapsedRealtime()
         val minimumGap = if (m5) 290000L else 55000L
         if (now - lastAutoScanAttemptAt < minimumGap) return
