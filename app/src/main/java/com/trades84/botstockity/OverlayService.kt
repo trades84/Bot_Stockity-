@@ -1693,6 +1693,15 @@ class OverlayService : Service() {
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
+            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
+            if (file.exists() && file.length() > 0L) {
+                val existingCsv = file.readText(Charsets.UTF_8)
+                val firstLine = existingCsv.substringBefore("\\n")
+                if (!firstLine.contains("candleAgePhoneSeconds")) {
+                    val migratedCsv = firstLine + addedCsvColumns + existingCsv.removePrefix(firstLine)
+                    file.writeText(migratedCsv, Charsets.UTF_8)
+                }
+            }
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
                     it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan")
