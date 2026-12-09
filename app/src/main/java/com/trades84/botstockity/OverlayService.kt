@@ -146,6 +146,22 @@ class OverlayService : Service() {
     private var lastBuyTimerArgument = "tidak terbaca"
     private var lastExpiryTimerArgument = "tidak terbaca"
     private lateinit var handler: Handler
+    private var lastRenderedCountdown = ""
+    // Countdown UI dipisahkan dari pekerjaan timer/Auto Scan agar refresh berat
+    // tidak menggeser pembaruan angka di panel mini.
+    private val countdownTick = object : Runnable {
+        override fun run() {
+            val label = compactCountdownLabel()
+            if (label != lastRenderedCountdown) {
+                compactCountdownTextView?.text = label
+                lastRenderedCountdown = label
+            }
+            val now = System.currentTimeMillis()
+            val delayToNextSecond = 1000L - Math.floorMod(now, 1000L)
+            handler.postDelayed(this, delayToNextSecond.coerceIn(50L, 1000L))
+        }
+    }
+
     private val timerTick = object : Runnable {
         override fun run() {
             updateMarketFreshness()
@@ -153,7 +169,6 @@ class OverlayService : Service() {
             checkPendingSignalExpiry()
             checkAutoScanSchedule()
             refreshLastScanDisplayAge()
-            if (!expanded) refreshCompactBar()
             handler.postDelayed(this, 1000L)
         }
     }
@@ -217,6 +232,7 @@ class OverlayService : Service() {
         }
         render()
         handler.post(timerTick)
+        handler.post(countdownTick)
     }
 
     private fun render() {
@@ -1099,7 +1115,9 @@ class OverlayService : Service() {
         return "$mode • ${formatTimer(remaining)}"
     }
     private fun refreshCompactBar() {
-        compactCountdownTextView?.text = compactCountdownLabel()
+        val countdown = compactCountdownLabel()
+        compactCountdownTextView?.text = countdown
+        lastRenderedCountdown = countdown
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
             setTextColor(MUTED)
@@ -1929,6 +1947,7 @@ class OverlayService : Service() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
         handler.removeCallbacks(timerTick)
+        handler.removeCallbacks(countdownTick)
         try { signalToneGenerator?.release() } catch (_: Exception) {}
         signalToneGenerator = null
         super.onDestroy()
