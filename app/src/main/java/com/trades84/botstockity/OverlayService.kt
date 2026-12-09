@@ -907,16 +907,27 @@ class OverlayService : Service() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
         statusTextView?.text = marketStatusLabel()
-        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+        if (!isLastScanDisplayExpired()) {
+            marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+        } else {
+            showExpiredMarketFilterState()
+        }
         timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
         refreshMarketFilterTimers()
     }
 
     private fun refreshMarketFilterTimers() {
-        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
-        if (!marketActive) {
+        val scanExpired = isLastScanDisplayExpired()
+        if (scanExpired) {
+            showExpiredMarketFilterState()
+        } else {
             marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
-            marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, null, false)
+        }
+        if (!marketActive) {
+            if (!scanExpired) {
+                marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+                marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, null, false)
+            }
             return
         }
         val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
@@ -942,7 +953,9 @@ class OverlayService : Service() {
         } else accessibilityExpiry
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
         val age = accessibilityBuy?.let { Math.floorMod(30 - it, 60) }
-        marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
+        if (!scanExpired) {
+            marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
+        }
         timingTextView?.text = if (pendingExpiryLabel != null) "${clock(buy)} / $pendingExpiryLabel" else if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
 
@@ -958,7 +971,8 @@ class OverlayService : Service() {
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
         if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
-        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+        if (isLastScanDisplayExpired()) showExpiredMarketFilterState()
+        else marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
     }
 
     private fun validateCaptureBitmap(bitmap: Bitmap): String? {
@@ -1518,6 +1532,16 @@ class OverlayService : Service() {
         captureBitmap?.takeUnless { it.isRecycled }?.recycle(); captureBitmap = null
         bindCaptureResult()
         refreshCompactBar()
+    }
+
+    private fun isLastScanDisplayExpired(): Boolean {
+        lastScanDisplayState.current(SystemClock.elapsedRealtime())
+        return lastScanDisplayState.expired
+    }
+
+    private fun showExpiredMarketFilterState() {
+        marketFilterViews["status"]?.text = "Hasil kedaluwarsa"
+        marketFilterViews["candle"]?.text = "Silakan SCAN ulang"
     }
 
     private fun showExpiredScanState() {
