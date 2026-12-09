@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -52,17 +53,33 @@ class UpdateManager(private val activity: Activity) {
     private fun checkForUpdate(showResult: Boolean) {
         executor.execute {
             try {
-                val connection = URL(LATEST_RELEASE_URL).openConnection() as HttpURLConnection
+                val connection = URL(RELEASES_URL).openConnection() as HttpURLConnection
                 connection.requestMethod = "GET"
                 connection.connectTimeout = 12000
                 connection.readTimeout = 12000
                 connection.setRequestProperty("Accept", "application/vnd.github+json")
                 connection.setRequestProperty("User-Agent", "Bot-Stockity-Android")
-                val release = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
                 connection.disconnect()
 
-                val tag = release.optString("tag_name")
-                val assets = release.optJSONArray("assets") ?: throw IllegalStateException("Release belum memiliki APK")
+                // Jangan bergantung pada /releases/latest: urutan publikasi release
+                // dapat membuat versi bernomor lebih rendah ditandai Latest.
+                var release: JSONObject? = null
+                var latestVersion = ""
+                for (i in 0 until releases.length()) {
+                    val candidate = releases.optJSONObject(i) ?: continue
+                    if (candidate.optBoolean("draft", false) || candidate.optBoolean("prerelease", false)) continue
+                    val candidateTag = candidate.optString("tag_name")
+                    val candidateVersion = candidateTag.removePrefix("v").substringBefore("-")
+                    if (candidateVersion.isBlank()) continue
+                    if (release == null || compareVersions(candidateVersion, latestVersion) > 0) {
+                        release = candidate
+                        latestVersion = candidateVersion
+                    }
+                }
+                val selectedRelease = release ?: throw IllegalStateException("Belum ada release stabil")
+                val tag = selectedRelease.optString("tag_name")
+                val assets = selectedRelease.optJSONArray("assets") ?: throw IllegalStateException("Release belum memiliki APK")
                 var apkUrl: String? = null
                 var apkName = "Bot-Stockity-update.apk"
                 for (i in 0 until assets.length()) {
@@ -151,7 +168,7 @@ class UpdateManager(private val activity: Activity) {
     }
 
     companion object {
-        private const val LATEST_RELEASE_URL = "https://api.github.com/repos/trades84/Bot_Stockity-/releases/latest"
+        private const val RELEASES_URL = "https://api.github.com/repos/trades84/Bot_Stockity-/releases?per_page=20"
         private const val KEY_DOWNLOAD_ID = "download_id"
     }
 }
