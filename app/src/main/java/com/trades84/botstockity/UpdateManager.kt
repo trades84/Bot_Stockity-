@@ -259,9 +259,7 @@ class UpdateManager(private val activity: Activity) {
                 showDownloadError("File APK tidak ditemukan.")
                 return
             }
-            val info = activity.packageManager.getPackageArchiveInfo(apkUriPathNotAvailable(), 0)
-            // DownloadManager content URIs cannot be passed to getPackageArchiveInfo as a filesystem path.
-            // Validate the downloaded file through its app-specific destination instead.
+            // Validate the downloaded file through its app-specific destination.
             val file = java.io.File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), prefs.getString(KEY_DOWNLOAD_NAME, "") ?: "")
             val archiveInfo = if (file.isFile && file.length() > 0L) activity.packageManager.getPackageArchiveInfo(file.absolutePath, 0) else null
             if (archiveInfo == null || archiveInfo.packageName != activity.packageName || archiveInfo.longVersionCode <= activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode) {
@@ -281,7 +279,6 @@ class UpdateManager(private val activity: Activity) {
         }
     }
 
-    private fun apkUriPathNotAvailable(): String = ""
 
     private fun showDownloadError(message: String) {
         stopProgressPolling()
