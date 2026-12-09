@@ -143,6 +143,7 @@ class OverlayService : Service() {
     // Simpan hasil Stage 5C agar kartu tetap terisi setelah panel mini dibuka kembali.
     private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
     private var lastTemporaryAgeAtScan: Int? = null
+    private var lastScanCandlePeriodSeconds: Int = 60
     private var lastTimerReadableAtScan = false
     private var lastBuyTimerArgument = "tidak terbaca"
     private var lastExpiryTimerArgument = "tidak terbaca"
@@ -332,7 +333,7 @@ class OverlayService : Service() {
             addWeightedCard(body, factorCard, 3.0f, gap)
             val buySeconds = parseTimerSeconds(buyTime)
             val expirySeconds = parseTimerSeconds(expiryTime)
-            val liveAge = buySeconds?.let { Math.floorMod(30 - it, 60) }
+            val liveAge = buySeconds?.let { Math.floorMod(activeCandlePeriodSeconds() - 30 - it, activeCandlePeriodSeconds()) }
             val marketFilter = card("MARKET FILTER").apply {
                 addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel()))
                     .also { marketFilterViews["status"] = it }
@@ -342,7 +343,7 @@ class OverlayService : Service() {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
                     val currentExpiry = currentTimerSeconds(expiryTimerBase)
-                    val currentAge = currentBuy?.let { Math.floorMod(30 - it, 60) }
+                    val currentAge = currentBuy?.let { Math.floorMod(activeCandlePeriodSeconds() - 30 - it, activeCandlePeriodSeconds()) }
                     val message = buildString {
                         append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
                         append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
@@ -445,7 +446,8 @@ class OverlayService : Service() {
                     scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
-                    lastTemporaryAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(30 - it, 60) }
+                    lastScanCandlePeriodSeconds = activeCandlePeriodSeconds()
+                    lastTemporaryAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(lastScanCandlePeriodSeconds - 30 - it, lastScanCandlePeriodSeconds) }
                     lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
                     val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
                     lastScanPriceText = if (priceFresh) latestPriceText else ""
@@ -525,7 +527,7 @@ class OverlayService : Service() {
                                 val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
-                                    if (nodeBoundsValid) "node" else "proporsi")
+                                    if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds)
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
                                 lastBoundaryOriginalTop = detection.originalChartTop
@@ -547,7 +549,7 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds", 45).coerceIn(1, 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit)
+                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds)
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
@@ -967,7 +969,8 @@ class OverlayService : Service() {
             (60 - elapsedInCycle).coerceAtLeast(0)
         } else accessibilityExpiry
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val age = accessibilityBuy?.let { Math.floorMod(30 - it, 60) }
+        val livePeriodSeconds = activeCandlePeriodSeconds()
+        val age = accessibilityBuy?.let { Math.floorMod(livePeriodSeconds - 30 - it, livePeriodSeconds) }
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
@@ -1359,6 +1362,9 @@ class OverlayService : Service() {
         return (base - elapsed).coerceAtLeast(0)
     }
 
+    private fun activeCandlePeriodSeconds(): Int =
+        if (getSharedPreferences("auto_scan_settings", MODE_PRIVATE).getBoolean("enabled_m5", false)) 300 else 60
+
     private fun formatTimer(seconds: Int): String = "%02d:%02d".format(seconds / 60, seconds % 60)
 
     private fun compactFilterStatus(result: MarketAnalysisResult?, fallback: String): String {
@@ -1428,7 +1434,9 @@ class OverlayService : Service() {
             put("temporaryAgeLimitEnabled", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("candle_age_enabled", true))
             put("signalExpiryCutoffEnabled", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("expiry_enabled", true))
             put("signalExpiryCutoffSeconds", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("expiry_seconds", 10).coerceIn(1, 59))
-            put("temporaryAgeFormula", "(30 - buyTimerSeconds) mod 60")
+            put("candlePeriodSeconds", lastScanCandlePeriodSeconds)
+            put("timeframeAtScan", if (lastScanCandlePeriodSeconds == 300) "M5" else "M1")
+            put("temporaryAgeFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds")
             put("temporaryThresholdSeconds", 45)
         })
         root.put("temporaryCandleDecision", JSONObject().apply {
