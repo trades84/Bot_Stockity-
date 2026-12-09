@@ -542,7 +542,13 @@ class OverlayService : Service() {
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
                                 val factorStartedAt = SystemClock.elapsedRealtime()
-                                lastAnalysis = MarketAnalysis.evaluate(factorCandles, detection.timerReadable, scanBuyTime)
+                                val candleAgePrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
+                                val candleAgeLimit = if (candleAgePrefs.getBoolean("candle_age_enabled", true))
+                                    candleAgePrefs.getInt("candle_age_seconds", 45).coerceIn(1, 59) else 0
+                                lastAnalysis = MarketAnalysis.evaluate(
+                                    factorCandles, detection.timerReadable, scanBuyTime,
+                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit)
+                                )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
@@ -1418,6 +1424,10 @@ class OverlayService : Service() {
             put("buySecondsAtScan", parseTimerSeconds(scanBuyTime) ?: JSONObject.NULL)
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
             put("temporaryAgeSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
+            put("temporaryAgeLimitSeconds", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds", 45).coerceIn(1, 59))
+            put("temporaryAgeLimitEnabled", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("candle_age_enabled", true))
+            put("signalExpiryCutoffEnabled", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("expiry_enabled", true))
+            put("signalExpiryCutoffSeconds", getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("expiry_seconds", 10).coerceIn(1, 59))
             put("temporaryAgeFormula", "(30 - buyTimerSeconds) mod 60")
             put("temporaryThresholdSeconds", 45)
         })
@@ -1427,7 +1437,13 @@ class OverlayService : Service() {
             put("ageSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("included", temporaryIncluded)
             put("decision", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
-            put("reason", when { temporaryIndex == null -> "tidak ada candle sementara"; lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"; temporaryIncluded -> "umur >= 45 detik"; else -> "umur < 45 detik" })
+            put("reason", when {
+                temporaryIndex == null -> "tidak ada candle sementara"
+                lastAnalysis?.candleAgeSeconds == null -> "timer tidak terbaca"
+                !getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getBoolean("candle_age_enabled", true) -> "batas umur OFF: candle sementara diikutkan"
+                temporaryIncluded -> "umur >= ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds", 45).coerceIn(1, 59)} detik"
+                else -> "umur < ${getSharedPreferences("signal_validity_settings", MODE_PRIVATE).getInt("candle_age_seconds", 45).coerceIn(1, 59)} detik"
+            })
         })
         root.put("jumlahCandleDipakai", JSONObject().apply { put("detected", lastDetectedCandles.size); put("filterClipped", lastFactorCandleIndices.size); put("trend", lastAnalysis?.candleCount ?: 0); put("momentum", lastAnalysis?.candleCount ?: 0); put("priceAction", lastStage5BDiagnostics["priceActionCandleCount"] ?: 0); put("supportResistance", lastStage5BDiagnostics["supportResistanceCandleCount"] ?: 0); put("candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("candleCount") ?: 0); put("bollingerEma", usableFactorIndices.size) })
         root.put("factorInputIndices", JSONObject().apply {
@@ -1525,7 +1541,11 @@ class OverlayService : Service() {
             FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
         }
         val expiryAt = if (result.signal == "BUY" || result.signal == "SELL") {
-            pendingExpiryAt
+            val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
+            val cutoffEnabled = validityPrefs.getBoolean("expiry_enabled", true)
+            val cutoffSeconds = validityPrefs.getInt("expiry_seconds", 10).coerceIn(1, 59)
+            if (cutoffEnabled && pendingExpiryAt > 0L) pendingExpiryAt - cutoffSeconds * 1000L
+            else pendingExpiryAt
         } else {
             parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
         }
