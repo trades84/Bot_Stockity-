@@ -44,7 +44,7 @@ class MarketAnalysisTest {
             val original = (0 until 40).map { p += rnd.nextDouble(-1.5, 1.5); p }
             original.map { 400.0 - it }
         } else series(kind)
-        return MarketAnalysis.evaluate(candles(data, spacing, scale), true, "00:40")
+        return MarketAnalysis.evaluate(candles(data, spacing, scale), true, "00:40", MarketAnalysis.Config(phoneCandleAgeSeconds = 50))
     }
 
     @Test fun syntheticPixelSeriesAndInvariance() {
@@ -87,7 +87,7 @@ class MarketAnalysisTest {
                 price += random.nextDouble(-1.5, 1.5)
                 price
             }
-            MarketAnalysis.evaluate(candles(prices), true, "00:40").momentum!!.strength
+            MarketAnalysis.evaluate(candles(prices), true, "00:40", MarketAnalysis.Config(phoneCandleAgeSeconds = 50)).momentum!!.strength
         }
         val absolute = strengths.map { kotlin.math.abs(it) }.sorted()
         val meanAbsolute = absolute.average()
@@ -104,11 +104,11 @@ class MarketAnalysisTest {
 
     @Test fun temporaryCandleUsesAgeRuleAndUnknownTimerIsNotGuessed() {
         val data = candles(series("naik"))
-        val included = MarketAnalysis.evaluate(data, true, "00:40")
-        val excluded = MarketAnalysis.evaluate(data, true, "00:20")
-        val unknown = MarketAnalysis.evaluate(data, false, "tidak terbaca")
+        val included = MarketAnalysis.evaluate(data, true, "00:40", MarketAnalysis.Config(phoneCandleAgeSeconds = 50))
+        val excluded = MarketAnalysis.evaluate(data, true, "00:20", MarketAnalysis.Config(phoneCandleAgeSeconds = 20))
+        val unknown = MarketAnalysis.evaluate(data, false, "tidak terbaca", MarketAnalysis.Config(phoneCandleAgeSeconds = null))
         assertTrue(included.candleCount == 40 && included.temporaryDecision.contains("ikut"))
         assertTrue(excluded.candleCount == 39 && excluded.temporaryDecision.contains("dibuang"))
-        assertTrue(unknown.candleAgeSeconds == null && unknown.filterReason == "timer tidak terbaca")
+        assertTrue(unknown.candleAgeSeconds == null && unknown.filterReason == "umur candle dari jam HP tidak tersedia")
     }
 }
