@@ -109,6 +109,6 @@ class MarketAnalysisTest {
         val unknown = MarketAnalysis.evaluate(data, false, "tidak terbaca", MarketAnalysis.Config(phoneCandleAgeSeconds = null))
         assertTrue(included.candleCount == 40 && included.temporaryDecision.contains("ikut"))
         assertTrue(excluded.candleCount == 39 && excluded.temporaryDecision.contains("dibuang"))
-        assertTrue(unknown.candleAgeSeconds == null && unknown.filterReason == "umur candle dari jam HP tidak tersedia")
+        assertTrue(unknown.candleAgeSeconds == null && unknown.filterReason == "timer tidak terbaca")
     }
 }
