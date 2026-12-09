@@ -36,10 +36,12 @@ class Stage6EngineTest {
     @Test fun waitWhenBuyTimerIsUnreadableOrTooShort() {
         val unreadable = Stage6Engine.evaluate(alignedBuy, true, null)
         assertEquals("Waktu beli tidak terbaca", unreadable.waitReason)
-        val short = Stage6Engine.evaluate(alignedBuy, true, 11)
-        assertEquals("Waktu beli tersisa kurang dari 30 detik", short.waitReason)
-        val boundary = Stage6Engine.evaluate(alignedBuy, true, 29)
+        val short = Stage6Engine.evaluate(alignedBuy, true, 9)
+        assertEquals("Waktu beli tersisa kurang dari 10 detik", short.waitReason)
+        val boundary = Stage6Engine.evaluate(alignedBuy, true, 9)
         assertEquals("WAIT", boundary.signal)
+        val atMinimum = Stage6Engine.evaluate(alignedBuy, true, 10)
+        assertEquals("BUY", atMinimum.signal)
         val ready = Stage6Engine.evaluate(alignedBuy, true, 30)
         assertEquals("BUY", ready.signal)
     }
