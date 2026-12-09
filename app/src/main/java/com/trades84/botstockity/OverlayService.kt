@@ -35,6 +35,8 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.widget.ImageView
 import java.io.File
 
@@ -66,6 +68,7 @@ class OverlayService : Service() {
     private var scanInProgress = false
     private var scanButtonView: View? = null
     private var lastAutoScanAttemptAt = 0L
+    private var signalToneGenerator: ToneGenerator? = null
     private var lastMarketReadAt = 0L
     private var lastScanDebug = "SCAN belum dijalankan"
     private var layoutAuditSummary = "Audit belum berjalan"
@@ -542,6 +545,7 @@ class OverlayService : Service() {
                                         signal = "WAIT", waitReason = "market/payout tidak valid saat SCAN"
                                     )
                                 }
+                                playSignalAlert(lastStage6Result!!.signal)
                                 updateSignalViews()
                                 recordSignalScan(stage6Strengths, lastStage6Result!!)
                                 factorMs = SystemClock.elapsedRealtime() - factorStartedAt
@@ -1484,6 +1488,21 @@ class OverlayService : Service() {
         signalReasonView?.text = "$reason • SCAN ${age} dtk lalu"
         refreshCompactBar()
     }
+    private fun playSignalAlert(signal: String) {
+        if (signal != "BUY" && signal != "SELL") return
+        val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        if (!prefs.getBoolean("signal_sound_enabled", true)) return
+        try {
+            if (signalToneGenerator == null) {
+                signalToneGenerator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+            }
+            val tone = if (signal == "BUY") ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP
+            signalToneGenerator?.startTone(tone, 450)
+        } catch (e: Exception) {
+            Log.w("BotStockitySignalSound", "Nada sinyal gagal diputar: ${e.message}")
+        }
+    }
+
     private fun updateSignalViews() {
         val r = lastStage6Result ?: return
         signalValueViews["SIGNAL"]?.text = r.signal
@@ -1910,6 +1929,8 @@ class OverlayService : Service() {
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
         handler.removeCallbacks(timerTick)
+        try { signalToneGenerator?.release() } catch (_: Exception) {}
+        signalToneGenerator = null
         super.onDestroy()
     }
 
