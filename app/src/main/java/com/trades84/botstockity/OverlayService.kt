@@ -418,6 +418,17 @@ class OverlayService : Service() {
                         return@setOnClickListener
                     }
                     if (!isEnabled || scanInProgress) return@setOnClickListener
+                    if (isAnalysisLocked()) {
+                        val remaining = ((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L)
+                            .coerceAtLeast(0L).toInt()
+                        val lockMessage = if (pendingExpiryAt > 0L) {
+                            "Hasil $pendingSignal masih dikunci sampai EXP selesai (${formatTimer(remaining)})."
+                        } else {
+                            "Hasil $pendingSignal masih dikunci. Timer EXP tidak terbaca; konfirmasi EXP selesai melalui dialog sinyal."
+                        }
+                        android.widget.Toast.makeText(this@OverlayService, lockMessage, android.widget.Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     // Freeze market/payout validation at the instant the user presses SCAN.
                     // The capture and analysis may take longer than the live-read freshness window.
                     val scanMarketName = market.trim()
@@ -1088,7 +1099,7 @@ class OverlayService : Service() {
         val m1 = prefs.getBoolean("enabled", false)
         if (!m1 && !m5) return
         if (!marketActive || !hasFreshMarketRead() || scanInProgress) return
-        if (pendingSignal != null && (pendingExpiryAt <= 0L || SystemClock.elapsedRealtime() < pendingExpiryAt)) return
+        if (isAnalysisLocked()) return
         val targetSecond = prefs.getInt(if (m5) "scan_second_m5" else "scan_second", 40).coerceIn(1, 59)
         val remaining = phoneCycleRemainingSeconds(if (m5) 300 else 60)
         // Pemicu berada pada detik target di bagian akhir siklus M1/M5.
@@ -1634,6 +1645,14 @@ class OverlayService : Service() {
             pendingManualReady = false
             pendingOutcomeRecorded = false
         }
+    }
+
+    private fun isAnalysisLocked(): Boolean {
+        if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
+        // Jika timer EXP tidak terbaca, pertahankan kunci sampai pengguna
+        // mengonfirmasi EXP selesai dari dialog sinyal.
+        if (pendingExpiryAt <= 0L) return true
+        return SystemClock.elapsedRealtime() < pendingExpiryAt
     }
 
     private fun checkPendingSignalExpiry() {
