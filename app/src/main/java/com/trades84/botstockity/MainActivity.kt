@@ -47,24 +47,34 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(20))
             setBackgroundColor(bg)
         }
-        body.addView(label("BOT STOCKITY", 24, cyan))
-        body.addView(label("Dashboard kontrol dan analisis Stockity", 14, muted))
-        body.addView(label("Kontrol aplikasi dan akses panel analisis", 14, muted))
-        statusView = label("Siap digunakan", 13, cyan)
-        body.addView(statusView)
-        body.addView(label("Versi " + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, muted))
-        body.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
-        body.addView(actionButton("AKTIFKAN IZIN OVERLAY") {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(12))
+        }
+        header.addView(label("BOT STOCKITY", 27, cyan))
+        header.addView(label("Dashboard kontrol dan analisis Stockity", 14, Color.rgb(205, 216, 230)))
+        statusView = label("●  SIAP DIGUNAKAN", 13, cyan)
+        header.addView(statusView)
+        header.addView(label("VERSI " + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, muted))
+        body.addView(header)
+
+        val updateSection = sectionBox("PEMBARUAN APLIKASI")
+        updateSection.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
+        body.addView(updateSection)
+
+        val accessSection = sectionBox("AKSES & IZIN APLIKASI")
+        accessSection.addView(actionButton("AKTIFKAN IZIN OVERLAY") {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + packageName)))
             } else {
-                statusView?.text = "Status: Izin overlay sudah aktif"
+                statusView?.text = "●  Izin overlay sudah aktif"
             }
         })
-        body.addView(actionButton("PENGATURAN ACCESSIBILITY") {
+        accessSection.addView(actionButton("PENGATURAN ACCESSIBILITY") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
+        body.addView(accessSection)
         val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         val autoSection = sectionBox("PENGATURAN AUTO SCAN")
         val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
@@ -90,15 +100,6 @@ class MainActivity : Activity() {
             refreshAutoButtons(); updateAutoModeStatus()
         }
         autoControls.addView(m1Toggle)
-        lateinit var soundToggle: Button
-        soundToggle = actionButton("SUARA SINYAL: ON") {
-            val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
-            autoPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
-            soundToggle.text = if (enabled) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
-            statusView?.text = if (enabled) "Status: Nada sinyal diaktifkan" else "Status: Nada sinyal dimatikan"
-        }
-        soundToggle.text = if (autoPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
-        autoControls.addView(soundToggle)
         autoControls.addView(actionButton("ATUR DETIK SCAN M1") {
             val input = EditText(this@MainActivity).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
@@ -137,6 +138,15 @@ class MainActivity : Activity() {
                     else { autoPrefs.edit().putInt("scan_second_m5", value).apply(); statusView?.text = "Status: Pemicu M5 disimpan pada 00:" + "%02d".format(value) }
                 }.show()
         })
+        lateinit var soundToggle: Button
+        soundToggle = actionButton("SUARA SINYAL: ON") {
+            val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
+            autoPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
+            soundToggle.text = if (enabled) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+            statusView?.text = if (enabled) "Status: Nada sinyal diaktifkan" else "Status: Nada sinyal dimatikan"
+        }
+        soundToggle.text = if (autoPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+        autoControls.addView(soundToggle)
         autoControls.addView(label("M1 mengikuti siklus M1. M5 mengikuti pergantian candle M5 dan masa berlaku sinyal 1 menit. Hanya satu mode dapat aktif. Countdown candle M5 belum tersedia pada pembaca saat ini; mode M5 belum memicu SCAN otomatis.", 11, muted))
         refreshAutoButtons()
         autoMenuButton.setOnClickListener {
@@ -147,7 +157,8 @@ class MainActivity : Activity() {
         autoSection.addView(autoMenuButton)
         autoSection.addView(autoControls)
         body.addView(autoSection)
-        body.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
+        val panelSection = sectionBox("PANEL ANALISIS")
+        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
             } else {
@@ -155,6 +166,7 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
+        body.addView(panelSection)
         body.layoutParams = android.view.ViewGroup.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -230,7 +242,7 @@ class MainActivity : Activity() {
 
     private fun sectionBox(title: String) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(12), dp(14), dp(14))
+        setPadding(dp(16), dp(14), dp(16), dp(16))
         background = GradientDrawable().apply {
             setColor(card)
             cornerRadius = dp(14).toFloat()
@@ -248,7 +260,7 @@ class MainActivity : Activity() {
         setBackgroundColor(Color.rgb(0, 115, 145))
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply {
-            topMargin = dp(8)
+            topMargin = dp(7)
         }
     }
 
