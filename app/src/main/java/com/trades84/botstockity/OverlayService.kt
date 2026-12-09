@@ -1695,11 +1695,17 @@ class OverlayService : Service() {
             val file = signalLogFile()
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
-                out.appendLine(Stage6Engine.csvRow(values))
+                val period = lastScanCandlePeriodSeconds
+                val phoneAge = lastTemporaryAgeAtScan?.toString() ?: ""
+                val stockityAge = lastStockityTimerAgeAtScan?.toString() ?: ""
+                val ageDifference = if (phoneAge.isNotBlank() && stockityAge.isNotBlank()) kotlin.math.abs(phoneAge.toInt() - stockityAge.toInt()).toString() else ""
+                val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
+                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
+                out.appendLine(Stage6Engine.csvRow(enrichedValues))
             }
         } catch (e: Exception) {
             Log.e("BotStockitySignalLog", "Gagal menulis CSV sinyal", e)
