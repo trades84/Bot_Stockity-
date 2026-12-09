@@ -451,9 +451,11 @@ class OverlayService : Service() {
                     lastScanStartedElapsed = scanStartedAt
                     scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
                     scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
-                    scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
                     lastScanCandlePeriodSeconds = activeCandlePeriodSeconds()
-                    lastTemporaryAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(lastScanCandlePeriodSeconds - 30 - it, lastScanCandlePeriodSeconds) }
+                    lastPhoneClockAtScanMillis = System.currentTimeMillis()
+                    lastTemporaryAgeAtScan = CandleAgeClock.ageSeconds(lastPhoneClockAtScanMillis!!, lastScanCandlePeriodSeconds)
+                    lastStockityTimerAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(lastScanCandlePeriodSeconds - 30 - it, lastScanCandlePeriodSeconds) }
+                    scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(lastPhoneClockAtScanMillis!!))
                     lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
                     val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
                     lastScanPriceText = if (priceFresh) latestPriceText else ""
@@ -533,7 +535,7 @@ class OverlayService : Service() {
                                 val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
-                                    if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds)
+                                    if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan)
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
                                 lastBoundaryOriginalTop = detection.originalChartTop
@@ -556,7 +558,7 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds_$scanTimeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds)
+                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan)
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
