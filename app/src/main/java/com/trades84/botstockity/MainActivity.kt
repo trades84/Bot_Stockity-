@@ -50,6 +50,10 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(20))
             setBackgroundColor(bg)
         }
+        val homeSections = mutableListOf<android.view.View>()
+        val analysisSections = mutableListOf<android.view.View>()
+        val historySections = mutableListOf<android.view.View>()
+        val settingsSections = mutableListOf<android.view.View>()
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(8), dp(4), dp(12))
@@ -59,11 +63,11 @@ class MainActivity : Activity() {
         statusView = label("●  SIAP DIGUNAKAN", 13, cyan)
         header.addView(statusView)
         header.addView(label("VERSI " + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, muted))
-        body.addView(header)
+        homeSections.add(header)
 
         val updateSection = sectionBox("PEMBARUAN APLIKASI")
         updateSection.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
-        body.addView(updateSection)
+        settingsSections.add(updateSection)
 
         val accessSection = sectionBox("AKSES & IZIN APLIKASI")
         accessSection.addView(actionButton("AKTIFKAN IZIN OVERLAY") {
@@ -77,7 +81,7 @@ class MainActivity : Activity() {
         accessSection.addView(actionButton("PENGATURAN ACCESSIBILITY") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
-        body.addView(accessSection)
+        settingsSections.add(accessSection)
         val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         val autoSection = sectionBox("PENGATURAN AUTO SCAN")
         val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
@@ -127,7 +131,7 @@ class MainActivity : Activity() {
         }
         autoSection.addView(autoMenuButton)
         autoSection.addView(autoControls)
-        body.addView(autoSection)
+        settingsSections.add(autoSection)
 
         val capturePrefs = getSharedPreferences("capture_settings", MODE_PRIVATE)
         val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
@@ -149,7 +153,7 @@ class MainActivity : Activity() {
             "OFF (default): gambar hanya dipakai sementara untuk analisis dan thumbnail. ON: gambar tangkapan asli dan bukti deteksi disimpan ke Pictures/BotStockity. Penyimpanan JSON/CSV tidak terpengaruh.",
             11, muted
         ))
-        body.addView(captureSection)
+        settingsSections.add(captureSection)
 
         val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
         // Migrasi satu kali: nilai pengaturan lama menjadi nilai awal M1 dan M5,
@@ -304,7 +308,7 @@ class MainActivity : Activity() {
             "Pengaturan M1 dan M5 tersimpan terpisah. Default masing-masing: umur candle ON 45 detik; kedaluwarsa ON 10 detik. Durasi EXP tetap 1 menit. Perubahan berlaku pada SCAN berikutnya.",
             11, muted
         ))
-        body.addView(validitySection)
+        settingsSections.add(validitySection)
 
         val panelSection = sectionBox("PANEL ANALISIS")
         panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
@@ -315,7 +319,7 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
-        body.addView(panelSection)
+        homeSections.add(panelSection)
         body.layoutParams = android.view.ViewGroup.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -328,11 +332,62 @@ class MainActivity : Activity() {
         performanceSection.addView(actionButton("BUKA ANALISIS PERFORMA") {
             startActivity(Intent(this@MainActivity, PerformanceAnalysisActivity::class.java))
         })
-        body.addView(performanceSection)
+        analysisSections.add(performanceSection)
 
+        val historySection = sectionBox("RIWAYAT SCAN & SINYAL")
+        historySection.addView(label(
+            "Lihat riwayat SCAN, hasil WIN/LOSS, SCORE, dan enam faktor melalui laporan performa.",
+            11, muted
+        ))
+        historySection.addView(actionButton("BUKA RIWAYAT SINYAL") {
+            startActivity(Intent(this@MainActivity, PerformanceAnalysisActivity::class.java))
+        })
+        historySections.add(historySection)
+
+        val pages = listOf(homeSections, analysisSections, historySections, settingsSections)
+        val navLabels = listOf("⌂\\nBERANDA", "▥\\nANALISIS", "◷\\nRIWAYAT", "⚙\\nPENGATURAN")
         scroll.addView(body)
-        val root = FrameLayout(this)
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val bottomNav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(7))
+            setBackgroundColor(Color.rgb(13, 23, 39))
+            elevation = dp(10).toFloat()
+        }
+        lateinit var navItems: List<TextView>
+        fun showPage(index: Int) {
+            body.removeAllViews()
+            pages[index].forEach { body.addView(it) }
+            navItems.forEachIndexed { itemIndex, item ->
+                val selected = itemIndex == index
+                item.setTextColor(if (selected) cyan else muted)
+                item.alpha = if (selected) 1f else 0.78f
+                item.setBackgroundColor(if (selected) Color.rgb(22, 48, 68) else Color.TRANSPARENT)
+            }
+            scroll.scrollTo(0, 0)
+        }
+        navItems = navLabels.mapIndexed { index, title ->
+            TextView(this).apply {
+                text = title
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                    setMargins(dp(2), 0, dp(2), 0)
+                }
+                setOnClickListener { showPage(index) }
+            }
+        }
+        navItems.forEach { bottomNav.addView(it) }
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(64)))
+        showPage(0)
+        setContentView(root)
         val splash = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
