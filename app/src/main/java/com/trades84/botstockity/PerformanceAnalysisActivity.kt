@@ -16,8 +16,6 @@ import android.app.AlertDialog
 import android.widget.TextView
 import android.widget.TableLayout
 import android.widget.TableRow
-import android.widget.TableLayout
-import android.widget.TableRow
 import android.widget.Toast
 import java.io.File
 import java.text.SimpleDateFormat
