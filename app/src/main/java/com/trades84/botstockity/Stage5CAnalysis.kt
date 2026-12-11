@@ -44,8 +44,8 @@ object Stage5CAnalysis {
   val detail="Pola: "+name+"\nKonteks 5 candle: "+context+"\nBody/rata-rata: "+fmt(bodyRatio)+"\nWick atas/rata-rata: "+fmt(uw/avg)+"\nWick bawah/rata-rata: "+fmt(lw/avg)+"\nStrength: "+fmt(s)+"\nDampak: "+fmt(s*.15/2)+"\nBobot: 15%"+if(temp)"\nCandle sementara: "+if(include)"ikut, dikali 0.7" else "dibuang" else ""
   return out(s,label,.15,detail,mapOf("pattern" to name,"context" to context,"bodyToAverage" to bodyRatio,"upperWickToAverage" to uw/avg,"lowerWickToAverage" to lw/avg,"temporaryIncluded" to include,"candleCount" to data.size,"strength" to s,"label" to label,"buy" to (50+s*50).toInt().coerceIn(0,100),"sell" to (100-(50+s*50).toInt().coerceIn(0,100)),"weight" to 0.15,"impact" to (s*0.15/2)))
  }
- fun bollingerEma(input:List<DetectedCandle>,age:Int?=null):Stage5CReading {
-  val hasTemporary=input.lastOrNull()?.temporary==true;val includeTemporary=hasTemporary&&age!=null&&age>=45
+ fun bollingerEma(input:List<DetectedCandle>,age:Int?=null,temporaryMinAgeSeconds:Int=45):Stage5CReading {
+  val hasTemporary=input.lastOrNull()?.temporary==true;val includeTemporary=hasTemporary&&age!=null&&age>=temporaryMinAgeSeconds.coerceAtLeast(0)
   val data=bars(input.filterIndexed{i,c->!(c.temporary&&i==input.lastIndex)||includeTemporary});val c=data.map{it.c}
   if(c.size<20)return out(0.0,"Belum cukup data",.10,"Bollinger 20 memerlukan 20 close",mapOf("candleCount" to data.size,"temporaryIncluded" to includeTemporary))
   fun band(i:Int):Triple<Double,Double,Double>{val w=c.subList(i-19,i+1);val m=w.average();val sd=sqrt(w.sumOf{(it-m)*(it-m)}/20.0);return Triple(m,m+2*sd,m-2*sd)}
