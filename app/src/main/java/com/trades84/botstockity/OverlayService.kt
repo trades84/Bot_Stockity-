@@ -35,6 +35,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Switch
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.ImageView
@@ -369,8 +370,32 @@ class OverlayService : Service() {
                             append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
-                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
-                        .setPositiveButton("Tutup", null).create()
+                    val filterPrefs = getSharedPreferences("market_filter_settings", MODE_PRIVATE)
+                    val sidewaysEnabled = filterPrefs.getBoolean("sideways_filter_enabled", true)
+                    val dialogContent = LinearLayout(this@OverlayService).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(20), dp(8), dp(20), dp(4))
+                    }
+                    val sidewaysSwitch = Switch(this@OverlayService).apply {
+                        text = "Filter sideways"
+                        textSize = 15f
+                        isChecked = sidewaysEnabled
+                    }
+                    dialogContent.addView(sidewaysSwitch, LinearLayout.LayoutParams(-1, -2))
+                    dialogContent.addView(text(message, 14, Color.DKGRAY), LinearLayout.LayoutParams(-1, -2).apply {
+                        topMargin = dp(10)
+                    })
+                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter")
+                        .setView(dialogContent).setPositiveButton("Tutup", null).create()
+                    sidewaysSwitch.setOnCheckedChangeListener { _, checked ->
+                        filterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
+                        android.widget.Toast.makeText(
+                            this@OverlayService,
+                            if (checked) "Filter sideways ON — berlaku pada SCAN berikutnya."
+                            else "Filter sideways OFF — berlaku pada SCAN berikutnya.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                     dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
                     dialog.show()
                 }
@@ -558,7 +583,13 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds_$scanTimeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan)
+                                    MarketAnalysis.Config(
+                                        temporaryMinAgeSeconds = candleAgeLimit,
+                                        candlePeriodSeconds = lastScanCandlePeriodSeconds,
+                                        phoneCandleAgeSeconds = lastTemporaryAgeAtScan,
+                                        sidewaysFilterEnabled = getSharedPreferences("market_filter_settings", MODE_PRIVATE)
+                                            .getBoolean("sideways_filter_enabled", true)
+                                    )
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
