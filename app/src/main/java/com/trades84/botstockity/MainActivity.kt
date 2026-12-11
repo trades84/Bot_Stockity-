@@ -21,6 +21,81 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.EditText
 import android.text.InputType
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.View
+
+
+private class DashboardNavIcon(context: Context, private val iconType: Int) : View(context) {
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private var active = false
+
+    fun setActive(value: Boolean) {
+        active = value
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val side = minOf(width, height).toFloat()
+        if (side <= 0f) return
+        val save = canvas.save()
+        canvas.translate((width - side) / 2f, (height - side) / 2f)
+        canvas.scale(side / 24f, side / 24f)
+        iconPaint.color = if (active) Color.rgb(57, 213, 229) else Color.rgb(154, 170, 189)
+        iconPaint.strokeWidth = 1.8f
+        when (iconType) {
+            0 -> {
+                val roof = Path().apply {
+                    moveTo(3.5f, 10.5f); lineTo(12f, 3.5f); lineTo(20.5f, 10.5f)
+                    moveTo(5.5f, 9.5f); lineTo(5.5f, 20f); lineTo(18.5f, 20f); lineTo(18.5f, 9.5f)
+                    moveTo(9.5f, 20f); lineTo(9.5f, 14f); lineTo(14.5f, 14f); lineTo(14.5f, 20f)
+                }
+                canvas.drawPath(roof, iconPaint)
+            }
+            1 -> {
+                canvas.drawLine(4f, 20f, 4f, 4f, iconPaint)
+                canvas.drawLine(4f, 20f, 21f, 20f, iconPaint)
+                canvas.drawRoundRect(7f, 12f, 10.5f, 18f, 1f, 1f, iconPaint)
+                canvas.drawRoundRect(12f, 8f, 15.5f, 18f, 1f, 1f, iconPaint)
+                canvas.drawRoundRect(17f, 4.5f, 20.5f, 18f, 1f, 1f, iconPaint)
+                val trend = Path().apply {
+                    moveTo(6.5f, 10f); lineTo(11f, 6.5f); lineTo(14f, 8f); lineTo(19.5f, 3.5f)
+                }
+                canvas.drawPath(trend, iconPaint)
+            }
+            2 -> {
+                canvas.drawArc(4f, 4f, 20f, 20f, 45f, 300f, false, iconPaint)
+                val arrow = Path().apply {
+                    moveTo(16.5f, 3.8f); lineTo(20.5f, 4.5f); lineTo(19.8f, 8.5f)
+                }
+                canvas.drawPath(arrow, iconPaint)
+                canvas.drawLine(12f, 7.5f, 12f, 12f, iconPaint)
+                canvas.drawLine(12f, 12f, 15.5f, 14.5f, iconPaint)
+            }
+            else -> {
+                canvas.drawCircle(12f, 12f, 3f, iconPaint)
+                val angles = floatArrayOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f)
+                angles.forEach { angle ->
+                    val radians = Math.toRadians(angle.toDouble())
+                    val x1 = (12f + kotlin.math.cos(radians).toFloat() * 6f)
+                    val y1 = (12f + kotlin.math.sin(radians).toFloat() * 6f)
+                    val x2 = (12f + kotlin.math.cos(radians).toFloat() * 8.5f)
+                    val y2 = (12f + kotlin.math.sin(radians).toFloat() * 8.5f)
+                    canvas.drawLine(x1, y1, x2, y2, iconPaint)
+                }
+                canvas.drawCircle(12f, 12f, 9.5f, iconPaint)
+            }
+        }
+        canvas.restoreToCount(save)
+    }
+}
 
 class MainActivity : Activity() {
     private val bg = Color.rgb(10, 17, 29)
@@ -345,7 +420,7 @@ class MainActivity : Activity() {
         historySections.add(historySection)
 
         val pages = listOf(homeSections, analysisSections, historySections, settingsSections)
-        val navLabels = listOf("⌂\nBERANDA", "▥\nANALISIS", "◷\nRIWAYAT", "⚙\nPENGATURAN")
+        val navLabels = listOf("BERANDA", "ANALISIS", "RIWAYAT", "PENGATURAN")
         scroll.addView(body)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -355,37 +430,59 @@ class MainActivity : Activity() {
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(5), dp(5), dp(7))
+            setPadding(dp(7), dp(5), dp(7), dp(7))
             setBackgroundColor(Color.rgb(13, 23, 39))
             elevation = dp(10).toFloat()
         }
-        lateinit var navItems: List<TextView>
+        lateinit var navItems: List<LinearLayout>
+        lateinit var navIcons: List<DashboardNavIcon>
         fun showPage(index: Int) {
             body.removeAllViews()
             pages[index].forEach { body.addView(it) }
             navItems.forEachIndexed { itemIndex, item ->
                 val selected = itemIndex == index
-                item.setTextColor(if (selected) cyan else muted)
-                item.alpha = if (selected) 1f else 0.78f
-                item.setBackgroundColor(if (selected) Color.rgb(22, 48, 68) else Color.TRANSPARENT)
+                item.setBackground(GradientDrawable().apply {
+                    setColor(if (selected) Color.rgb(22, 48, 68) else Color.TRANSPARENT)
+                    cornerRadius = dp(10).toFloat()
+                })
+                item.alpha = if (selected) 1f else 0.82f
+                navIcons[itemIndex].setActive(selected)
+                (item.getChildAt(1) as TextView).setTextColor(
+                    if (selected) cyan else Color.rgb(154, 170, 189)
+                )
             }
             scroll.scrollTo(0, 0)
         }
+        navIcons = navLabels.indices.map { index ->
+            DashboardNavIcon(this, index).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(25), dp(25))
+                contentDescription = navLabels[index]
+            }
+        }
         navItems = navLabels.mapIndexed { index, title ->
-            TextView(this).apply {
-                text = title
-                textSize = 10f
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                setLineSpacing(dp(2).toFloat(), 1f)
-                setPadding(dp(2), dp(8), dp(2), dp(8))
-                layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).apply {
+                setPadding(dp(3), dp(7), dp(3), dp(7))
+                layoutParams = LinearLayout.LayoutParams(0, dp(62), 1f).apply {
                     setMargins(dp(2), 0, dp(2), 0)
                 }
+                addView(navIcons[index])
+                addView(TextView(this@MainActivity).apply {
+                    text = title
+                    textSize = 9.5f
+                    letterSpacing = 0.015f
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(4), 0, 0)
+                    setTextColor(Color.rgb(154, 170, 189))
+                })
                 setOnClickListener { showPage(index) }
+                isClickable = true
+                isFocusable = true
             }
         }
         navItems.forEach { bottomNav.addView(it) }
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(64)))
+        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(70)))
         showPage(0)
         setContentView(root)
         val splash = LinearLayout(this).apply {
