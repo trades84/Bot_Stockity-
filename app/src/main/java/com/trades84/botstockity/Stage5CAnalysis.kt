@@ -11,9 +11,9 @@ object Stage5CAnalysis {
   B(-(c.topYPrecise.takeIf{it.isFinite()}?:c.topY.toDouble()),-(c.bottomYPrecise.takeIf{it.isFinite()}?:c.bottomY.toDouble()),-(c.openYPrecise.takeIf{it.isFinite()}?:c.openY.toDouble()),-(c.closeYPrecise.takeIf{it.isFinite()}?:c.closeY.toDouble()),c.temporary)
  }
  private fun out(s:Double,l:String,w:Double,d:String,m:Map<String,Any>)=Stage5CReading(s.coerceIn(-1.0,1.0),l,(50+s*50).toInt().coerceIn(0,100),100-(50+s*50).toInt().coerceIn(0,100),w,d,m)
- fun candlestick(input:List<DetectedCandle>,age:Int?):Stage5CReading {
+ fun candlestick(input:List<DetectedCandle>,age:Int?,temporaryMinAgeSeconds:Int=45):Stage5CReading {
   val temp=input.lastOrNull()?.temporary==true
-  val include=temp && age!=null && age>=45
+  val include=temp && age!=null && age>=temporaryMinAgeSeconds.coerceAtLeast(0)
   val data=bars(input.filterIndexed{i,c->!(c.temporary&&i==input.lastIndex)||include})
   if(data.size<3)return out(0.0,"Belum cukup candle",.15,"Minimal 3 candle",emptyMap())
   val last=data.last();val prev=data[data.lastIndex-1];val p3=data.takeLast(3)
