@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -25,6 +27,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import java.io.File
 
 
 private class DashboardNavIcon(context: Context, private val iconType: Int) : View(context) {
@@ -97,6 +100,12 @@ private class DashboardNavIcon(context: Context, private val iconType: Int) : Vi
     }
 }
 
+private data class DashboardSignalStats(
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val totalSignals: Int = 0
+)
+
 class MainActivity : Activity() {
     private val bg = Color.rgb(10, 17, 29)
     private val card = Color.rgb(22, 34, 52)
@@ -104,6 +113,12 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(155, 170, 190)
     private var statusView: TextView? = null
     private lateinit var updateManager: UpdateManager
+    private val dashboardHandler = Handler(Looper.getMainLooper())
+    private var dashboardStatsRunnable: Runnable? = null
+    private var dashboardWinValue: TextView? = null
+    private var dashboardLossValue: TextView? = null
+    private var dashboardTotalValue: TextView? = null
+    private var dashboardWinRateValue: TextView? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -139,6 +154,70 @@ class MainActivity : Activity() {
         header.addView(statusView)
         header.addView(label("VERSI " + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, muted))
         homeSections.add(header)
+
+        val statsSection = sectionBox("STATISTIK SINYAL")
+        val resultCards = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
+        fun metricCard(title: String, valueColor: Int): Pair<LinearLayout, TextView> {
+            val cardView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(17, 29, 46))
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), Color.rgb(43, 61, 82))
+                }
+            }
+            cardView.addView(label(title, 11, muted))
+            val valueView = TextView(this).apply {
+                text = "0"
+                textSize = 27f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(valueColor)
+                setPadding(dp(1), dp(3), dp(1), dp(1))
+            }
+            cardView.addView(valueView)
+            return cardView to valueView
+        }
+        val (winCard, winValue) = metricCard("WIN", Color.rgb(54, 214, 154))
+        val (lossCard, lossValue) = metricCard("LOSS", Color.rgb(255, 119, 125))
+        resultCards.addView(winCard, LinearLayout.LayoutParams(0, dp(91), 1f).apply {
+            marginEnd = dp(6)
+        })
+        resultCards.addView(lossCard, LinearLayout.LayoutParams(0, dp(91), 1f).apply {
+            marginStart = dp(6)
+        })
+        statsSection.addView(resultCards)
+
+        val (totalCard, totalValue) = metricCard("TOTAL SINYAL  •  BUY + SELL", Color.rgb(66, 201, 224))
+        totalCard.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) }
+        val totalFooter = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        totalFooter.addView(label("Win rate hasil selesai", 11, muted), LinearLayout.LayoutParams(0, -2, 1f))
+        val winRateValue = TextView(this).apply {
+            text = "—"
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.rgb(54, 214, 154))
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        }
+        totalFooter.addView(winRateValue)
+        totalCard.addView(totalFooter)
+        statsSection.addView(totalCard)
+        statsSection.addView(label(
+            "WAIT dan SCAN gagal tidak dihitung sebagai total sinyal. Sinyal tanpa hasil tetap masuk total.",
+            10, muted
+        ))
+        dashboardWinValue = winValue
+        dashboardLossValue = lossValue
+        dashboardTotalValue = totalValue
+        dashboardWinRateValue = winRateValue
+        homeSections.add(statsSection)
+        refreshDashboardStats()
 
         val updateSection = sectionBox("PEMBARUAN APLIKASI")
         updateSection.addView(actionButton("CEK PEMBARUAN") { updateManager.checkManually() })
@@ -543,6 +622,14 @@ class MainActivity : Activity() {
         updateManager.register()
         updateManager.installDownloadedApk()
         updateManager.checkAutomatically()
+        refreshDashboardStats()
+        dashboardStatsRunnable?.let { dashboardHandler.removeCallbacks(it) }
+        dashboardStatsRunnable = object : Runnable {
+            override fun run() {
+                refreshDashboardStats()
+                dashboardHandler.postDelayed(this, 5000L)
+            }
+        }.also { dashboardHandler.postDelayed(it, 5000L) }
         // Minta AccessibilityService membaca ulang window aktif setiap dashboard dibuka.
         sendBroadcast(Intent(StockityAccessibilityService.ACTION_RECHECK).setPackage(packageName))
         if (StockityAccessibilityService.instance != null) {
@@ -553,9 +640,92 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        dashboardStatsRunnable?.let { dashboardHandler.removeCallbacks(it) }
+        dashboardStatsRunnable = null
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         updateManager.unregister()
         super.onStop()
+    }
+
+    private fun refreshDashboardStats() {
+        val stats = readDashboardSignalStats()
+        dashboardWinValue?.text = stats.wins.toString()
+        dashboardLossValue?.text = stats.losses.toString()
+        dashboardTotalValue?.text = stats.totalSignals.toString()
+        val completed = stats.wins + stats.losses
+        dashboardWinRateValue?.text = if (completed > 0) {
+            "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
+        } else "—"
+    }
+
+    private fun readDashboardSignalStats(): DashboardSignalStats {
+        return try {
+            val file = File(filesDir, "stockity_signal_log.csv")
+            if (!file.exists() || file.length() == 0L) return DashboardSignalStats()
+            val records = parseDashboardCsv(file.readText(Charsets.UTF_8))
+            if (records.size < 2) return DashboardSignalStats()
+            val header = records.first().mapIndexed { index, name -> name.trim() to index }.toMap()
+            fun field(row: List<String>, name: String): String =
+                header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
+            val signalIds = linkedSetOf<String>()
+            val outcomes = linkedMapOf<String, String>()
+            records.drop(1).forEachIndexed { index, row ->
+                val event = field(row, "eventType").uppercase(java.util.Locale.US)
+                val idValue = field(row, "scanId")
+                val id = idValue.ifBlank { "__row_$index" }
+                when (event) {
+                    "SCAN" -> {
+                        val signal = field(row, "signal").uppercase(java.util.Locale.US)
+                        if (signal == "BUY" || signal == "SELL") signalIds.add(id)
+                    }
+                    "OUTCOME" -> {
+                        val outcome = field(row, "outcome").uppercase(java.util.Locale.US)
+                        if (outcome == "MENANG" || outcome == "KALAH") outcomes[id] = outcome
+                    }
+                }
+            }
+            val wins = signalIds.count { outcomes[it] == "MENANG" }
+            val losses = signalIds.count { outcomes[it] == "KALAH" }
+            DashboardSignalStats(wins, losses, signalIds.size)
+        } catch (_: Exception) {
+            DashboardSignalStats()
+        }
+    }
+
+    private fun parseDashboardCsv(source: String): List<List<String>> {
+        val records = mutableListOf<List<String>>()
+        val row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < source.length) {
+            val char = source[index]
+            when {
+                char == '"' && quoted && index + 1 < source.length && source[index + 1] == '"' -> {
+                    field.append('"')
+                    index++
+                }
+                char == '"' -> quoted = !quoted
+                char == ',' && !quoted -> {
+                    row.add(field.toString())
+                    field.setLength(0)
+                }
+                (char == '\\n' || char == '\\r') && !quoted -> {
+                    if (char == '\\r' && index + 1 < source.length && source[index + 1] == '\\n') index++
+                    row.add(field.toString())
+                    field.setLength(0)
+                    if (row.any { it.isNotEmpty() }) records.add(row.toList())
+                    row.clear()
+                }
+                else -> field.append(char)
+            }
+            index++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotEmpty() }) records.add(row.toList())
+        }
+        return records
     }
 
     private fun sectionBox(title: String) = LinearLayout(this).apply {
