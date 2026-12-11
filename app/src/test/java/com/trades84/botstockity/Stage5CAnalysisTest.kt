@@ -31,7 +31,6 @@ class Stage5CAnalysisTest {
    val close=100.0+kotlin.math.sin(i*0.7)*2.0+i*0.08
    c(close-0.2,close,close+0.5,close-0.5,i)
   }
-  val last=closed.last()
   val temporary=closed+ c(100.0,101.0,102.0,99.5,25,true)
   fun assertBoundary(limit:Int,below:Int,tag:String){
    val excluded=Stage5CAnalysis.bollingerEma(temporary,below,limit)
