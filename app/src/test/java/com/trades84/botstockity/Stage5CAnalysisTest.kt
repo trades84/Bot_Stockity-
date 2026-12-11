@@ -26,6 +26,27 @@ class Stage5CAnalysisTest {
   val flat=(0 until 42).map{i->c(100.0,100.0,101.0,99.0,i)};val squeeze=Stage5CAnalysis.bollingerEma(flat);assertTrue("squeeze netral",squeeze.strength==0.0)
   val breakout=(0 until 40).map{i->val close=if(i<38)100.0 else if(i==38)110.0 else 130.0;c(100.0,close,maxOf(100.0,close)+0.5,minOf(100.0,close)-0.5,i)};val breakReading=Stage5CAnalysis.bollingerEma(breakout);println("C5C_BREAKOUT | "+breakReading.strength+" | "+breakReading.label);assertTrue("breakout tidak dilawan",breakReading.strength>=0.0)
  }
+ @Test fun bollingerUsesConfiguredTemporaryAgeThresholdForM1AndM5(){
+  val closed=(0 until 25).map{i->
+   val close=100.0+kotlin.math.sin(i*0.7)*2.0+i*0.08
+   c(close-0.2,close,close+0.5,close-0.5,i)
+  }
+  val last=closed.last()
+  val temporary=closed+ c(100.0,101.0,102.0,99.5,25,true)
+  fun assertBoundary(limit:Int,below:Int,tag:String){
+   val excluded=Stage5CAnalysis.bollingerEma(temporary,below,limit)
+   val included=Stage5CAnalysis.bollingerEma(temporary,limit,limit)
+   val baseline=Stage5CAnalysis.bollingerEma(closed)
+   println("C5C_BOLLINGER_TEMP | "+tag+" below="+below+" included="+excluded.diagnostics["temporaryIncluded"]+" count="+excluded.diagnostics["candleCount"]+" | boundary="+limit+" included="+included.diagnostics["temporaryIncluded"]+" count="+included.diagnostics["candleCount"])
+   assertTrue(tag+" excludes temporary candle below configured threshold",excluded.diagnostics["temporaryIncluded"]==false)
+   assertTrue(tag+" excluded candle count",excluded.diagnostics["candleCount"]==closed.size)
+   assertTrue(tag+" excluded result unchanged",abs(excluded.strength-baseline.strength)<1e-12)
+   assertTrue(tag+" includes temporary candle at configured threshold",included.diagnostics["temporaryIncluded"]==true)
+   assertTrue(tag+" included candle count",included.diagnostics["candleCount"]==temporary.size)
+  }
+  assertBoundary(50,49,"M1")
+  assertBoundary(240,239,"M5")
+ }
  @Test fun random1000NeutralStatsAndTrendCorrelation(){val cs=mutableListOf<Double>();val bs=mutableListOf<Double>();val tr=mutableListOf<Double>();repeat(1000){seed->val rnd=Random(53000+seed);var p=200.0;val a=(0 until 42).map{i->val old=p;p+=rnd.nextDouble(-1.5,1.5);c(old,p,maxOf(old,p)+rnd.nextDouble(0.1,1.0),minOf(old,p)-rnd.nextDouble(0.1,1.0),i,i==41)};cs+=Stage5CAnalysis.candlestick(a,50).strength;bs+=Stage5CAnalysis.bollingerEma(a,50).strength;tr+=MarketAnalysis.evaluate(a,true,"00:40").trend?.strength?:0.0};fun stats(n:String,v:List<Double>){val m=v.average();val sd=sqrt(v.sumOf{(it-m)*(it-m)}/999);val med=v.sorted().let{(it[499]+it[500])/2};val medAbs=v.map{abs(it)}.sorted().let{(it[499]+it[500])/2};println("C5C_RANDOM1000 "+n+" | signed_mean="+m+" | SE="+(sd/sqrt(1000.0))+" | abs_gt_0.5="+(v.count{abs(it)>0.5}*0.1)+"% | exact_zero="+(v.count{it==0.0}*0.1)+"% | median_signed="+med+" | median_abs="+medAbs)};stats("Candlestick",cs);stats("BollingerEMA",bs);val mc=cs.average();val mt=tr.average();val cov=cs.indices.sumOf{(cs[it]-mc)*(tr[it]-mt)}/1000;val sc=sqrt(cs.sumOf{(it-mc)*(it-mc)}/1000);val st=sqrt(tr.sumOf{(it-mt)*(it-mt)}/1000);println("C5C_CORRELATION Candlestick_vs_Trend | r="+(cov/(sc*st).coerceAtLeast(1e-12)))
   val mb=bs.average();val covB=bs.indices.sumOf{(bs[it]-mb)*(tr[it]-mt)}/1000;val sb=sqrt(bs.sumOf{(it-mb)*(it-mb)}/1000);println("C5C_CORRELATION BollingerEMA_vs_Trend | r="+(covB/(sb*st).coerceAtLeast(1e-12)));assertTrue(cs.size==1000)}
  @Test fun shootingStarBearishEngulfingAndMirror() {
