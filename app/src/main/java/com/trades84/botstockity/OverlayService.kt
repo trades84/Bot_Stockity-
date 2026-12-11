@@ -979,7 +979,13 @@ class OverlayService : Service() {
         } else accessibilityExpiry
         fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
         val livePeriodSeconds = activeCandlePeriodSeconds()
-        val age = accessibilityBuy?.let { Math.floorMod(livePeriodSeconds - 30 - it, livePeriodSeconds) }
+        // M5 live age must follow the actual five-minute wall-clock boundary.
+        // Keep the existing M1 timer-based display path unchanged.
+        val age = if (livePeriodSeconds == 300) {
+            CandleAgeClock.ageSeconds(System.currentTimeMillis(), livePeriodSeconds)
+        } else {
+            accessibilityBuy?.let { Math.floorMod(livePeriodSeconds - 30 - it, livePeriodSeconds) }
+        }
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
