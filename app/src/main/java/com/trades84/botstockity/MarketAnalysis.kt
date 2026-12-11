@@ -30,6 +30,7 @@ object MarketAnalysis {
         val adxSidewaysThreshold: Double = 16.0,
         val atrHighMultiple: Double = 2.5,
         val atrLowMedianRatio: Double = 0.50,
+        val sidewaysFilterEnabled: Boolean = true,
         val trendWeight: Double = 0.25,
         val momentumWeight: Double = 0.15
     )
@@ -104,7 +105,8 @@ object MarketAnalysis {
 
         val reason = when {
             age == null -> "timer tidak terbaca"
-            abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold -> "Pasar sideways"
+            config.sidewaysFilterEnabled &&
+                (abs(slope) / safeAtr < config.emaFlatSlopeAtr || adx < config.adxSidewaysThreshold) -> "Pasar sideways"
             atr <= 0.0 || (medianAtr > 0.0 && atr < medianAtr * config.atrLowMedianRatio) -> "Volatilitas terlalu rendah"
             atr > averageAtr * config.atrHighMultiple -> "Volatilitas terlalu tinggi"
             else -> "Lolos"
