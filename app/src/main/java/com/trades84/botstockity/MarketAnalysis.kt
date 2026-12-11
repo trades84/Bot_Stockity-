@@ -30,9 +30,9 @@ object MarketAnalysis {
         val adxSidewaysThreshold: Double = 16.0,
         val atrHighMultiple: Double = 2.5,
         val atrLowMedianRatio: Double = 0.50,
-        val sidewaysFilterEnabled: Boolean = true,
         val trendWeight: Double = 0.25,
-        val momentumWeight: Double = 0.15
+        val momentumWeight: Double = 0.15,
+        val sidewaysFilterEnabled: Boolean = true
     )
     private data class Bar(val high: Double, val low: Double, val close: Double)
 
