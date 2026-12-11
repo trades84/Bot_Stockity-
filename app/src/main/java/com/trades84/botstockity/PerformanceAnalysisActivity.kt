@@ -261,7 +261,7 @@ class PerformanceAnalysisActivity : Activity() {
             "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
             "Hasil otomatis tetap merupakan klasifikasi berdasarkan harga yang tercatat; bukan konfirmasi order sungguhan.",
             "Net adalah estimasi unit taruhan: WIN = payout per sinyal, LOSS = -1, BATAL = 0; bukan saldo akun aktual.",
-            "Memulai sesi baru tidak menghapus riwayat CSV lama."
+            "Memulai sesi baru tidak menghapus riwayat CSV lama.",
             "Analisis ini tidak mengubah formula faktor, bobot, ambang, keputusan BUY/SELL/WAIT, atau proses SCAN."
         ))
     }
