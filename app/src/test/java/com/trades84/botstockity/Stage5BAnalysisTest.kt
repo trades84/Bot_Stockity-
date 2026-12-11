@@ -290,7 +290,7 @@ class Stage5BAnalysisTest {
         assertTrue("zona S/R terdeteksi untuk audit diagnostik", zones.isNotEmpty())
         val reasons = zones.map { zone ->
             val reason = zone["strengthReason"] as String
-            assertTrue("alasan memuat jenis zona yang sesuai", reason.startsWith("Zona: ${zone["kind"]}\\n"))
+            assertTrue("alasan memuat jenis zona yang sesuai", reason.startsWith("Zona: ${zone["kind"]}\n"))
             assertTrue("alasan memuat pusat zona masing-masing", reason.contains("Nilai tengah: ${"%.3f".format(java.util.Locale.US, zone["center"] as Double)}"))
             assertTrue("alasan memuat jumlah sentuhan masing-masing", reason.contains("Sentuhan: ${zone["touchCount"]}x"))
             assertTrue("alasan memuat jarak ATR masing-masing", reason.contains("Jarak: ${"%.3f".format(java.util.Locale.US, zone["distanceAtr"] as Double)} ATR"))
