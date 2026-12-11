@@ -319,7 +319,7 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
-        homeSections.add(panelSection)
+        analysisSections.add(panelSection)
         body.layoutParams = android.view.ViewGroup.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -345,7 +345,7 @@ class MainActivity : Activity() {
         historySections.add(historySection)
 
         val pages = listOf(homeSections, analysisSections, historySections, settingsSections)
-        val navLabels = listOf("⌂\\nBERANDA", "▥\\nANALISIS", "◷\\nRIWAYAT", "⚙\\nPENGATURAN")
+        val navLabels = listOf("⌂\nBERANDA", "▥\nANALISIS", "◷\nRIWAYAT", "⚙\nPENGATURAN")
         scroll.addView(body)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
