@@ -184,7 +184,8 @@ class PerformanceAnalysisActivity : Activity() {
         content.removeAllViews()
         val allSignals = readSignals()
         val sessionStart = testPrefs.getLong("session_start_ms", 0L)
-        val signals = if (sessionStart > 0L) allSignals.filter { parseTimeMillis(it.time) >= sessionStart } else emptyList()
+        val signals = allSignals
+        val sessionSignals = if (sessionStart > 0L) allSignals.filter { parseTimeMillis(it.time) >= sessionStart } else emptyList()
         if (signals.isEmpty()) {
             addSection("BELUM ADA DATA", listOf(
                 "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
@@ -193,8 +194,9 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
-        val sessionCount = buySell.size
-        val sessionCompleted = buySell.count { it.outcome == "MENANG" || it.outcome == "KALAH" || it.outcome == "BATAL" }
+        val sessionBuySell = sessionSignals.filter { it.signal == "BUY" || it.signal == "SELL" }
+        val sessionCount = sessionBuySell.size
+        val sessionCompleted = sessionBuySell.count { it.outcome == "MENANG" || it.outcome == "KALAH" || it.outcome == "BATAL" }
         val sessionPending = sessionCount - sessionCompleted
         val wins = buySell.count { it.outcome == "MENANG" }
         val losses = buySell.count { it.outcome == "KALAH" }
