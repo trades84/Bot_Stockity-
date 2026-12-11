@@ -1830,7 +1830,7 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "",
-            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
+            "", pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
