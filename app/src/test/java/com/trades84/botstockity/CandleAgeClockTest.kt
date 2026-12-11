@@ -34,6 +34,10 @@ class CandleAgeClockTest {
         }
     }
 
+    @Test fun m5AgeImmediatelyAfterFiveMinuteBoundaryIsSevenSeconds() {
+        assertEquals(7, CandleAgeClock.ageSeconds(timestamp(55, 7), 300))
+    }
+
     @Test fun suppliedScanFixtureTime19_49_01Is241SecondsForM5() {
         assertEquals(241, CandleAgeClock.ageSeconds(timestamp(49, 1), 300))
     }
