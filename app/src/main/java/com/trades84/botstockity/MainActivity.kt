@@ -103,7 +103,18 @@ private class DashboardNavIcon(context: Context, private val iconType: Int) : Vi
 private data class DashboardSignalStats(
     val wins: Int = 0,
     val losses: Int = 0,
-    val totalSignals: Int = 0
+    val cancelled: Int = 0,
+    val totalSignals: Int = 0,
+    val unclassified: Int = 0,
+    val csvTotalSignals: Int = 0,
+    val csvWins: Int = 0,
+    val csvLosses: Int = 0,
+    val csvCancelled: Int = 0,
+    val legacyTotalSignals: Int = 0,
+    val legacyWins: Int = 0,
+    val legacyLosses: Int = 0,
+    val legacyCancelled: Int = 0,
+    val overCount: Boolean = false
 )
 
 class MainActivity : Activity() {
@@ -119,6 +130,9 @@ class MainActivity : Activity() {
     private var dashboardLossValue: TextView? = null
     private var dashboardTotalValue: TextView? = null
     private var dashboardWinRateValue: TextView? = null
+    private var dashboardAuditValue: TextView? = null
+    private var dashboardCancelledValue: TextView? = null
+    private var dashboardUnclassifiedValue: TextView? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -208,14 +222,30 @@ class MainActivity : Activity() {
         totalFooter.addView(winRateValue)
         totalCard.addView(totalFooter)
         statsSection.addView(totalCard)
+
+        val auditCards = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) }
+        }
+        val (cancelCard, cancelValue) = metricCard("BATAL", Color.rgb(231, 180, 86))
+        val (unknownCard, unknownValue) = metricCard("BELUM TERKLASIFIKASI", Color.rgb(185, 195, 210))
+        auditCards.addView(cancelCard, LinearLayout.LayoutParams(0, dp(82), 1f).apply { marginEnd = dp(6) })
+        auditCards.addView(unknownCard, LinearLayout.LayoutParams(0, dp(82), 1f).apply { marginStart = dp(6) })
+        statsSection.addView(auditCards)
+        val auditValue = label("Audit CSV dan akumulasi lama sedang dimuat…", 10, muted)
+        auditValue.setPadding(0, dp(7), 0, 0)
+        statsSection.addView(auditValue)
         statsSection.addView(label(
-            "WAIT dan SCAN gagal tidak dihitung sebagai total sinyal. Sinyal tanpa hasil tetap masuk total.",
+            "WAIT dan SCAN gagal tidak dihitung sebagai total sinyal. Sinyal tanpa hasil tetap masuk total. BELUM TERKLASIFIKASI adalah sisa yang belum dapat dipastikan sebagai pending.",
             10, muted
         ))
         dashboardWinValue = winValue
         dashboardLossValue = lossValue
         dashboardTotalValue = totalValue
         dashboardWinRateValue = winRateValue
+        dashboardCancelledValue = cancelValue
+        dashboardUnclassifiedValue = unknownValue
+        dashboardAuditValue = auditValue
         homeSections.add(statsSection)
         refreshDashboardStats()
 
@@ -652,21 +682,29 @@ class MainActivity : Activity() {
         dashboardWinValue?.text = stats.wins.toString()
         dashboardLossValue?.text = stats.losses.toString()
         dashboardTotalValue?.text = stats.totalSignals.toString()
+        dashboardCancelledValue?.text = stats.cancelled.toString()
+        dashboardUnclassifiedValue?.text = stats.unclassified.toString()
         val completed = stats.wins + stats.losses
         dashboardWinRateValue?.text = if (completed > 0) {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
+        dashboardAuditValue?.text =
+            "CSV: ${stats.csvTotalSignals} sinyal • hasil cocok WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
+            "Akumulasi lama: ${stats.legacyTotalSignals} sinyal • WIN ${stats.legacyWins}, LOSS ${stats.legacyLosses}, BATAL ${stats.legacyCancelled}" +
+            if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
     }
 
     private fun readDashboardSignalStats(): DashboardSignalStats {
         return try {
             val file = File(filesDir, "stockity_signal_log.csv")
-            if (!file.exists() || file.length() == 0L) return DashboardSignalStats()
-            val records = parseDashboardCsv(file.readText(Charsets.UTF_8))
-            if (records.size < 2) return DashboardSignalStats()
-            val header = records.first().mapIndexed { index, name -> name.trim() to index }.toMap()
+            val records = if (file.exists() && file.length() > 0L) {
+                parseDashboardCsv(file.readText(Charsets.UTF_8))
+            } else emptyList()
+            val header = records.firstOrNull()
+                ?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
             fun field(row: List<String>, name: String): String =
                 header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
+
             val signalIds = linkedSetOf<String>()
             val outcomes = linkedMapOf<String, String>()
             records.drop(1).forEachIndexed { index, row ->
@@ -680,22 +718,47 @@ class MainActivity : Activity() {
                     }
                     "OUTCOME" -> {
                         val outcome = field(row, "outcome").uppercase(java.util.Locale.US)
-                        if (outcome == "MENANG" || outcome == "KALAH") outcomes[id] = outcome
+                        if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
                     }
                 }
             }
-            // CSV outcomes are preferred for per-scan matching. Older app builds
-            // also persisted cumulative outcomes per market in SharedPreferences;
-            // include those historical totals without double-counting CSV rows.
+
             val csvWins = signalIds.count { outcomes[it] == "MENANG" }
             val csvLosses = signalIds.count { outcomes[it] == "KALAH" }
+            val csvCancelled = signalIds.count { outcomes[it] == "BATAL" }
+
             val signalPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
             val markets = signalPrefs.getStringSet("markets", emptySet()).orEmpty()
             val legacyWins = markets.sumOf { signalPrefs.getInt("market:$it:win", 0) }
             val legacyLosses = markets.sumOf { signalPrefs.getInt("market:$it:loss", 0) }
+            val legacyCancelled = markets.sumOf { signalPrefs.getInt("market:$it:cancel", 0) }
+            val legacyTotalSignals = signalPrefs.getInt("global:BUY", 0) +
+                signalPrefs.getInt("global:SELL", 0)
+
+            // CSV provides scan-level pairing. Preferences preserve cumulative totals
+            // from earlier versions. Use the larger source count, never add both.
             val wins = maxOf(csvWins, legacyWins)
             val losses = maxOf(csvLosses, legacyLosses)
-            DashboardSignalStats(wins, losses, signalIds.size)
+            val cancelled = maxOf(csvCancelled, legacyCancelled)
+            val totalSignals = maxOf(signalIds.size, legacyTotalSignals)
+            val classified = wins + losses + cancelled
+            val unclassified = (totalSignals - classified).coerceAtLeast(0)
+            DashboardSignalStats(
+                wins = wins,
+                losses = losses,
+                cancelled = cancelled,
+                totalSignals = totalSignals,
+                unclassified = unclassified,
+                csvTotalSignals = signalIds.size,
+                csvWins = csvWins,
+                csvLosses = csvLosses,
+                csvCancelled = csvCancelled,
+                legacyTotalSignals = legacyTotalSignals,
+                legacyWins = legacyWins,
+                legacyLosses = legacyLosses,
+                legacyCancelled = legacyCancelled,
+                overCount = classified > totalSignals
+            )
         } catch (_: Exception) {
             DashboardSignalStats()
         }
