@@ -1972,8 +1972,8 @@ class OverlayService : Service() {
         val globalBuy = prefs.getInt("global:BUY", 0)
         val globalSell = prefs.getInt("global:SELL", 0)
         val globalWait = prefs.getInt("global:WAIT", 0)
-        val lines = mutableListOf("BUY: $globalBuy", "SELL: $globalSell", "WAIT: $globalWait", "")
-        markets.forEach { name ->
+
+        val rows = markets.map { name ->
             val wins = prefs.getInt("market:$name:win", 0)
             val losses = prefs.getInt("market:$name:loss", 0)
             val cancels = prefs.getInt("market:$name:cancel", 0)
@@ -1985,18 +1985,119 @@ class OverlayService : Service() {
             val winRate = if (sample > 0) wins * 100.0 / sample else null
             val winRateText = winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"
             val breakEvenText = breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"
-            lines += "$name: win rate $winRateText; break-even $breakEvenText; sampel=$sample; batal=$cancels"
-            if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
+            listOf(
+                name,
+                winRateText,
+                breakEvenText,
+                sample.toString(),
+                cancels.toString(),
+                if (sample < 100) "Sampel < 100" else "—"
+            )
         }
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val textColor = Color.rgb(32, 38, 48)
+        val headerColor = Color.rgb(55, 75, 105)
+        val lineColor = Color.rgb(218, 224, 233)
+
+        fun cell(value: String, header: Boolean, minWidth: Int): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = if (header) 12f else 13f
+                setTextColor(if (header) Color.WHITE else textColor)
+                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                gravity = Gravity.CENTER_VERTICAL
+                this.minWidth = dp(minWidth)
+                if (header) setBackgroundColor(headerColor)
+            }
+
+        fun addTableRow(table: android.widget.TableLayout, values: List<String>, widths: List<Int>, header: Boolean) {
+            val row = android.widget.TableRow(this)
+            values.forEachIndexed { index, value ->
+                row.addView(cell(value, header, widths[index]))
+            }
+            table.addView(row, android.widget.TableLayout.LayoutParams(-2, -2))
+            if (!header) {
+                val divider = View(this).apply { setBackgroundColor(lineColor) }
+                table.addView(divider, android.widget.TableLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        val summaryTitle = TextView(this).apply {
+            text = "RINGKASAN SINYAL"
+            textSize = 13f
+            setTextColor(headerColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(7))
+        }
+        body.addView(summaryTitle)
+
+        val summaryTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addTableRow(summaryTable, listOf("Jenis sinyal", "Jumlah"), listOf(150, 90), true)
+        addTableRow(summaryTable, listOf("BUY", globalBuy.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("SELL", globalSell.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("WAIT", globalWait.toString()), listOf(150, 90), false)
+        body.addView(summaryTable)
+
+        val marketTitle = TextView(this).apply {
+            text = "STATISTIK PER MARKET"
+            textSize = 13f
+            setTextColor(headerColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(7))
+        }
+        body.addView(marketTitle)
+
+        val marketTable = android.widget.TableLayout(this)
+        val widths = listOf(170, 95, 105, 75, 65, 125)
+        addTableRow(
+            marketTable,
+            listOf("Market", "Win rate", "Break-even", "Sampel", "Batal", "Keterangan"),
+            widths,
+            true
+        )
+        if (rows.isEmpty()) {
+            addTableRow(marketTable, listOf("Belum ada data", "—", "—", "0", "0", "—"), widths, false)
+        } else {
+            rows.forEach { row -> addTableRow(marketTable, row, widths, false) }
+        }
+        val horizontal = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(marketTable, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+        }
+        body.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+
         val ref = payoutReference()
-        lines += "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
+        val payoutInfo = TextView(this).apply {
+            text = "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
+            textSize = 12f
+            setTextColor(textColor)
+            setPadding(0, dp(14), 0, dp(4))
+        }
+        body.addView(payoutInfo)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\n"))
+            .setView(scroll)
             .setNegativeButton("RESET STATISTIK", null)
             .setNeutralButton("EKSPOR CSV", null)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.88f).toInt()
+        )
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             val confirm = AlertDialog.Builder(this)
                 .setTitle("Reset statistik sinyal?")
