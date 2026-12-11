@@ -184,7 +184,7 @@ class PerformanceAnalysisActivity : Activity() {
         content.removeAllViews()
         val allSignals = readSignals()
         val sessionStart = testPrefs.getLong("session_start_ms", 0L)
-        val signals = if (sessionStart > 0L) allSignals.filter { parseTimeMillis(it.time) >= sessionStart } else allSignals
+        val signals = if (sessionStart > 0L) allSignals.filter { parseTimeMillis(it.time) >= sessionStart } else emptyList()
         if (signals.isEmpty()) {
             addSection("BELUM ADA DATA", listOf(
                 "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
@@ -217,7 +217,7 @@ class PerformanceAnalysisActivity : Activity() {
             "Win rate (hanya MENANG/(MENANG+KALAH)): ${winRate?.let { "%.2f%%".format(Locale.US, it) } ?: "belum tersedia"}",
             "Sampel hasil selesai: $completed"
         ))
-        addSection("HASIL PER VERSI APK", versionPerformanceLines(buySell))
+        addSection("HASIL PER VERSI APK (SELURUH RIWAYAT)", versionPerformanceLines(allSignals.filter { it.signal == "BUY" || it.signal == "SELL" }))
         addSection("BUY VS SELL", listOf(
             outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
             outcomeLine("SELL", buySell.filter { it.signal == "SELL" }),
@@ -291,8 +291,8 @@ class PerformanceAnalysisActivity : Activity() {
             val pending = group.count { it.outcome.isBlank() }
             val missingPayout = wins.count { it.payout == null }
             val net = wins.mapNotNull { it.payout }.sum() - losses
-            val scored = wins.size + losses
-            val verdict = if (scored < 100 || pending > 0 || missingPayout > 0) "BELUM CUKUP DATA" else if (net > 0.0) "POSITIF" else if (net < 0.0) "NEGATIF" else "IMPAS"
+            val completed = wins.size + losses + cancels
+            val verdict = if (completed < 100 || pending > 0 || missingPayout > 0) "BELUM CUKUP DATA" else if (net > 0.0) "POSITIF" else if (net < 0.0) "NEGATIF" else "IMPAS"
             val netLabel = if (missingPayout == 0) String.format(Locale.US, "%+.2f unit", net) else "payout WIN tidak lengkap"
             version + ": " + verdict + " • net " + netLabel + " • WIN " + wins.size + " • LOSS " + losses + " • BATAL " + cancels + " • pending " + pending
         }
@@ -332,11 +332,11 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val rows = mutableListOf(
-            Stage6Engine.csvRow(listOf("scanId", "time", "market", "signal", "score", "outcome", "outcomeMode") + factorColumns.keys)
+            Stage6Engine.csvRow(listOf("scanId", "time", "market", "apkVersion", "payout", "signal", "score", "outcome", "outcomeMode") + factorColumns.keys)
         )
         signals.forEach { item ->
             rows.add(Stage6Engine.csvRow(listOf(
-                item.scanId, item.time, item.market, item.signal,
+                item.scanId, item.time, item.market, item.apkVersion, item.payout?.toString().orEmpty(), item.signal,
                 item.score?.toString().orEmpty(), item.outcome, item.outcomeMode
             ) + factorColumns.keys.map { item.factors[it]?.toString().orEmpty() }))
         }
