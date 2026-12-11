@@ -8,6 +8,18 @@ class Stage5CAnalysisTest {
  private fun c(o:Double,cl:Double,h:Double,l:Double,i:Int,t:Boolean=false):DetectedCandle {val ot=-o;val ct=-cl;return DetectedCandle(i*12.5f,i*12,i*12+5,if(cl>=o)"hijau" else "merah",-h.toInt(),-l.toInt(),-maxOf(o,cl).toInt(),-minOf(o,cl).toInt(),ot.toInt(),ct.toInt(),1f,false,t,topYPrecise=-h,bottomYPrecise=-l,bodyTopYPrecise=-maxOf(o,cl),bodyBottomYPrecise=-minOf(o,cl),openYPrecise=ot,closeYPrecise=ct)}
  private fun fixture(type:String,temp:Boolean=false):List<DetectedCandle>{val a=mutableListOf<DetectedCandle>();var p=120.0;repeat(8){i->a+=c(p,p-2,p+0.5,p-2.5,i);p-=2};when(type){"hammer"->a+=c(p-0.5,p+0.2,p+0.3,p-4,8,temp);"bull"->{a+=c(p,p-2,p+0.2,p-2.2,8);a+=c(p-2.2,p+2.5,p-2.0,p-2.8,9,temp)};"doji"->a+=c(p,p+0.01,p+1,p-1,8,temp);"none"->a+=c(p,p+0.1,p+0.2,p-0.2,8,temp)};return a}
  @Test fun candlestickDirectionalPatternsAndTemporary(){val h=Stage5CAnalysis.candlestick(fixture("hammer"),null);val b=Stage5CAnalysis.candlestick(fixture("bull"),null);val d=Stage5CAnalysis.candlestick(fixture("doji"),null);val n=Stage5CAnalysis.candlestick(fixture("none"),null);val t=Stage5CAnalysis.candlestick(fixture("bull",true),50);println("C5C_CANDLE | hammer="+h.strength+" "+h.label+" | bullishEngulf="+b.strength+" "+b.label+" | doji="+d.strength+" | none="+n.strength+" | temporary="+t.strength);assertTrue(h.strength>0);assertTrue(b.strength>0);assertTrue(d.strength==0.0);assertTrue(n.strength==0.0);assertTrue(abs(t.strength-b.strength*0.7)<1e-9);assertTrue(t.label.contains("sementara"))}
+ @Test fun candlestickUsesConfiguredTemporaryAgeThreshold(){
+  val temporary=fixture("hammer",true)
+  val excluded=Stage5CAnalysis.candlestick(temporary,100,240)
+  val included=Stage5CAnalysis.candlestick(temporary,240,240)
+  println("C5C_TEMP_THRESHOLD | age=100 limit=240 included="+excluded.diagnostics["temporaryIncluded"]+" strength="+excluded.strength+" | age=240 limit=240 included="+included.diagnostics["temporaryIncluded"]+" strength="+included.strength)
+  assertTrue("temporary candle excluded below configured threshold",excluded.diagnostics["temporaryIncluded"]==false)
+  assertTrue("temporary candle excluded from count below threshold",excluded.diagnostics["candleCount"]==temporary.size-1)
+  assertTrue("temporary candle included at configured threshold",included.diagnostics["temporaryIncluded"]==true)
+  assertTrue("temporary candle included in count at threshold",included.diagnostics["candleCount"]==temporary.size)
+  assertTrue("included temporary pattern retains existing 0.7 dampening",abs(included.strength-Stage5CAnalysis.candlestick(fixture("hammer"),null).strength*0.7)<1e-9)
+ }
+
  @Test fun bollingerUpperLowerAndCenter(){var p=100.0;val data=(0 until 60).map{i->val old=p;p=if(i<45)100.0+kotlin.math.sin(i*0.7)*1.0 else p+if(i<53)2.0 else 0.0;c(old,p,maxOf(old,p)+0.2,minOf(old,p)-0.2,i)};val r=Stage5CAnalysis.bollingerEma(data);println("C5C_BOLLINGER | strength="+r.strength+" | "+r.label+" | "+r.detail);assertTrue(abs(r.strength)<=0.85)
   for(scale in listOf(0.5,2.0)){val scaled=data.map{x->x.copy(topYPrecise=x.topYPrecise*scale,bottomYPrecise=x.bottomYPrecise*scale,bodyTopYPrecise=x.bodyTopYPrecise*scale,bodyBottomYPrecise=x.bodyBottomYPrecise*scale,openYPrecise=x.openYPrecise*scale,closeYPrecise=x.closeYPrecise*scale)};assertTrue("Bollinger scale "+scale,abs(r.strength-Stage5CAnalysis.bollingerEma(scaled).strength)<0.05)}
   for(spacing in listOf(7.5f,12.5f,19.0f)){val spaced=data.mapIndexed{i,x->x.copy(centerX=i*spacing,leftX=(i*spacing).toInt()-2,rightX=(i*spacing).toInt()+2)};assertTrue("Bollinger spacing "+spacing,abs(r.strength-Stage5CAnalysis.bollingerEma(spaced).strength)<0.05)}
