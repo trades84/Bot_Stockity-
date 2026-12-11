@@ -36,7 +36,24 @@ object Stage5BAnalysis {
         val raw = pivots.flatMap { p -> listOfNotNull(if (p.high.isFinite()) Zone(p.high, p.high-tolerance, p.high+tolerance, 0, "resistance") else null, if (p.low.isFinite()) Zone(p.low, p.low-tolerance, p.low+tolerance, 0, "support") else null) }
         val merged = mergeZones(raw, tolerance)
         val zoneHits = merged.map { z -> val hits=bars.mapIndexedNotNull { i,bar -> if (if (z.kind == "resistance") abs(bar.high-z.center)<=tolerance else abs(bar.low-z.center)<=tolerance) i else null }; z to hits }
-        val zones = zoneHits.filter { it.second.size >= 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"lower" to z.lower,"upper" to z.upper,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"distanceAtr" to (if (bars.isEmpty() || atr<=1e-9) 0.0 else abs(bars.last().close-z.center)/atr),"strengthReason" to sr.detail) }
+        val zones = zoneHits.filter { it.second.size >= 2 }.map { (z,hits) ->
+            val lastBar = bars.lastOrNull()
+            val previousBar = bars.getOrNull(bars.lastIndex - 1)
+            val distanceAtr = if (lastBar == null || atr <= 1e-9) 0.0 else abs(lastBar.close - z.center) / atr
+            val aboveResistance = z.kind == "resistance" && lastBar != null && lastBar.close > z.upper
+            val belowSupport = z.kind == "support" && lastBar != null && lastBar.close < z.lower
+            val heldBeyond = previousBar != null && if (z.kind == "resistance") previousBar.close > z.upper else previousBar.close < z.lower
+            val breakout = (aboveResistance || belowSupport) && heldBeyond
+            val rejectionResistance = z.kind == "resistance" && lastBar != null && lastBar.high >= z.lower && lastBar.close < z.lower
+            val rejectionSupport = z.kind == "support" && lastBar != null && lastBar.low <= z.upper && lastBar.close > z.upper
+            val strengthReason = "Zona: ${z.kind}\\nNilai tengah: ${fmt(z.center)}\\nSentuhan: ${hits.size}x\\n" +
+                "Jarak: ${fmt(distanceAtr)} ATR\\nBreakout: ${breakout}; heldBeyond: ${heldBeyond}; " +
+                "rejectionResistance: ${rejectionResistance}; rejectionSupport: ${rejectionSupport}\\n" +
+                "Status kandidat skor: ${if (distanceAtr <= 1.5) "memenuhi batas jarak (<=1.5 ATR)" else "di luar batas jarak (>1.5 ATR)"}\\nATR: ${fmt(atr)}"
+            mapOf("kind" to z.kind, "lower" to z.lower, "upper" to z.upper, "center" to z.center,
+                "touchCount" to hits.size, "touchIndices" to hits, "distanceAtr" to distanceAtr,
+                "strengthReason" to strengthReason)
+        }
         val rejectedZones = zoneHits.filter { it.second.size < 2 }.map { (z,hits) -> mapOf("kind" to z.kind,"center" to z.center,"touchCount" to hits.size,"touchIndices" to hits,"reason" to "sentuhan kurang dari 2") }
         val pivotIndices = pivots.map { it.index }.toSet()
         val rejectedPivots = closedBars.mapIndexedNotNull { index, bar ->
