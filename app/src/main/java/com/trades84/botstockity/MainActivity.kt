@@ -684,8 +684,17 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            val wins = signalIds.count { outcomes[it] == "MENANG" }
-            val losses = signalIds.count { outcomes[it] == "KALAH" }
+            // CSV outcomes are preferred for per-scan matching. Older app builds
+            // also persisted cumulative outcomes per market in SharedPreferences;
+            // include those historical totals without double-counting CSV rows.
+            val csvWins = signalIds.count { outcomes[it] == "MENANG" }
+            val csvLosses = signalIds.count { outcomes[it] == "KALAH" }
+            val signalPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+            val markets = signalPrefs.getStringSet("markets", emptySet()).orEmpty()
+            val legacyWins = markets.sumOf { signalPrefs.getInt("market:$it:win", 0) }
+            val legacyLosses = markets.sumOf { signalPrefs.getInt("market:$it:loss", 0) }
+            val wins = maxOf(csvWins, legacyWins)
+            val losses = maxOf(csvLosses, legacyLosses)
             DashboardSignalStats(wins, losses, signalIds.size)
         } catch (_: Exception) {
             DashboardSignalStats()
