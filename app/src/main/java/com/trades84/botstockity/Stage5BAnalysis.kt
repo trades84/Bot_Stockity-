@@ -46,10 +46,10 @@ object Stage5BAnalysis {
             val breakout = (aboveResistance || belowSupport) && heldBeyond
             val rejectionResistance = z.kind == "resistance" && lastBar != null && lastBar.high >= z.lower && lastBar.close < z.lower
             val rejectionSupport = z.kind == "support" && lastBar != null && lastBar.low <= z.upper && lastBar.close > z.upper
-            val strengthReason = "Zona: ${z.kind}\\nNilai tengah: ${fmt(z.center)}\\nSentuhan: ${hits.size}x\\n" +
-                "Jarak: ${fmt(distanceAtr)} ATR\\nBreakout: ${breakout}; heldBeyond: ${heldBeyond}; " +
-                "rejectionResistance: ${rejectionResistance}; rejectionSupport: ${rejectionSupport}\\n" +
-                "Status kandidat skor: ${if (distanceAtr <= 1.5) "memenuhi batas jarak (<=1.5 ATR)" else "di luar batas jarak (>1.5 ATR)"}\\nATR: ${fmt(atr)}"
+            val strengthReason = "Zona: ${z.kind}\nNilai tengah: ${fmt(z.center)}\nSentuhan: ${hits.size}x\n" +
+                "Jarak: ${fmt(distanceAtr)} ATR\nBreakout: ${breakout}; heldBeyond: ${heldBeyond}; " +
+                "rejectionResistance: ${rejectionResistance}; rejectionSupport: ${rejectionSupport}\n" +
+                "Status kandidat skor: ${if (distanceAtr <= 1.5) "memenuhi batas jarak (<=1.5 ATR)" else "di luar batas jarak (>1.5 ATR)"}\nATR: ${fmt(atr)}"
             mapOf("kind" to z.kind, "lower" to z.lower, "upper" to z.upper, "center" to z.center,
                 "touchCount" to hits.size, "touchIndices" to hits, "distanceAtr" to distanceAtr,
                 "strengthReason" to strengthReason)
