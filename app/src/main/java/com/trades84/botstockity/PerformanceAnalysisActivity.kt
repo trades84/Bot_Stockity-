@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.app.AlertDialog
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -23,6 +24,8 @@ private data class PerformanceSignal(
     val scanId: String,
     var time: String = "",
     var market: String = "",
+    var apkVersion: String = "",
+    var payout: Double? = null,
     var signal: String = "",
     var score: Double? = null,
     var outcome: String = "",
@@ -36,6 +39,7 @@ class PerformanceAnalysisActivity : Activity() {
     private val accentColor = Color.rgb(35, 205, 220)
     private val mutedColor = Color.rgb(155, 170, 190)
     private lateinit var content: LinearLayout
+    private val testPrefs by lazy { getSharedPreferences("performance_test_session", MODE_PRIVATE) }
     private val factorColumns = linkedMapOf(
         "Trend" to "trend",
         "Price Action" to "priceAction",
@@ -63,6 +67,7 @@ class PerformanceAnalysisActivity : Activity() {
             marginStart = dp(8)
         })
         body.addView(actions)
+        body.addView(actionButton("MULAI UJI 100 SINYAL") { confirmNewTestSession() })
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(content)
         val scroll = ScrollView(this).apply {
@@ -99,6 +104,8 @@ class PerformanceAnalysisActivity : Activity() {
                         scanId = id,
                         time = value(row, "time"),
                         market = value(row, "market"),
+                        apkVersion = value(row, "apkVersion"),
+                        payout = value(row, "payout").replace("%", "").toDoubleOrNull()?.let { if (it > 1.0) it / 100.0 else it },
                         signal = value(row, "signal").uppercase(Locale.US),
                         score = value(row, "score").toDoubleOrNull()
                     )
@@ -175,7 +182,9 @@ class PerformanceAnalysisActivity : Activity() {
     private fun render() {
         if (!::content.isInitialized) return
         content.removeAllViews()
-        val signals = readSignals()
+        val allSignals = readSignals()
+        val sessionStart = testPrefs.getLong("session_start_ms", 0L)
+        val signals = if (sessionStart > 0L) allSignals.filter { parseTimeMillis(it.time) >= sessionStart } else allSignals
         if (signals.isEmpty()) {
             addSection("BELUM ADA DATA", listOf(
                 "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
@@ -184,12 +193,22 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
+        val sessionCount = buySell.size
+        val sessionCompleted = buySell.count { it.outcome == "MENANG" || it.outcome == "KALAH" || it.outcome == "BATAL" }
+        val sessionPending = sessionCount - sessionCompleted
         val wins = buySell.count { it.outcome == "MENANG" }
         val losses = buySell.count { it.outcome == "KALAH" }
         val cancelled = buySell.count { it.outcome == "BATAL" }
         val completed = wins + losses
         val pending = buySell.size - completed - cancelled
         val winRate = if (completed > 0) wins * 100.0 / completed else null
+        addSection("UJI 100 SINYAL", listOf(
+            if (sessionStart > 0L) "Sesi dimulai: " + SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.US).format(Date(sessionStart)) else "Belum ada sesi aktif.",
+            "Progres: " + sessionCount.coerceAtMost(100) + "/100 sinyal BUY/SELL",
+            "Selesai: " + sessionCompleted + " • Menunggu: " + sessionPending.coerceAtLeast(0),
+            if (sessionCount >= 100 && sessionPending == 0) "100 sinyal selesai; hasil siap dievaluasi." else "Pengujian berjalan; tunggu 100 hasil selesai.",
+            "WAIT tidak dihitung. BATAL dihitung sebagai sinyal selesai, bernilai 0, dan tidak masuk win rate."
+        ))
         addSection("RINGKASAN", listOf(
             "Total SCAN: ${signals.size}",
             "BUY: ${signals.count { it.signal == "BUY" }}   •   SELL: ${signals.count { it.signal == "SELL" }}   •   WAIT: ${signals.count { it.signal == "WAIT" }}",
@@ -198,6 +217,7 @@ class PerformanceAnalysisActivity : Activity() {
             "Win rate (hanya MENANG/(MENANG+KALAH)): ${winRate?.let { "%.2f%%".format(Locale.US, it) } ?: "belum tersedia"}",
             "Sampel hasil selesai: $completed"
         ))
+        addSection("HASIL PER VERSI APK", versionPerformanceLines(buySell))
         addSection("BUY VS SELL", listOf(
             outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
             outcomeLine("SELL", buySell.filter { it.signal == "SELL" }),
@@ -238,10 +258,45 @@ class PerformanceAnalysisActivity : Activity() {
             "Data dibaca dari file lokal aplikasi dan tidak dikirim ke Stockity.",
             "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
             "Hasil otomatis tetap merupakan klasifikasi berdasarkan harga yang tercatat; bukan konfirmasi order sungguhan.",
+            "Net adalah estimasi unit taruhan: WIN = payout per sinyal, LOSS = -1, BATAL = 0; bukan saldo akun aktual.",
+            "Memulai sesi baru tidak menghapus riwayat CSV lama."
             "Analisis ini tidak mengubah formula faktor, bobot, ambang, keputusan BUY/SELL/WAIT, atau proses SCAN."
         ))
     }
 
+    private fun confirmNewTestSession() {
+        AlertDialog.Builder(this).setTitle("Mulai sesi uji 100 sinyal?")
+            .setMessage("Sesi dimulai sekarang. CSV lama tidak dihapus; hanya sinyal BUY/SELL setelah waktu mulai dihitung.")
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("MULAI") { _, _ ->
+                testPrefs.edit().putLong("session_start_ms", System.currentTimeMillis()).apply()
+                render()
+                Toast.makeText(this, "Sesi uji dimulai.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun parseTimeMillis(value: String): Long {
+        if (value.isBlank()) return 0L
+        try { return java.time.OffsetDateTime.parse(value).toInstant().toEpochMilli() } catch (_: Exception) {}
+        try { return SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(value)?.time ?: 0L } catch (_: Exception) {}
+        return 0L
+    }
+
+    private fun versionPerformanceLines(rows: List<PerformanceSignal>): List<String> {
+        if (rows.isEmpty()) return listOf("Belum ada sinyal BUY/SELL.")
+        return rows.groupBy { it.apkVersion.ifBlank { "Versi tidak tercatat" } }.toSortedMap().map { (version, group) ->
+            val wins = group.filter { it.outcome == "MENANG" }
+            val losses = group.count { it.outcome == "KALAH" }
+            val cancels = group.count { it.outcome == "BATAL" }
+            val pending = group.count { it.outcome.isBlank() }
+            val missingPayout = wins.count { it.payout == null }
+            val net = wins.mapNotNull { it.payout }.sum() - losses
+            val scored = wins.size + losses
+            val verdict = if (scored < 100 || pending > 0 || missingPayout > 0) "BELUM CUKUP DATA" else if (net > 0.0) "POSITIF" else if (net < 0.0) "NEGATIF" else "IMPAS"
+            val netLabel = if (missingPayout == 0) String.format(Locale.US, "%+.2f unit", net) else "payout WIN tidak lengkap"
+            version + ": " + verdict + " • net " + netLabel + " • WIN " + wins.size + " • LOSS " + losses + " • BATAL " + cancels + " • pending " + pending
+        }
+    }
     private fun outcomeLine(label: String, rows: List<PerformanceSignal>): String {
         val w = rows.count { it.outcome == "MENANG" }
         val l = rows.count { it.outcome == "KALAH" }
