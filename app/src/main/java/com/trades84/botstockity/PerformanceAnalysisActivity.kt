@@ -121,10 +121,17 @@ class PerformanceAnalysisActivity : Activity() {
                             signal = value(row, "signal").uppercase(Locale.US)
                         )
                     }
-                    val outcome = value(row, "outcome").uppercase(Locale.US)
+                    // CSV lama: OUTCOME pernah ditulis satu kolom lebih awal.
+                    val knownOutcomes = setOf("MENANG", "KALAH", "BATAL")
+                    val outcome = value(row, "outcome").uppercase(Locale.US).takeIf { it in knownOutcomes }
+                        ?: row.firstOrNull { it.trim().uppercase(Locale.US) in knownOutcomes }
+                            ?.trim()?.uppercase(Locale.US).orEmpty()
                     if (outcome.isNotBlank()) {
                         signal.outcome = outcome
-                        signal.outcomeMode = value(row, "outcomeMode")
+                        val outcomeIndex = row.indexOfFirst { it.trim().uppercase(Locale.US) == outcome }
+                        signal.outcomeMode = value(row, "outcomeMode").ifBlank {
+                            row.getOrNull(outcomeIndex + 1).orEmpty().trim()
+                        }
                     }
                 }
             }
