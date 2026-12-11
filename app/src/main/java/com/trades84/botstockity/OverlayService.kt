@@ -564,7 +564,7 @@ class OverlayService : Service() {
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
                                 lastAnalysis = lastAnalysis!!.copy(priceAction = stage5b.priceAction, supportResistance = stage5b.supportResistance)
                                 lastStage5BDiagnostics = stage5b.diagnostics
-                                val stage5cCandlestick = Stage5CAnalysis.candlestick(factorCandles, lastAnalysis!!.candleAgeSeconds)
+                                val stage5cCandlestick = Stage5CAnalysis.candlestick(factorCandles, lastAnalysis!!.candleAgeSeconds, candleAgeLimit)
                                 val stage5cBollinger = Stage5CAnalysis.bollingerEma(factorCandles, lastAnalysis!!.candleAgeSeconds)
                                 updateStage5CTile("Candlestick", stage5cCandlestick)
                                 updateStage5CTile("Bollinger + EMA", stage5cBollinger)
