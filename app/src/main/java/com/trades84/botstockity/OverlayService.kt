@@ -2070,7 +2070,7 @@ class OverlayService : Service() {
         }
         val horizontal = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = true
-            addView(marketTable, android.widget.HorizontalScrollView.LayoutParams(-2, -2))
+            addView(marketTable, android.view.ViewGroup.LayoutParams(-2, -2))
         }
         body.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
 
@@ -2085,7 +2085,7 @@ class OverlayService : Service() {
 
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
-            addView(body, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(body, android.view.ViewGroup.LayoutParams(-1, -2))
         }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
             .setView(scroll)
