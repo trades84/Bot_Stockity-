@@ -320,6 +320,16 @@ class MainActivity : Activity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
         )
+        val performanceSection = sectionBox("ANALISIS PERFORMA")
+        performanceSection.addView(label(
+            "Evaluasi SCORE vs hasil WIN/LOSS, perbandingan BUY/SELL, enam faktor, dan riwayat sinyal. Laporan hanya membaca log lokal.",
+            11, muted
+        ))
+        performanceSection.addView(actionButton("BUKA ANALISIS PERFORMA") {
+            startActivity(Intent(this@MainActivity, PerformanceAnalysisActivity::class.java))
+        })
+        body.addView(performanceSection)
+
         scroll.addView(body)
         val root = FrameLayout(this)
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))

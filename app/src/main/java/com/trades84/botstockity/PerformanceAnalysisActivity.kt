@@ -1,0 +1,328 @@
+package com.trades84.botstockity
+
+import android.app.Activity
+import android.content.ContentValues
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class PerformanceSignal(
+    val scanId: String,
+    var time: String = "",
+    var market: String = "",
+    var signal: String = "",
+    var score: Double? = null,
+    var outcome: String = "",
+    var outcomeMode: String = "",
+    val factors: MutableMap<String, Double> = mutableMapOf()
+)
+
+class PerformanceAnalysisActivity : Activity() {
+    private val backgroundColor = Color.rgb(10, 17, 29)
+    private val cardColor = Color.rgb(22, 34, 52)
+    private val accentColor = Color.rgb(35, 205, 220)
+    private val mutedColor = Color.rgb(155, 170, 190)
+    private lateinit var content: LinearLayout
+    private val factorColumns = linkedMapOf(
+        "Trend" to "trend",
+        "Price Action" to "priceAction",
+        "Support / Resistance" to "supportResistance",
+        "Momentum" to "momentum",
+        "Candlestick" to "candlestick",
+        "Bollinger + EMA" to "bollingerEma"
+    )
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setBackgroundColor(backgroundColor)
+        }
+        body.addView(text("ANALISIS PERFORMA", 23, accentColor, true))
+        body.addView(text(
+            "Laporan read-only dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
+            12, mutedColor
+        ))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(actionButton("MUAT ULANG") { render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(actionButton("EKSPOR LAPORAN") { exportReport() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(8)
+        })
+        body.addView(actions)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(content)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(backgroundColor)
+            addView(body)
+        }
+        setContentView(scroll)
+        render()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::content.isInitialized) render()
+    }
+
+    private fun readSignals(): List<PerformanceSignal> {
+        val file = File(filesDir, "stockity_signal_log.csv")
+        if (!file.exists() || file.length() == 0L) return emptyList()
+        val rows = parseCsv(file.readText(Charsets.UTF_8))
+        if (rows.size < 2) return emptyList()
+        val header = rows.first().mapIndexed { index, name -> name.trim() to index }.toMap()
+        fun value(row: List<String>, key: String): String =
+            header[key]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
+        val byId = linkedMapOf<String, PerformanceSignal>()
+        rows.drop(1).forEach { row ->
+            if (row.isEmpty()) return@forEach
+            val event = value(row, "eventType").uppercase(Locale.US)
+            val id = value(row, "scanId")
+            if (id.isBlank()) return@forEach
+            when (event) {
+                "SCAN" -> {
+                    val signal = PerformanceSignal(
+                        scanId = id,
+                        time = value(row, "time"),
+                        market = value(row, "market"),
+                        signal = value(row, "signal").uppercase(Locale.US),
+                        score = value(row, "score").toDoubleOrNull()
+                    )
+                    factorColumns.forEach { (name, column) ->
+                        value(row, column).toDoubleOrNull()?.let { signal.factors[name] = it }
+                    }
+                    val previous = byId[id]
+                    if (previous != null && previous.outcome.isNotBlank()) {
+                        signal.outcome = previous.outcome
+                        signal.outcomeMode = previous.outcomeMode
+                    }
+                    byId[id] = signal
+                }
+                "OUTCOME" -> {
+                    val signal = byId.getOrPut(id) {
+                        PerformanceSignal(
+                            scanId = id,
+                            time = value(row, "time"),
+                            market = value(row, "market"),
+                            signal = value(row, "signal").uppercase(Locale.US)
+                        )
+                    }
+                    val outcome = value(row, "outcome").uppercase(Locale.US)
+                    if (outcome.isNotBlank()) {
+                        signal.outcome = outcome
+                        signal.outcomeMode = value(row, "outcomeMode")
+                    }
+                }
+            }
+        }
+        return byId.values.sortedBy { it.time }
+    }
+
+    private fun parseCsv(source: String): List<List<String>> {
+        val records = mutableListOf<List<String>>()
+        val row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < source.length) {
+            val char = source[index]
+            when {
+                char == '"' && quoted && index + 1 < source.length && source[index + 1] == '"' -> {
+                    field.append('"'); index++
+                }
+                char == '"' -> quoted = !quoted
+                char == ',' && !quoted -> {
+                    row.add(field.toString()); field.setLength(0)
+                }
+                (char == '\n' || char == '\r') && !quoted -> {
+                    if (char == '\r' && index + 1 < source.length && source[index + 1] == '\n') index++
+                    row.add(field.toString()); field.setLength(0)
+                    if (row.any { it.isNotEmpty() }) records.add(row.toList())
+                    row.clear()
+                }
+                else -> field.append(char)
+            }
+            index++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotEmpty() }) records.add(row.toList())
+        }
+        return records
+    }
+
+    private fun render() {
+        if (!::content.isInitialized) return
+        content.removeAllViews()
+        val signals = readSignals()
+        if (signals.isEmpty()) {
+            addSection("BELUM ADA DATA", listOf(
+                "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
+                "Buka panel Bot Stockity dan lakukan SCAN untuk mulai mengumpulkan data."
+            ))
+            return
+        }
+        val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
+        val wins = buySell.count { it.outcome == "MENANG" }
+        val losses = buySell.count { it.outcome == "KALAH" }
+        val cancelled = buySell.count { it.outcome == "BATAL" }
+        val completed = wins + losses
+        val pending = buySell.size - completed - cancelled
+        val winRate = if (completed > 0) wins * 100.0 / completed else null
+        addSection("RINGKASAN", listOf(
+            "Total SCAN: ${signals.size}",
+            "BUY: ${signals.count { it.signal == "BUY" }}   •   SELL: ${signals.count { it.signal == "SELL" }}   •   WAIT: ${signals.count { it.signal == "WAIT" }}",
+            "MENANG: $wins   •   KALAH: $losses   •   BATAL: $cancelled",
+            "Belum ada hasil: ${pending.coerceAtLeast(0)}",
+            "Win rate (hanya MENANG/(MENANG+KALAH)): ${winRate?.let { "%.2f%%".format(Locale.US, it) } ?: "belum tersedia"}",
+            "Sampel hasil selesai: $completed"
+        ))
+        addSection("BUY VS SELL", listOf(
+            outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
+            outcomeLine("SELL", buySell.filter { it.signal == "SELL" }),
+            "Hasil BATAL dan belum tercatat tidak dimasukkan ke perhitungan win rate."
+        ))
+        val completedSignals = buySell.filter { it.outcome == "MENANG" || it.outcome == "KALAH" }
+        val scoreRanges = listOf(
+            "0,15–0,20" to { v: Double -> v >= 0.15 && v < 0.20 },
+            "0,20–0,30" to { v: Double -> v >= 0.20 && v < 0.30 },
+            "0,30–0,40" to { v: Double -> v >= 0.30 && v < 0.40 },
+            "≥ 0,40" to { v: Double -> v >= 0.40 }
+        )
+        val scoreLines = scoreRanges.map { (label, test) ->
+            val group = completedSignals.filter { it.score != null && test(kotlin.math.abs(it.score!!)) }
+            val w = group.count { it.outcome == "MENANG" }
+            val l = group.count { it.outcome == "KALAH" }
+            val rate = if (w + l > 0) "%.1f%%".format(Locale.US, w * 100.0 / (w + l)) else "—"
+            "$label: WIN $w • LOSS $l • win rate $rate • n=${group.size}"
+        } + listOf("Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
+        addSection("SCORE VS OUTCOME", scoreLines)
+        val factorLines = factorColumns.keys.map { name ->
+            val w = completedSignals.filter { it.outcome == "MENANG" && isAligned(it, name) }
+            val l = completedSignals.filter { it.outcome == "KALAH" && isAligned(it, name) }
+            val winTotal = completedSignals.count { it.outcome == "MENANG" }
+            val lossTotal = completedSignals.count { it.outcome == "KALAH" }
+            val wp = if (winTotal > 0) "%.1f%%".format(Locale.US, w.size * 100.0 / winTotal) else "—"
+            val lp = if (lossTotal > 0) "%.1f%%".format(Locale.US, l.size * 100.0 / lossTotal) else "—"
+            "$name: searah pada WIN $wp • searah pada LOSS $lp"
+        } + listOf("Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
+        addSection("ENAM FAKTOR VS HASIL", factorLines)
+        val history = signals.asReversed().take(30).map { item ->
+            val score = item.score?.let { "%+.4f".format(Locale.US, it) } ?: "—"
+            val result = item.outcome.ifBlank { if (item.signal == "WAIT") "WAIT" else "MENUNGGU" }
+            "${item.time}  •  ${item.signal}  •  SCORE $score  •  $result  •  ${item.market}"
+        }
+        addSection("RIWAYAT TERBARU (MAKS. 30)", history.ifEmpty { listOf("Belum ada riwayat.") })
+        addSection("CATATAN DATA", listOf(
+            "Data dibaca dari file lokal aplikasi dan tidak dikirim ke Stockity.",
+            "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
+            "Hasil otomatis tetap merupakan klasifikasi berdasarkan harga yang tercatat; bukan konfirmasi order sungguhan.",
+            "Analisis ini tidak mengubah formula faktor, bobot, ambang, keputusan BUY/SELL/WAIT, atau proses SCAN."
+        ))
+    }
+
+    private fun outcomeLine(label: String, rows: List<PerformanceSignal>): String {
+        val w = rows.count { it.outcome == "MENANG" }
+        val l = rows.count { it.outcome == "KALAH" }
+        val n = w + l
+        val rate = if (n > 0) "%.1f%%".format(Locale.US, w * 100.0 / n) else "—"
+        return "$label: WIN $w • LOSS $l • win rate $rate • sampel $n"
+    }
+
+    private fun isAligned(signal: PerformanceSignal, factor: String): Boolean {
+        val value = signal.factors[factor] ?: return false
+        return if (signal.signal == "BUY") value > 0.0 else if (signal.signal == "SELL") value < 0.0 else false
+    }
+
+    private fun addSection(title: String, lines: List<String>) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(cardColor)
+                cornerRadius = dp(13).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+        }
+        card.addView(text(title, 13, accentColor, true))
+        lines.forEach { card.addView(text(it, 12, Color.WHITE)) }
+        content.addView(card)
+    }
+
+    private fun exportReport() {
+        val signals = readSignals()
+        if (signals.isEmpty()) {
+            Toast.makeText(this, "Belum ada data untuk diekspor.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val rows = mutableListOf(
+            Stage6Engine.csvRow(listOf("scanId", "time", "market", "signal", "score", "outcome", "outcomeMode") + factorColumns.keys)
+        )
+        signals.forEach { item ->
+            rows.add(Stage6Engine.csvRow(listOf(
+                item.scanId, item.time, item.market, item.signal,
+                item.score?.toString().orEmpty(), item.outcome, item.outcomeMode
+            ) + factorColumns.keys.map { item.factors[it]?.toString().orEmpty() }))
+        }
+        val filename = "botstockity_performance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/csv")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BotStockity")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Tidak dapat membuat file di Download.")
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(rows.joinToString("\n")) }
+                    ?: throw IllegalStateException("Tidak dapat menulis file.")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } else {
+                val directory = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: filesDir
+                File(directory, filename).writeText(rows.joinToString("\n"), Charsets.UTF_8)
+            }
+            Toast.makeText(this, "Laporan tersimpan: Download/BotStockity/$filename", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Ekspor gagal: ${error.message ?: "kesalahan tidak diketahui"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun actionButton(title: String, action: () -> Unit) = Button(this).apply {
+        text = title
+        textSize = 11f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply {
+            setColor(Color.rgb(0, 115, 145))
+            cornerRadius = dp(10).toFloat()
+        }
+        setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(-1, dp(48))
+    }
+
+    private fun text(value: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(color)
+        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        gravity = Gravity.START
+        setPadding(dp(2), dp(5), dp(2), dp(5))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+}
