@@ -283,4 +283,21 @@ class Stage5BAnalysisTest {
         assertTrue(stage5aExcluded.temporaryDecision.contains("dibuang"))
         assertTrue(timerUnknown.filterReason == "timer tidak terbaca")
     }
+    @Test fun supportResistanceZoneDiagnosticsAreSpecificToEachZone() {
+        val result = eval(wave(true))
+        @Suppress("UNCHECKED_CAST")
+        val zones = result.diagnostics["supportResistanceZones"] as List<Map<String, Any>>
+        assertTrue("zona S/R terdeteksi untuk audit diagnostik", zones.isNotEmpty())
+        val reasons = zones.map { zone ->
+            val reason = zone["strengthReason"] as String
+            assertTrue("alasan memuat jenis zona yang sesuai", reason.startsWith("Zona: ${zone["kind"]}\\n"))
+            assertTrue("alasan memuat pusat zona masing-masing", reason.contains("Nilai tengah: ${"%.3f".format(java.util.Locale.US, zone["center"] as Double)}"))
+            assertTrue("alasan memuat jumlah sentuhan masing-masing", reason.contains("Sentuhan: ${zone["touchCount"]}x"))
+            assertTrue("alasan memuat jarak ATR masing-masing", reason.contains("Jarak: ${"%.3f".format(java.util.Locale.US, zone["distanceAtr"] as Double)} ATR"))
+            assertTrue("alasan memuat status kandidat skor", reason.contains("Status kandidat skor:"))
+            reason
+        }
+        if (zones.size > 1) assertTrue("diagnostik setiap zona tidak boleh memakai alasan yang sama", reasons.distinct().size > 1)
+    }
+
 }
