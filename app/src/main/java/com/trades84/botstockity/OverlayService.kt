@@ -1061,7 +1061,7 @@ class OverlayService : Service() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("Debug SCAN")
             .setView(scroll)
-            .setNeutralButton("Simpan data candle", null)
+            .setNeutralButton("Ekspor riwayat candle", null)
             .setNegativeButton("Reset statistik", null)
             .setPositiveButton("Tutup", null)
             .create()
@@ -1080,7 +1080,7 @@ class OverlayService : Service() {
             showDebugScanDialog(root)
         }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-            val saved = saveLastScanCandlesJson()
+            val saved = exportCandleHistoryToDownloads()
             val resultDialog = AlertDialog.Builder(this)
                 .setMessage(saved)
                 .setPositiveButton("Tutup", null)
@@ -1793,6 +1793,42 @@ class OverlayService : Service() {
         }
     }
 
+
+    private fun exportCandleHistoryToDownloads(): String {
+        if (Build.VERSION.SDK_INT < 29) return "Ekspor riwayat memerlukan Android 10+."
+        val directory = File(filesDir, "candle_scan_history")
+        val files = directory.listFiles { file -> file.isFile && file.name.endsWith(".json") }
+            ?.sortedBy { it.name }.orEmpty()
+        if (files.isEmpty()) return "Belum ada riwayat deteksi candle tersimpan."
+        return try {
+            val scans = JSONArray()
+            files.forEach { file -> scans.put(JSONObject(file.readText(Charsets.UTF_8))) }
+            val archive = JSONObject()
+            archive.put("schema", "BotStockity.CandleDetectionHistory.v1")
+            archive.put("scanCount", scans.length())
+            archive.put("scans", scans)
+            val filename = "botstockity_candle_history_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BotStockity")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return "Gagal membuat arsip JSON."
+            try {
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(archive.toString(2)) }
+                    ?: throw IllegalStateException("stream berkas tidak tersedia")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                "Riwayat candle berhasil diekspor. Jumlah SCAN: " + scans.length()
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+        } catch (e: Exception) {
+            "Gagal mengekspor riwayat: " + (e.message ?: e.javaClass.simpleName)
+        }
+    }
 
     private fun saveLastScanDisplay() {
         val result = lastStage6Result ?: return
