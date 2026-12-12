@@ -28,11 +28,11 @@ object Stage6Engine {
         marketFilterPassed: Boolean,
         buySecondsRemaining: Int?,
         minAlignedFactors: Int = MIN_ALIGNED_FACTORS,
-        minScoreDifference: Double = 0.0
+        minScoreDifference: Double = 10.0
     ): Stage6Result {
         require(strengths.size == 6) { "Harus ada enam strength faktor" }
         require(minAlignedFactors in 3..6) { "Minimal faktor harus 3 sampai 6" }
-        require(minScoreDifference.isFinite() && minScoreDifference in 0.0..100.0) { "Minimal selisih skor tidak valid" }
+        require(minScoreDifference.isFinite() && minScoreDifference in 5.0..30.0) { "Minimal selisih skor tidak valid" }
         require(strengths.all { it.isFinite() && it in -1.0..1.0 }) { "Strength harus finite dan dalam -1..+1" }
         val score = strengths.indices.sumOf { WEIGHTS[it] * strengths[it] } / 100.0
         val buy = 50.0 + score * 50.0
