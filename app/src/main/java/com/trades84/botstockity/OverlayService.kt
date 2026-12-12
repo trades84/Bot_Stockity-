@@ -2212,14 +2212,16 @@ class OverlayService : Service() {
                 text = "Minimal faktor searah: $factors/6"
                 setOnClickListener {
                     val options = (3..6).map { "$it/6 faktor" }.toTypedArray()
-                    AlertDialog.Builder(this@OverlayService).setTitle("Minimal faktor searah")
+                    val choiceDialog = AlertDialog.Builder(this@OverlayService).setTitle("Minimal faktor searah")
                         .setSingleChoiceItems(options, factors - 3) { choiceDialog, which ->
                             val selected = which + 3
                             prefs.edit().putInt("min_aligned_factors", selected).apply()
                             text = "Minimal faktor searah: $selected/6"
                             choiceDialog.dismiss()
                             android.widget.Toast.makeText(this@OverlayService, "Minimal faktor $selected/6 disimpan.", android.widget.Toast.LENGTH_SHORT).show()
-                        }.setNegativeButton("Batal", null).show().window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                        }.setNegativeButton("Batal", null).create()
+                    choiceDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    choiceDialog.show()
                 }
             })
             addView(Button(this@OverlayService).apply {
@@ -2227,7 +2229,7 @@ class OverlayService : Service() {
                 setOnClickListener {
                     val values = listOf(0, 5, 10, 15, 20, 25, 30)
                     val options = values.map { if (it == 0) "Nonaktif" else "$it poin" }.toTypedArray()
-                    AlertDialog.Builder(this@OverlayService).setTitle("Minimal selisih skor BUY–SELL")
+                    val choiceDialog = AlertDialog.Builder(this@OverlayService).setTitle("Minimal selisih skor BUY–SELL")
                         .setSingleChoiceItems(options, values.indexOf(difference).coerceAtLeast(0)) { choiceDialog, which ->
                             val selected = values[which]
                             prefs.edit().putInt("min_score_difference", selected).apply()
@@ -2235,7 +2237,9 @@ class OverlayService : Service() {
                             choiceDialog.dismiss()
                             val note = if (selected in 1..15) "Catatan: ambang skor dasar saat ini sudah menghasilkan selisih minimal 15 poin; nilai ini mungkin tidak menambah penyaringan." else "Pengaturan selisih $selected poin disimpan."
                             android.widget.Toast.makeText(this@OverlayService, note, android.widget.Toast.LENGTH_LONG).show()
-                        }.setNegativeButton("Batal", null).show().window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                        }.setNegativeButton("Batal", null).create()
+                    choiceDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    choiceDialog.show()
                 }
             })
         }
