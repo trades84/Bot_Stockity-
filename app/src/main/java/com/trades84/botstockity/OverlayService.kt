@@ -382,9 +382,44 @@ class OverlayService : Service() {
                         isChecked = sidewaysEnabled
                     }
                     dialogContent.addView(sidewaysSwitch, LinearLayout.LayoutParams(-1, -2))
-                    dialogContent.addView(text(message, 14, Color.DKGRAY), LinearLayout.LayoutParams(-1, -2).apply {
-                        topMargin = dp(10)
+
+                    val detailTable = android.widget.TableLayout(this@OverlayService).apply {
+                        isStretchAllColumns = true
+                        setPadding(0, dp(10), 0, 0)
+                    }
+                    val detailLines = message.lines().filter { it.isNotBlank() }
+                    detailLines.forEachIndexed { index, line ->
+                        val separator = line.indexOf(':')
+                        val labelText = if (separator > 0) line.substring(0, separator).trim() else "Detail"
+                        val valueText = if (separator > 0) line.substring(separator + 1).trim() else line
+                        val row = android.widget.TableRow(this@OverlayService)
+                        val labelView = text(labelText, 12, Color.DKGRAY).apply {
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setPadding(dp(8), dp(9), dp(8), dp(9))
+                            gravity = Gravity.CENTER_VERTICAL
+                            minWidth = dp(112)
+                        }
+                        val valueView = text(valueText, 13, Color.DKGRAY).apply {
+                            setPadding(dp(8), dp(9), dp(8), dp(9))
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        row.addView(labelView, android.widget.TableRow.LayoutParams(0, -2, 0.42f))
+                        row.addView(valueView, android.widget.TableRow.LayoutParams(0, -2, 0.58f))
+                        detailTable.addView(row, android.widget.TableLayout.LayoutParams(-1, -2))
+                        if (index < detailLines.lastIndex) {
+                            detailTable.addView(View(this@OverlayService).apply {
+                                setBackgroundColor(Color.rgb(218, 224, 233))
+                            }, android.widget.TableLayout.LayoutParams(-1, dp(1)))
+                        }
+                    }
+                    val detailScroll = android.widget.ScrollView(this@OverlayService).apply {
+                        isFillViewport = true
+                        addView(detailTable, android.view.ViewGroup.LayoutParams(-1, -2))
+                    }
+                    dialogContent.addView(detailScroll, LinearLayout.LayoutParams(-1, dp(360)).apply {
+                        topMargin = dp(4)
                     })
+
                     val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter")
                         .setView(dialogContent).setPositiveButton("Tutup", null).create()
                     sidewaysSwitch.setOnCheckedChangeListener { _, checked ->
