@@ -37,6 +37,7 @@ object Stage6Engine {
         val score = strengths.indices.sumOf { WEIGHTS[it] * strengths[it] } / 100.0
         val buy = 50.0 + score * 50.0
         val sell = 100.0 - buy
+        val difference = abs(buy - sell)
         val buyAligned = strengths.count { it > NEUTRAL_EPSILON }
         val sellAligned = strengths.count { it < -NEUTRAL_EPSILON }
         val nonNeutral = buyAligned + sellAligned
@@ -48,10 +49,10 @@ object Stage6Engine {
             buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
             buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Waktu beli tersisa kurang dari $MIN_BUY_SECONDS detik" }
             score >= BUY_THRESHOLD && buyAligned < minAlignedFactors -> {
-                signal = "WAIT"; reason = "Faktor searah BUY kurang dari $MIN_ALIGNED_FACTORS/6"
+                signal = "WAIT"; reason = "Faktor searah BUY kurang dari $minAlignedFactors/6"
             }
             score <= SELL_THRESHOLD && sellAligned < minAlignedFactors -> {
-                signal = "WAIT"; reason = "Faktor searah SELL kurang dari $MIN_ALIGNED_FACTORS/6"
+                signal = "WAIT"; reason = "Faktor searah SELL kurang dari $minAlignedFactors/6"
             }
             score >= BUY_THRESHOLD && difference < minScoreDifference -> {
                 signal = "WAIT"; reason = "Selisih skor ${"%.1f".format(java.util.Locale.US, difference)} kurang dari minimal ${"%.1f".format(java.util.Locale.US, minScoreDifference)}"
@@ -63,7 +64,7 @@ object Stage6Engine {
             score <= SELL_THRESHOLD -> { signal = "SELL"; reason = "" }
             else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±0.15)" }
         }
-        return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason,
+        return Stage6Result(score, buy, sell, difference, signal, reason,
             buyAligned, sellAligned, nonNeutral)
     }
 
