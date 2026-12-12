@@ -649,7 +649,7 @@ class OverlayService : Service() {
                                 )
                                 val signalSettings = getSharedPreferences("signal_settings", MODE_PRIVATE)
                                 val minAlignedFactors = signalSettings.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
-                                val minScoreDifference = signalSettings.getInt("min_score_difference", 10).coerceIn(5, 30).toDouble()
+                                val minScoreDifference = signalSettings.getInt("min_score_difference", 10).let { if (it < 5) 10 else it.coerceAtMost(30) }.toDouble()
                                 lastStage6Result = Stage6Engine.evaluate(
                                     stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime),
                                     minAlignedFactors = minAlignedFactors,
@@ -2203,7 +2203,7 @@ class OverlayService : Service() {
     private fun showSignalSettingsDialog() {
         val prefs = getSharedPreferences("signal_settings", MODE_PRIVATE)
         val factors = prefs.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
-        val difference = prefs.getInt("min_score_difference", 10).coerceIn(5, 30)
+        val difference = prefs.getInt("min_score_difference", 10).let { if (it < 5) 10 else it.coerceAtMost(30) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(8))
