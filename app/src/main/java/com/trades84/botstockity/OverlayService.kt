@@ -1491,11 +1491,55 @@ class OverlayService : Service() {
         }
         setOnClickListener {
             if (active) {
+                val detailText = factorDetails[name] ?: "Belum ada hasil. Tekan SCAN."
+                val density = resources.displayMetrics.density
+                fun detailDp(value: Int) = (value * density).toInt()
+                val detailBody = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(detailDp(16), detailDp(8), detailDp(16), detailDp(8))
+                }
+                val detailTable = android.widget.TableLayout(this@OverlayService).apply {
+                    isStretchAllColumns = true
+                }
+                val detailLines = detailText.lines().filter { it.isNotBlank() }
+                detailLines.forEachIndexed { index, line ->
+                    val separator = line.indexOf(':')
+                    val key = if (separator > 0) line.substring(0, separator).trim() else "Detail"
+                    val valueText = if (separator > 0) line.substring(separator + 1).trim() else line
+                    val tableRow = android.widget.TableRow(this@OverlayService)
+                    val keyView = text(key, 12, Color.DKGRAY).apply {
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setPadding(detailDp(8), detailDp(10), detailDp(8), detailDp(10))
+                        gravity = Gravity.CENTER_VERTICAL
+                        minWidth = detailDp(112)
+                    }
+                    val valueView = text(valueText, 13, Color.DKGRAY).apply {
+                        setPadding(detailDp(8), detailDp(10), detailDp(8), detailDp(10))
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    tableRow.addView(keyView, android.widget.TableRow.LayoutParams(0, -2, 0.42f))
+                    tableRow.addView(valueView, android.widget.TableRow.LayoutParams(0, -2, 0.58f))
+                    detailTable.addView(tableRow, android.widget.TableLayout.LayoutParams(-1, -2))
+                    if (index < detailLines.lastIndex) {
+                        detailTable.addView(View(this@OverlayService).apply {
+                            setBackgroundColor(Color.rgb(218, 224, 233))
+                        }, android.widget.TableLayout.LayoutParams(-1, detailDp(1)))
+                    }
+                }
+                detailBody.addView(detailTable)
+                val detailScroll = android.widget.ScrollView(this@OverlayService).apply {
+                    isFillViewport = true
+                    addView(detailBody, android.view.ViewGroup.LayoutParams(-1, -2))
+                }
                 val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
-                    .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
+                    .setView(detailScroll)
                     .setPositiveButton("Tutup", null).create()
                 dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
                 dialog.show()
+                dialog.window?.setLayout(
+                    (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT
+                )
             }
         }
     }
