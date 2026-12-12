@@ -108,6 +108,8 @@ class OverlayService : Service() {
     private var pendingMarket = ""
     private var pendingPayout = ""
     private var pendingEntryPrice: Double? = null
+    // Harga entry diambil sekali setelah batas candle entry tercapai, bukan saat SCAN.
+    private var pendingEntryCaptureAttempted = false
     private var pendingEntryStartAt = 0L
     private var pendingExpiryAt = 0L
     private var pendingManualReady = false
@@ -1990,7 +1992,10 @@ class OverlayService : Service() {
             pendingScanId = lastScanId
             pendingMarket = market
             pendingPayout = payout
-            pendingEntryPrice = lastScanPrice
+            // Harga SCAN tetap tersimpan pada baris SCAN untuk referensi.
+            // Harga entry hasil evaluasi harus berasal dari pembacaan setelah candle entry dibuka.
+            pendingEntryPrice = null
+            pendingEntryCaptureAttempted = false
             // EXP dimulai pada pembukaan candle entry berikutnya, bukan saat SCAN/sinyal muncul.
             // M1/M5 mengikuti batas siklus jam perangkat; durasi EXP tetap 1 menit.
             val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
@@ -2016,11 +2021,21 @@ class OverlayService : Service() {
 
     private fun checkPendingSignalExpiry() {
         if (pendingSignal == null || pendingOutcomeRecorded) return
+        val nowElapsed = SystemClock.elapsedRealtime()
         if (pendingExpiryAt <= 0L) return
-        if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
+
+        // Ambil harga entry setelah candle entry benar-benar dimulai.
+        // Percobaan hanya sekali agar harga yang datang terlambat tidak menggantikan entry.
+        if (!pendingEntryCaptureAttempted && nowElapsed >= pendingEntryStartAt) {
+            pendingEntryCaptureAttempted = true
+            val entryFresh = latestPriceReadAt > 0L && nowElapsed - latestPriceReadAt <= 3000L
+            pendingEntryPrice = if (entryFresh) parsePriceValue(latestPriceText) else null
+        }
+
+        if (nowElapsed < pendingExpiryAt) return
         pendingManualReady = true
-        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
+        val exitFresh = latestPriceReadAt > 0L && nowElapsed - latestPriceReadAt <= 3000L
+        val exitPrice = if (exitFresh) parsePriceValue(latestPriceText) else null
         val entry = pendingEntryPrice
         if (entry != null && exitPrice != null) {
             val signal = pendingSignal
@@ -2051,6 +2066,10 @@ class OverlayService : Service() {
         signalReasonView?.text = "HASIL: $lastOutcomeDisplay"
         pendingSignal = null
         pendingManualReady = false
+        pendingEntryCaptureAttempted = false
+        pendingEntryStartAt = 0L
+        pendingExpiryAt = 0L
+        pendingEntryPrice = null
     }
 
     private var activeSignalDialog: AlertDialog? = null
