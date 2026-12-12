@@ -649,7 +649,7 @@ class OverlayService : Service() {
                                 )
                                 val signalSettings = getSharedPreferences("signal_settings", MODE_PRIVATE)
                                 val minAlignedFactors = signalSettings.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
-                                val minScoreDifference = signalSettings.getInt("min_score_difference", 0).coerceIn(0, 30).toDouble()
+                                val minScoreDifference = signalSettings.getInt("min_score_difference", 10).coerceIn(5, 30).toDouble()
                                 lastStage6Result = Stage6Engine.evaluate(
                                     stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime),
                                     minAlignedFactors = minAlignedFactors,
@@ -2203,11 +2203,11 @@ class OverlayService : Service() {
     private fun showSignalSettingsDialog() {
         val prefs = getSharedPreferences("signal_settings", MODE_PRIVATE)
         val factors = prefs.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
-        val difference = prefs.getInt("min_score_difference", 0).coerceIn(0, 30)
+        val difference = prefs.getInt("min_score_difference", 10).coerceIn(5, 30)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(8))
-            addView(text("Berlaku sama untuk BUY dan SELL. Formula, bobot, dan ambang skor dasar tidak diubah.", 12, MUTED))
+            addView(text("Berlaku sama untuk BUY dan SELL. Ambang score otomatis mengikuti selisih yang dipilih. Formula dan bobot faktor tetap.", 12, MUTED))
             addView(Button(this@OverlayService).apply {
                 text = "Minimal faktor searah: $factors/6"
                 setOnClickListener {
@@ -2225,17 +2225,17 @@ class OverlayService : Service() {
                 }
             })
             addView(Button(this@OverlayService).apply {
-                text = if (difference == 0) "Minimal selisih skor: Nonaktif" else "Minimal selisih skor: $difference poin"
+                text = "Minimal selisih skor / ambang score: $difference poin / ±${"%.3f".format(Locale.US, difference / 100.0)}"
                 setOnClickListener {
-                    val values = listOf(0, 5, 10, 15, 20, 25, 30)
-                    val options = values.map { if (it == 0) "Nonaktif" else "$it poin" }.toTypedArray()
+                    val values = listOf(5, 10, 15, 20, 25, 30)
+                    val options = values.map { "$it poin (score ±${"%.3f".format(Locale.US, it / 100.0)})" }.toTypedArray()
                     val choiceDialog = AlertDialog.Builder(this@OverlayService).setTitle("Minimal selisih skor BUY–SELL")
                         .setSingleChoiceItems(options, values.indexOf(difference).coerceAtLeast(0)) { choiceDialog, which ->
                             val selected = values[which]
                             prefs.edit().putInt("min_score_difference", selected).apply()
-                            text = if (selected == 0) "Minimal selisih skor: Nonaktif" else "Minimal selisih skor: $selected poin"
+                            text = "Minimal selisih skor / ambang score: $selected poin / ±${"%.3f".format(Locale.US, selected / 100.0)}"
                             choiceDialog.dismiss()
-                            val note = if (selected in 1..15) "Catatan: ambang skor dasar saat ini sudah menghasilkan selisih minimal 15 poin; nilai ini mungkin tidak menambah penyaringan." else "Pengaturan selisih $selected poin disimpan."
+                            val note = "Disimpan: selisih minimal $selected poin dan ambang score ±${"%.3f".format(Locale.US, selected / 100.0)}. Berlaku pada SCAN berikutnya."
                             android.widget.Toast.makeText(this@OverlayService, note, android.widget.Toast.LENGTH_LONG).show()
                         }.setNegativeButton("Batal", null).create()
                     choiceDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
