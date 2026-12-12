@@ -734,6 +734,7 @@ class OverlayService : Service() {
                             "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
                         saveLastScanDisplay()
+                        Log.i("BotStockityCandleHistory", saveLastScanCandlesJson(archiveOnly = true))
                         val displayMs = SystemClock.elapsedRealtime() - displayStartedAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=${displayMs} ms\n" +
@@ -1609,9 +1610,9 @@ class OverlayService : Service() {
         return "WAIT: $shortReason"
     }
 
-    private fun saveLastScanCandlesJson(): String {
+    private fun saveLastScanCandlesJson(archiveOnly: Boolean = false): String {
         if (lastDetectedCandles.isEmpty()) return "Gagal: belum ada data candle dari SCAN terakhir."
-        if (Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
+        if (!archiveOnly && Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
         val root = JSONObject()
         root.put("schema", "BotStockity.ScanCandles.v3")
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
@@ -1760,7 +1761,19 @@ class OverlayService : Service() {
         diagnostics.put("stage5B", JSONObject().apply { lastStage5BDiagnostics.forEach { (k,v) -> put(k,v) } })
         diagnostics.put("stage5C", JSONObject().apply { lastStage5CDiagnostics.forEach { (k,v) -> put(k,v) } })
         root.put("diagnostics", diagnostics)
-        val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
+        val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".json"
+        if (archiveOnly) {
+            return try {
+                val directory = File(filesDir, "candle_scan_history")
+                if (!directory.exists()) directory.mkdirs()
+                File(directory, filename).writeText(root.toString(2), Charsets.UTF_8)
+                val oldFiles = directory.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.sortedBy { it.lastModified() }.orEmpty()
+                oldFiles.take((oldFiles.size - 100).coerceAtLeast(0)).forEach { it.delete() }
+                "Arsip lokal tersimpan"
+            } catch (e: Exception) {
+                "Gagal mengarsipkan JSON lokal: " + (e.message ?: e.javaClass.simpleName)
+            }
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
