@@ -26,9 +26,13 @@ object Stage6Engine {
     fun evaluate(
         strengths: List<Double>,
         marketFilterPassed: Boolean,
-        buySecondsRemaining: Int?
+        buySecondsRemaining: Int?,
+        minAlignedFactors: Int = MIN_ALIGNED_FACTORS,
+        minScoreDifference: Double = 0.0
     ): Stage6Result {
         require(strengths.size == 6) { "Harus ada enam strength faktor" }
+        require(minAlignedFactors in 3..6) { "Minimal faktor harus 3 sampai 6" }
+        require(minScoreDifference.isFinite() && minScoreDifference in 0.0..100.0) { "Minimal selisih skor tidak valid" }
         require(strengths.all { it.isFinite() && it in -1.0..1.0 }) { "Strength harus finite dan dalam -1..+1" }
         val score = strengths.indices.sumOf { WEIGHTS[it] * strengths[it] } / 100.0
         val buy = 50.0 + score * 50.0
@@ -43,11 +47,17 @@ object Stage6Engine {
             !marketFilterPassed -> { signal = "WAIT"; reason = "Market Filter tidak Lolos" }
             buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
             buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Waktu beli tersisa kurang dari $MIN_BUY_SECONDS detik" }
-            score >= BUY_THRESHOLD && buyAligned < MIN_ALIGNED_FACTORS -> {
+            score >= BUY_THRESHOLD && buyAligned < minAlignedFactors -> {
                 signal = "WAIT"; reason = "Faktor searah BUY kurang dari $MIN_ALIGNED_FACTORS/6"
             }
-            score <= SELL_THRESHOLD && sellAligned < MIN_ALIGNED_FACTORS -> {
+            score <= SELL_THRESHOLD && sellAligned < minAlignedFactors -> {
                 signal = "WAIT"; reason = "Faktor searah SELL kurang dari $MIN_ALIGNED_FACTORS/6"
+            }
+            score >= BUY_THRESHOLD && difference < minScoreDifference -> {
+                signal = "WAIT"; reason = "Selisih skor ${"%.1f".format(java.util.Locale.US, difference)} kurang dari minimal ${"%.1f".format(java.util.Locale.US, minScoreDifference)}"
+            }
+            score <= SELL_THRESHOLD && difference < minScoreDifference -> {
+                signal = "WAIT"; reason = "Selisih skor ${"%.1f".format(java.util.Locale.US, difference)} kurang dari minimal ${"%.1f".format(java.util.Locale.US, minScoreDifference)}"
             }
             score >= BUY_THRESHOLD -> { signal = "BUY"; reason = "" }
             score <= SELL_THRESHOLD -> { signal = "SELL"; reason = "" }
