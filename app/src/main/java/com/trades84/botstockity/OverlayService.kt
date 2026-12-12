@@ -647,7 +647,14 @@ class OverlayService : Service() {
                                     stage5cCandlestick.strength,
                                     stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
+                                val signalSettings = getSharedPreferences("signal_settings", MODE_PRIVATE)
+                                val minAlignedFactors = signalSettings.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
+                                val minScoreDifference = signalSettings.getInt("min_score_difference", 0).coerceIn(0, 30).toDouble()
+                                lastStage6Result = Stage6Engine.evaluate(
+                                    stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime),
+                                    minAlignedFactors = minAlignedFactors,
+                                    minScoreDifference = minScoreDifference
+                                )
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -2178,6 +2185,10 @@ class OverlayService : Service() {
                 }
             }
             addView(Button(this@OverlayService).apply {
+                text = "PENGATURAN SINYAL"
+                setOnClickListener { showSignalSettingsDialog() }
+            })
+            addView(Button(this@OverlayService).apply {
                 text = "STATISTIK SINYAL"
                 setOnClickListener { showSignalStatsDialog() }
             })
@@ -2186,6 +2197,51 @@ class OverlayService : Service() {
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
+        dialog.show()
+    }
+
+    private fun showSignalSettingsDialog() {
+        val prefs = getSharedPreferences("signal_settings", MODE_PRIVATE)
+        val factors = prefs.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
+        val difference = prefs.getInt("min_score_difference", 0).coerceIn(0, 30)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(text("Berlaku sama untuk BUY dan SELL. Formula, bobot, dan ambang skor dasar tidak diubah.", 12, MUTED))
+            addView(Button(this@OverlayService).apply {
+                text = "Minimal faktor searah: $factors/6"
+                setOnClickListener {
+                    val options = (3..6).map { "$it/6 faktor" }.toTypedArray()
+                    AlertDialog.Builder(this@OverlayService).setTitle("Minimal faktor searah")
+                        .setSingleChoiceItems(options, factors - 3) { choiceDialog, which ->
+                            val selected = which + 3
+                            prefs.edit().putInt("min_aligned_factors", selected).apply()
+                            text = "Minimal faktor searah: $selected/6"
+                            choiceDialog.dismiss()
+                            android.widget.Toast.makeText(this@OverlayService, "Minimal faktor $selected/6 disimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                        }.setNegativeButton("Batal", null).show().window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                }
+            })
+            addView(Button(this@OverlayService).apply {
+                text = if (difference == 0) "Minimal selisih skor: Nonaktif" else "Minimal selisih skor: $difference poin"
+                setOnClickListener {
+                    val values = listOf(0, 5, 10, 15, 20, 25, 30)
+                    val options = values.map { if (it == 0) "Nonaktif" else "$it poin" }.toTypedArray()
+                    AlertDialog.Builder(this@OverlayService).setTitle("Minimal selisih skor BUY–SELL")
+                        .setSingleChoiceItems(options, values.indexOf(difference).coerceAtLeast(0)) { choiceDialog, which ->
+                            val selected = values[which]
+                            prefs.edit().putInt("min_score_difference", selected).apply()
+                            text = if (selected == 0) "Minimal selisih skor: Nonaktif" else "Minimal selisih skor: $selected poin"
+                            choiceDialog.dismiss()
+                            val note = if (selected in 1..15) "Catatan: ambang skor dasar saat ini sudah menghasilkan selisih minimal 15 poin; nilai ini mungkin tidak menambah penyaringan." else "Pengaturan selisih $selected poin disimpan."
+                            android.widget.Toast.makeText(this@OverlayService, note, android.widget.Toast.LENGTH_LONG).show()
+                        }.setNegativeButton("Batal", null).show().window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                }
+            })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Pengaturan Sinyal").setView(content)
+            .setPositiveButton("Tutup", null).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
     }
 
