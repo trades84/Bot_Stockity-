@@ -912,20 +912,117 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         val density = metrics.density
         val available = root.height
-        val content = if (expanded && root is LinearLayout && root.childCount > 1) {
+        val contentHeight = if (expanded && root is LinearLayout && root.childCount > 1) {
             (root.getChildAt(1) as? View)?.height ?: 0
         } else 0
 
+        val textColor = Color.rgb(32, 38, 48)
+        val headerColor = Color.rgb(55, 75, 105)
+        val lineColor = Color.rgb(218, 224, 233)
+        fun dp(value: Int) = (value * density).toInt()
+
+        fun tableCell(value: String, header: Boolean, minWidth: Int): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = if (header) 12f else 13f
+                setTextColor(if (header) Color.WHITE else textColor)
+                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                gravity = Gravity.CENTER_VERTICAL
+                this.minWidth = dp(minWidth)
+                if (header) setBackgroundColor(headerColor)
+            }
+
+        fun addDebugRow(table: android.widget.TableLayout, values: List<String>, widths: List<Int>, header: Boolean) {
+            val row = android.widget.TableRow(this)
+            values.forEachIndexed { index, value ->
+                row.addView(tableCell(value, header, widths[index]))
+            }
+            table.addView(row, android.view.ViewGroup.LayoutParams(-2, -2))
+            if (!header) {
+                table.addView(View(this).apply { setBackgroundColor(lineColor) },
+                    android.widget.TableLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        fun sectionTitle(value: String) {
+            body.addView(TextView(this).apply {
+                text = value
+                textSize = 13f
+                setTextColor(headerColor)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(12), 0, dp(7))
+            })
+        }
+
+        sectionTitle("INFORMASI SCAN")
+        val infoTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addDebugRow(infoTable, listOf("Informasi", "Detail"), listOf(145, 230), true)
+
+        val debugLines = lastScanDebug.lines().filter { it.isNotBlank() }
+        debugLines.forEachIndexed { index, line ->
+            val split = line.indexOf(':')
+            val label = if (split > 0) line.substring(0, split).trim() else if (index == 0) "Status" else "Detail"
+            val value = if (split > 0) line.substring(split + 1).trim() else line
+            addDebugRow(infoTable, listOf(label, value), listOf(145, 230), false)
+        }
+        addDebugRow(infoTable, listOf("Lokasi file terakhir", lastCaptureFile), listOf(145, 230), false)
+        body.addView(infoTable)
+
+        sectionTitle("INFORMASI LAYAR")
+        val screenTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addDebugRow(screenTable, listOf("Parameter", "Nilai"), listOf(145, 230), true)
+        listOf(
+            "Resolusi layar" to "${metrics.widthPixels} × ${metrics.heightPixels} px",
+            "Density" to "%.2f".format(Locale.US, density),
+            "Tinggi tersedia" to "$available px (${(available / density).toInt()} dp)",
+            "Tinggi konten" to "$contentHeight px (${(contentHeight / density).toInt()} dp)"
+        ).forEach { (label, value) ->
+            addDebugRow(screenTable, listOf(label, value), listOf(145, 230), false)
+        }
+        body.addView(screenTable)
+
+        sectionTitle("HASIL AUDIT LAYOUT")
+        val auditTable = android.widget.TableLayout(this)
+        val auditWidths = listOf(155, 85, 95, 90)
+        addDebugRow(auditTable, listOf("Komponen", "Tinggi", "Teks", "Status"), auditWidths, true)
+        val auditLines = layoutAuditSummary.lines().filter { it.isNotBlank() }
+        val auditSummary = auditLines.firstOrNull().orEmpty()
+        val auditRows = auditLines.drop(1)
+        auditRows.forEach { line ->
+            val kind = line.substringBefore(':').trim()
+            val height = Regex("tinggi=([^,]+)").find(line)?.groupValues?.getOrNull(1) ?: "—"
+            val text = Regex("teks=([^,]+)").find(line)?.groupValues?.getOrNull(1) ?: "—"
+            val status = if (line.endsWith("LULUS")) "LULUS" else if (line.endsWith("GAGAL")) "GAGAL" else "—"
+            addDebugRow(auditTable, listOf(kind, height, text, status), auditWidths, false)
+        }
+        if (auditRows.isEmpty()) {
+            addDebugRow(auditTable, listOf("Belum ada audit", "—", "—", "—"), auditWidths, false)
+        }
+        val auditScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(auditTable, android.view.ViewGroup.LayoutParams(-2, -2))
+        }
+        body.addView(auditScroll, LinearLayout.LayoutParams(-1, -2))
+        body.addView(TextView(this).apply {
+            text = auditSummary
+            textSize = 12f
+            setTextColor(textColor)
+            setPadding(0, dp(7), 0, dp(3))
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, android.view.ViewGroup.LayoutParams(-1, -2))
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Debug SCAN")
-            .setMessage(
-                "$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\n" +
-                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\n" +
-                    "Density: ${"%.2f".format(density)}\n" +
-                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\n" +
-                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\n\n" +
-                    layoutAuditSummary
-            )
+            .setView(scroll)
             .setNeutralButton("Simpan data candle", null)
             .setNegativeButton("Reset statistik", null)
             .setPositiveButton("Tutup", null)
@@ -935,6 +1032,10 @@ class OverlayService : Service() {
         // memakai FLAG_NOT_FOCUSABLE.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.88f).toInt()
+        )
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             resetCumulativeStats()
             dialog.dismiss()
