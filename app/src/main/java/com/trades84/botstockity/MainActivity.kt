@@ -689,8 +689,7 @@ class MainActivity : Activity() {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
         dashboardAuditValue?.text =
-            "CSV: ${stats.csvTotalSignals} sinyal • hasil cocok WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
-            "Akumulasi lama: ${stats.legacyTotalSignals} sinyal • WIN ${stats.legacyWins}, LOSS ${stats.legacyLosses}, BATAL ${stats.legacyCancelled}" +
+            "Sumber ringkasan: ${if (stats.csvTotalSignals > 0) "CSV seluruh riwayat" else "akumulasi lama (CSV belum tersedia)"} • WIN ${stats.wins}, LOSS ${stats.losses}, BATAL ${stats.cancelled}" +
             if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
     }
 
@@ -705,7 +704,9 @@ class MainActivity : Activity() {
             fun field(row: List<String>, name: String): String =
                 header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
 
-            val signalIds = linkedSetOf<String>()
+            // Gunakan pasangan SCAN/OUTCOME yang sama dengan halaman Analisis Performa.
+            // CSV lama kadang menulis outcome bergeser satu kolom; pulihkan dengan pencarian token hasil.
+            val signalTypes = linkedMapOf<String, String>()
             val outcomes = linkedMapOf<String, String>()
             records.drop(1).forEachIndexed { index, row ->
                 val event = field(row, "eventType").uppercase(java.util.Locale.US)
@@ -714,15 +715,18 @@ class MainActivity : Activity() {
                 when (event) {
                     "SCAN" -> {
                         val signal = field(row, "signal").uppercase(java.util.Locale.US)
-                        if (signal == "BUY" || signal == "SELL") signalIds.add(id)
+                        if (signal in setOf("BUY", "SELL", "WAIT")) signalTypes[id] = signal
                     }
                     "OUTCOME" -> {
-                        val outcome = field(row, "outcome").uppercase(java.util.Locale.US)
-                        if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
+                        val known = setOf("MENANG", "KALAH", "BATAL")
+                        val outcome = field(row, "outcome").uppercase(java.util.Locale.US).takeIf { it in known }
+                            ?: row.firstOrNull { it.trim().uppercase(java.util.Locale.US) in known }
+                                ?.trim()?.uppercase(java.util.Locale.US)
+                        if (outcome != null) outcomes[id] = outcome
                     }
                 }
             }
-
+            val signalIds = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys
             val csvWins = signalIds.count { outcomes[it] == "MENANG" }
             val csvLosses = signalIds.count { outcomes[it] == "KALAH" }
             val csvCancelled = signalIds.count { outcomes[it] == "BATAL" }
@@ -735,12 +739,13 @@ class MainActivity : Activity() {
             val legacyTotalSignals = signalPrefs.getInt("global:BUY", 0) +
                 signalPrefs.getInt("global:SELL", 0)
 
-            // CSV provides scan-level pairing. Preferences preserve cumulative totals
-            // from earlier versions. Use the larger source count, never add both.
-            val wins = maxOf(csvWins, legacyWins)
-            val losses = maxOf(csvLosses, legacyLosses)
-            val cancelled = maxOf(csvCancelled, legacyCancelled)
-            val totalSignals = maxOf(signalIds.size, legacyTotalSignals)
+            // CSV adalah sumber utama seluruh riwayat agar sama dengan halaman Uji 100.
+            // Preferensi lama hanya dipakai bila CSV belum memiliki catatan SCAN.
+            val hasCsvHistory = signalTypes.isNotEmpty()
+            val wins = if (hasCsvHistory) csvWins else legacyWins
+            val losses = if (hasCsvHistory) csvLosses else legacyLosses
+            val cancelled = if (hasCsvHistory) csvCancelled else legacyCancelled
+            val totalSignals = if (hasCsvHistory) signalIds.size else legacyTotalSignals
             val classified = wins + losses + cancelled
             val unclassified = (totalSignals - classified).coerceAtLeast(0)
             DashboardSignalStats(
