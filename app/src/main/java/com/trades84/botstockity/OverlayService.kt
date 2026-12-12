@@ -35,6 +35,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Switch
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.ImageView
@@ -107,6 +108,8 @@ class OverlayService : Service() {
     private var pendingMarket = ""
     private var pendingPayout = ""
     private var pendingEntryPrice: Double? = null
+    // Harga entry diambil sekali setelah batas candle entry tercapai, bukan saat SCAN.
+    private var pendingEntryCaptureAttempted = false
     private var pendingEntryStartAt = 0L
     private var pendingExpiryAt = 0L
     private var pendingManualReady = false
@@ -369,8 +372,67 @@ class OverlayService : Service() {
                             append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
-                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
-                        .setPositiveButton("Tutup", null).create()
+                    val filterPrefs = getSharedPreferences("market_filter_settings", MODE_PRIVATE)
+                    val sidewaysEnabled = filterPrefs.getBoolean("sideways_filter_enabled", true)
+                    val dialogContent = LinearLayout(this@OverlayService).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(20), dp(8), dp(20), dp(4))
+                    }
+                    val sidewaysSwitch = Switch(this@OverlayService).apply {
+                        text = "Filter sideways"
+                        textSize = 15f
+                        isChecked = sidewaysEnabled
+                    }
+                    dialogContent.addView(sidewaysSwitch, LinearLayout.LayoutParams(-1, -2))
+
+                    val detailTable = android.widget.TableLayout(this@OverlayService).apply {
+                        isStretchAllColumns = true
+                        setPadding(0, dp(10), 0, 0)
+                    }
+                    val detailLines = message.lines().filter { it.isNotBlank() }
+                    detailLines.forEachIndexed { index, line ->
+                        val separator = line.indexOf(':')
+                        val labelText = if (separator > 0) line.substring(0, separator).trim() else "Detail"
+                        val valueText = if (separator > 0) line.substring(separator + 1).trim() else line
+                        val row = android.widget.TableRow(this@OverlayService)
+                        val labelView = text(labelText, 12, Color.DKGRAY).apply {
+                            setTypeface(typeface, android.graphics.Typeface.BOLD)
+                            setPadding(dp(8), dp(9), dp(8), dp(9))
+                            gravity = Gravity.CENTER_VERTICAL
+                            minWidth = dp(112)
+                        }
+                        val valueView = text(valueText, 13, Color.DKGRAY).apply {
+                            setPadding(dp(8), dp(9), dp(8), dp(9))
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        row.addView(labelView, android.widget.TableRow.LayoutParams(0, -2, 0.42f))
+                        row.addView(valueView, android.widget.TableRow.LayoutParams(0, -2, 0.58f))
+                        detailTable.addView(row, android.widget.TableLayout.LayoutParams(-1, -2))
+                        if (index < detailLines.lastIndex) {
+                            detailTable.addView(View(this@OverlayService).apply {
+                                setBackgroundColor(Color.rgb(218, 224, 233))
+                            }, android.widget.TableLayout.LayoutParams(-1, dp(1)))
+                        }
+                    }
+                    val detailScroll = android.widget.ScrollView(this@OverlayService).apply {
+                        isFillViewport = true
+                        addView(detailTable, android.view.ViewGroup.LayoutParams(-1, -2))
+                    }
+                    dialogContent.addView(detailScroll, LinearLayout.LayoutParams(-1, dp(360)).apply {
+                        topMargin = dp(4)
+                    })
+
+                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter")
+                        .setView(dialogContent).setPositiveButton("Tutup", null).create()
+                    sidewaysSwitch.setOnCheckedChangeListener { _, checked ->
+                        filterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
+                        android.widget.Toast.makeText(
+                            this@OverlayService,
+                            if (checked) "Filter sideways ON — berlaku pada SCAN berikutnya."
+                            else "Filter sideways OFF — berlaku pada SCAN berikutnya.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
                     dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
                     dialog.show()
                 }
@@ -558,7 +620,13 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds_$scanTimeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan)
+                                    MarketAnalysis.Config(
+                                        temporaryMinAgeSeconds = candleAgeLimit,
+                                        candlePeriodSeconds = lastScanCandlePeriodSeconds,
+                                        phoneCandleAgeSeconds = lastTemporaryAgeAtScan,
+                                        sidewaysFilterEnabled = getSharedPreferences("market_filter_settings", MODE_PRIVATE)
+                                            .getBoolean("sideways_filter_enabled", true)
+                                    )
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
@@ -579,7 +647,14 @@ class OverlayService : Service() {
                                     stage5cCandlestick.strength,
                                     stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
+                                val signalSettings = getSharedPreferences("signal_settings", MODE_PRIVATE)
+                                val minAlignedFactors = signalSettings.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
+                                val minScoreDifference = signalSettings.getInt("min_score_difference", 10).let { if (it < 5) 10 else it.coerceAtMost(30) }.toDouble()
+                                lastStage6Result = Stage6Engine.evaluate(
+                                    stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime),
+                                    minAlignedFactors = minAlignedFactors,
+                                    minScoreDifference = minScoreDifference
+                                )
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -666,6 +741,7 @@ class OverlayService : Service() {
                             "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
                         bindCaptureResult()
                         saveLastScanDisplay()
+                        Log.i("BotStockityCandleHistory", saveLastScanCandlesJson(archiveOnly = true))
                         val displayMs = SystemClock.elapsedRealtime() - displayStartedAt
                         val totalMs = SystemClock.elapsedRealtime() - scanStartedAt
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=${displayMs} ms\n" +
@@ -881,21 +957,118 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         val density = metrics.density
         val available = root.height
-        val content = if (expanded && root is LinearLayout && root.childCount > 1) {
+        val contentHeight = if (expanded && root is LinearLayout && root.childCount > 1) {
             (root.getChildAt(1) as? View)?.height ?: 0
         } else 0
 
+        val textColor = Color.rgb(32, 38, 48)
+        val headerColor = Color.rgb(55, 75, 105)
+        val lineColor = Color.rgb(218, 224, 233)
+        fun dp(value: Int) = (value * density).toInt()
+
+        fun tableCell(value: String, header: Boolean, minWidth: Int): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = if (header) 12f else 13f
+                setTextColor(if (header) Color.WHITE else textColor)
+                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                gravity = Gravity.CENTER_VERTICAL
+                this.minWidth = dp(minWidth)
+                if (header) setBackgroundColor(headerColor)
+            }
+
+        fun addDebugRow(table: android.widget.TableLayout, values: List<String>, widths: List<Int>, header: Boolean) {
+            val row = android.widget.TableRow(this)
+            values.forEachIndexed { index, value ->
+                row.addView(tableCell(value, header, widths[index]))
+            }
+            table.addView(row, android.view.ViewGroup.LayoutParams(-2, -2))
+            if (!header) {
+                table.addView(View(this).apply { setBackgroundColor(lineColor) },
+                    android.widget.TableLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        fun sectionTitle(value: String) {
+            body.addView(TextView(this).apply {
+                text = value
+                textSize = 13f
+                setTextColor(headerColor)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(12), 0, dp(7))
+            })
+        }
+
+        sectionTitle("INFORMASI SCAN")
+        val infoTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addDebugRow(infoTable, listOf("Informasi", "Detail"), listOf(145, 230), true)
+
+        val debugLines = lastScanDebug.lines().filter { it.isNotBlank() }
+        debugLines.forEachIndexed { index, line ->
+            val split = line.indexOf(':')
+            val label = if (split > 0) line.substring(0, split).trim() else if (index == 0) "Status" else "Detail"
+            val value = if (split > 0) line.substring(split + 1).trim() else line
+            addDebugRow(infoTable, listOf(label, value), listOf(145, 230), false)
+        }
+        addDebugRow(infoTable, listOf("Lokasi file terakhir", lastCaptureFile), listOf(145, 230), false)
+        body.addView(infoTable)
+
+        sectionTitle("INFORMASI LAYAR")
+        val screenTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addDebugRow(screenTable, listOf("Parameter", "Nilai"), listOf(145, 230), true)
+        listOf(
+            "Resolusi layar" to "${metrics.widthPixels} × ${metrics.heightPixels} px",
+            "Density" to "%.2f".format(Locale.US, density),
+            "Tinggi tersedia" to "$available px (${(available / density).toInt()} dp)",
+            "Tinggi konten" to "$contentHeight px (${(contentHeight / density).toInt()} dp)"
+        ).forEach { (label, value) ->
+            addDebugRow(screenTable, listOf(label, value), listOf(145, 230), false)
+        }
+        body.addView(screenTable)
+
+        sectionTitle("HASIL AUDIT LAYOUT")
+        val auditTable = android.widget.TableLayout(this)
+        val auditWidths = listOf(155, 85, 95, 90)
+        addDebugRow(auditTable, listOf("Komponen", "Tinggi", "Teks", "Status"), auditWidths, true)
+        val auditLines = layoutAuditSummary.lines().filter { it.isNotBlank() }
+        val auditSummary = auditLines.firstOrNull().orEmpty()
+        val auditRows = auditLines.drop(1)
+        auditRows.forEach { line ->
+            val kind = line.substringBefore(':').trim()
+            val height = Regex("tinggi=([^,]+)").find(line)?.groupValues?.getOrNull(1) ?: "—"
+            val text = Regex("teks=([^,]+)").find(line)?.groupValues?.getOrNull(1) ?: "—"
+            val status = if (line.endsWith("LULUS")) "LULUS" else if (line.endsWith("GAGAL")) "GAGAL" else "—"
+            addDebugRow(auditTable, listOf(kind, height, text, status), auditWidths, false)
+        }
+        if (auditRows.isEmpty()) {
+            addDebugRow(auditTable, listOf("Belum ada audit", "—", "—", "—"), auditWidths, false)
+        }
+        val auditScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(auditTable, android.view.ViewGroup.LayoutParams(-2, -2))
+        }
+        body.addView(auditScroll, LinearLayout.LayoutParams(-1, -2))
+        body.addView(TextView(this).apply {
+            text = auditSummary
+            textSize = 12f
+            setTextColor(textColor)
+            setPadding(0, dp(7), 0, dp(3))
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, android.view.ViewGroup.LayoutParams(-1, -2))
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Debug SCAN")
-            .setMessage(
-                "$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\n" +
-                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\n" +
-                    "Density: ${"%.2f".format(density)}\n" +
-                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\n" +
-                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\n\n" +
-                    layoutAuditSummary
-            )
-            .setNeutralButton("Simpan data candle", null)
+            .setView(scroll)
+            .setNeutralButton("Ekspor riwayat candle", null)
             .setNegativeButton("Reset statistik", null)
             .setPositiveButton("Tutup", null)
             .create()
@@ -904,13 +1077,17 @@ class OverlayService : Service() {
         // memakai FLAG_NOT_FOCUSABLE.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.88f).toInt()
+        )
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             resetCumulativeStats()
             dialog.dismiss()
             showDebugScanDialog(root)
         }
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-            val saved = saveLastScanCandlesJson()
+            val saved = exportCandleHistoryToDownloads()
             val resultDialog = AlertDialog.Builder(this)
                 .setMessage(saved)
                 .setPositiveButton("Tutup", null)
@@ -1324,11 +1501,55 @@ class OverlayService : Service() {
         }
         setOnClickListener {
             if (active) {
+                val detailText = factorDetails[name] ?: "Belum ada hasil. Tekan SCAN."
+                val density = resources.displayMetrics.density
+                fun detailDp(value: Int) = (value * density).toInt()
+                val detailBody = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(detailDp(16), detailDp(8), detailDp(16), detailDp(8))
+                }
+                val detailTable = android.widget.TableLayout(this@OverlayService).apply {
+                    isStretchAllColumns = true
+                }
+                val detailLines = detailText.lines().filter { it.isNotBlank() }
+                detailLines.forEachIndexed { index, line ->
+                    val separator = line.indexOf(':')
+                    val key = if (separator > 0) line.substring(0, separator).trim() else "Detail"
+                    val valueText = if (separator > 0) line.substring(separator + 1).trim() else line
+                    val tableRow = android.widget.TableRow(this@OverlayService)
+                    val keyView = text(key, 12, Color.DKGRAY).apply {
+                        setTypeface(typeface, android.graphics.Typeface.BOLD)
+                        setPadding(detailDp(8), detailDp(10), detailDp(8), detailDp(10))
+                        gravity = Gravity.CENTER_VERTICAL
+                        minWidth = detailDp(112)
+                    }
+                    val valueView = text(valueText, 13, Color.DKGRAY).apply {
+                        setPadding(detailDp(8), detailDp(10), detailDp(8), detailDp(10))
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    tableRow.addView(keyView, android.widget.TableRow.LayoutParams(0, -2, 0.42f))
+                    tableRow.addView(valueView, android.widget.TableRow.LayoutParams(0, -2, 0.58f))
+                    detailTable.addView(tableRow, android.widget.TableLayout.LayoutParams(-1, -2))
+                    if (index < detailLines.lastIndex) {
+                        detailTable.addView(View(this@OverlayService).apply {
+                            setBackgroundColor(Color.rgb(218, 224, 233))
+                        }, android.widget.TableLayout.LayoutParams(-1, detailDp(1)))
+                    }
+                }
+                detailBody.addView(detailTable)
+                val detailScroll = android.widget.ScrollView(this@OverlayService).apply {
+                    isFillViewport = true
+                    addView(detailBody, android.view.ViewGroup.LayoutParams(-1, -2))
+                }
                 val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
-                    .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
+                    .setView(detailScroll)
                     .setPositiveButton("Tutup", null).create()
                 dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
                 dialog.show()
+                dialog.window?.setLayout(
+                    (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT
+                )
             }
         }
     }
@@ -1396,9 +1617,9 @@ class OverlayService : Service() {
         return "WAIT: $shortReason"
     }
 
-    private fun saveLastScanCandlesJson(): String {
+    private fun saveLastScanCandlesJson(archiveOnly: Boolean = false): String {
         if (lastDetectedCandles.isEmpty()) return "Gagal: belum ada data candle dari SCAN terakhir."
-        if (Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
+        if (!archiveOnly && Build.VERSION.SDK_INT < 29) return "Gagal: penyimpanan Download/BotStockity memerlukan Android 10+."
         val root = JSONObject()
         root.put("schema", "BotStockity.ScanCandles.v3")
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
@@ -1547,7 +1768,19 @@ class OverlayService : Service() {
         diagnostics.put("stage5B", JSONObject().apply { lastStage5BDiagnostics.forEach { (k,v) -> put(k,v) } })
         diagnostics.put("stage5C", JSONObject().apply { lastStage5CDiagnostics.forEach { (k,v) -> put(k,v) } })
         root.put("diagnostics", diagnostics)
-        val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
+        val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".json"
+        if (archiveOnly) {
+            return try {
+                val directory = File(filesDir, "candle_scan_history")
+                if (!directory.exists()) directory.mkdirs()
+                File(directory, filename).writeText(root.toString(2), Charsets.UTF_8)
+                val oldFiles = directory.listFiles { file -> file.isFile && file.name.endsWith(".json") }?.sortedBy { it.lastModified() }.orEmpty()
+                oldFiles.take((oldFiles.size - 100).coerceAtLeast(0)).forEach { it.delete() }
+                "Arsip lokal tersimpan"
+            } catch (e: Exception) {
+                "Gagal mengarsipkan JSON lokal: " + (e.message ?: e.javaClass.simpleName)
+            }
+        }
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
@@ -1567,6 +1800,42 @@ class OverlayService : Service() {
         }
     }
 
+
+    private fun exportCandleHistoryToDownloads(): String {
+        if (Build.VERSION.SDK_INT < 29) return "Ekspor riwayat memerlukan Android 10+."
+        val directory = File(filesDir, "candle_scan_history")
+        val files = directory.listFiles { file -> file.isFile && file.name.endsWith(".json") }
+            ?.sortedBy { it.name }.orEmpty()
+        if (files.isEmpty()) return "Belum ada riwayat deteksi candle tersimpan."
+        return try {
+            val scans = JSONArray()
+            files.forEach { file -> scans.put(JSONObject(file.readText(Charsets.UTF_8))) }
+            val archive = JSONObject()
+            archive.put("schema", "BotStockity.CandleDetectionHistory.v1")
+            archive.put("scanCount", scans.length())
+            archive.put("scans", scans)
+            val filename = "botstockity_candle_history_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BotStockity")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return "Gagal membuat arsip JSON."
+            try {
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(archive.toString(2)) }
+                    ?: throw IllegalStateException("stream berkas tidak tersedia")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                "Riwayat candle berhasil diekspor. Jumlah SCAN: " + scans.length()
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw e
+            }
+        } catch (e: Exception) {
+            "Gagal mengekspor riwayat: " + (e.message ?: e.javaClass.simpleName)
+        }
+    }
 
     private fun saveLastScanDisplay() {
         val result = lastStage6Result ?: return
@@ -1779,7 +2048,10 @@ class OverlayService : Service() {
             pendingScanId = lastScanId
             pendingMarket = market
             pendingPayout = payout
-            pendingEntryPrice = lastScanPrice
+            // Harga SCAN tetap tersimpan pada baris SCAN untuk referensi.
+            // Harga entry hasil evaluasi harus berasal dari pembacaan setelah candle entry dibuka.
+            pendingEntryPrice = null
+            pendingEntryCaptureAttempted = false
             // EXP dimulai pada pembukaan candle entry berikutnya, bukan saat SCAN/sinyal muncul.
             // M1/M5 mengikuti batas siklus jam perangkat; durasi EXP tetap 1 menit.
             val prefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
@@ -1805,11 +2077,21 @@ class OverlayService : Service() {
 
     private fun checkPendingSignalExpiry() {
         if (pendingSignal == null || pendingOutcomeRecorded) return
+        val nowElapsed = SystemClock.elapsedRealtime()
         if (pendingExpiryAt <= 0L) return
-        if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
+
+        // Ambil harga entry setelah candle entry benar-benar dimulai.
+        // Percobaan hanya sekali agar harga yang datang terlambat tidak menggantikan entry.
+        if (!pendingEntryCaptureAttempted && nowElapsed >= pendingEntryStartAt) {
+            pendingEntryCaptureAttempted = true
+            val entryFresh = latestPriceReadAt > 0L && nowElapsed - latestPriceReadAt <= 3000L
+            pendingEntryPrice = if (entryFresh) parsePriceValue(latestPriceText) else null
+        }
+
+        if (nowElapsed < pendingExpiryAt) return
         pendingManualReady = true
-        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
+        val exitFresh = latestPriceReadAt > 0L && nowElapsed - latestPriceReadAt <= 3000L
+        val exitPrice = if (exitFresh) parsePriceValue(latestPriceText) else null
         val entry = pendingEntryPrice
         if (entry != null && exitPrice != null) {
             val signal = pendingSignal
@@ -1830,7 +2112,7 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "",
-            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
+            "", pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
@@ -1840,6 +2122,10 @@ class OverlayService : Service() {
         signalReasonView?.text = "HASIL: $lastOutcomeDisplay"
         pendingSignal = null
         pendingManualReady = false
+        pendingEntryCaptureAttempted = false
+        pendingEntryStartAt = 0L
+        pendingExpiryAt = 0L
+        pendingEntryPrice = null
     }
 
     private var activeSignalDialog: AlertDialog? = null
@@ -1899,6 +2185,10 @@ class OverlayService : Service() {
                 }
             }
             addView(Button(this@OverlayService).apply {
+                text = "PENGATURAN SINYAL"
+                setOnClickListener { showSignalSettingsDialog() }
+            })
+            addView(Button(this@OverlayService).apply {
                 text = "STATISTIK SINYAL"
                 setOnClickListener { showSignalStatsDialog() }
             })
@@ -1907,6 +2197,55 @@ class OverlayService : Service() {
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
+        dialog.show()
+    }
+
+    private fun showSignalSettingsDialog() {
+        val prefs = getSharedPreferences("signal_settings", MODE_PRIVATE)
+        val factors = prefs.getInt("min_aligned_factors", Stage6Engine.MIN_ALIGNED_FACTORS).coerceIn(3, 6)
+        val difference = prefs.getInt("min_score_difference", 10).let { if (it < 5) 10 else it.coerceAtMost(30) }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(text("Berlaku sama untuk BUY dan SELL. Ambang score otomatis mengikuti selisih yang dipilih. Formula dan bobot faktor tetap.", 12, MUTED))
+            addView(Button(this@OverlayService).apply {
+                text = "Minimal faktor searah: $factors/6"
+                setOnClickListener {
+                    val options = (3..6).map { "$it/6 faktor" }.toTypedArray()
+                    val choiceDialog = AlertDialog.Builder(this@OverlayService).setTitle("Minimal faktor searah")
+                        .setSingleChoiceItems(options, factors - 3) { choiceDialog, which ->
+                            val selected = which + 3
+                            prefs.edit().putInt("min_aligned_factors", selected).apply()
+                            text = "Minimal faktor searah: $selected/6"
+                            choiceDialog.dismiss()
+                            android.widget.Toast.makeText(this@OverlayService, "Minimal faktor $selected/6 disimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                        }.setNegativeButton("Batal", null).create()
+                    choiceDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    choiceDialog.show()
+                }
+            })
+            addView(Button(this@OverlayService).apply {
+                text = "Minimal selisih skor / ambang score: $difference poin / ±${"%.3f".format(Locale.US, difference / 100.0)}"
+                setOnClickListener {
+                    val values = listOf(5, 10, 15, 20, 25, 30)
+                    val options = values.map { "$it poin (score ±${"%.3f".format(Locale.US, it / 100.0)})" }.toTypedArray()
+                    val choiceDialog = AlertDialog.Builder(this@OverlayService).setTitle("Minimal selisih skor BUY–SELL")
+                        .setSingleChoiceItems(options, values.indexOf(difference).coerceAtLeast(0)) { choiceDialog, which ->
+                            val selected = values[which]
+                            prefs.edit().putInt("min_score_difference", selected).apply()
+                            text = "Minimal selisih skor / ambang score: $selected poin / ±${"%.3f".format(Locale.US, selected / 100.0)}"
+                            choiceDialog.dismiss()
+                            val note = "Disimpan: selisih minimal $selected poin dan ambang score ±${"%.3f".format(Locale.US, selected / 100.0)}. Berlaku pada SCAN berikutnya."
+                            android.widget.Toast.makeText(this@OverlayService, note, android.widget.Toast.LENGTH_LONG).show()
+                        }.setNegativeButton("Batal", null).create()
+                    choiceDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                    choiceDialog.show()
+                }
+            })
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Pengaturan Sinyal").setView(content)
+            .setPositiveButton("Tutup", null).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
     }
 
@@ -1935,14 +2274,127 @@ class OverlayService : Service() {
         }
     }
 
+    // Samakan sumber dan aturan hitung ringkasan dengan dashboard MainActivity.
+    // Urutan hasil: BUY, SELL, total sinyal, WIN, LOSS, BATAL, belum terklasifikasi.
+    private fun readSignalStatsSummary(): IntArray {
+        return try {
+            val file = signalLogFile()
+            val records = if (file.exists() && file.length() > 0L) {
+                parseSignalStatsCsv(file.readText(Charsets.UTF_8))
+            } else emptyList()
+            val header = records.firstOrNull()
+                ?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun field(row: List<String>, name: String): String =
+                header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
+
+            // Samakan parsing dengan halaman Analisis Performa, termasuk CSV lama
+            // yang pernah menulis kolom outcome satu posisi lebih awal.
+            val signalTypes = linkedMapOf<String, String>()
+            val outcomes = linkedMapOf<String, String>()
+            records.drop(1).forEachIndexed { index, row ->
+                val event = field(row, "eventType").uppercase(Locale.US)
+                val idValue = field(row, "scanId")
+                val id = idValue.ifBlank { "__row_$index" }
+                when (event) {
+                    "SCAN" -> {
+                        val signal = field(row, "signal").uppercase(Locale.US)
+                        if (signal in setOf("BUY", "SELL", "WAIT")) signalTypes[id] = signal
+                    }
+                    "OUTCOME" -> {
+                        val known = setOf("MENANG", "KALAH", "BATAL")
+                        val outcome = field(row, "outcome").uppercase(Locale.US).takeIf { it in known }
+                            ?: row.firstOrNull { it.trim().uppercase(Locale.US) in known }
+                                ?.trim()?.uppercase(Locale.US)
+                        if (outcome != null) outcomes[id] = outcome
+                    }
+                }
+            }
+
+            val csvBuy = signalTypes.values.count { it == "BUY" }
+            val csvSell = signalTypes.values.count { it == "SELL" }
+            val csvWait = signalTypes.values.count { it == "WAIT" }
+            val csvWins = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "MENANG" }
+            val csvLosses = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "KALAH" }
+            val csvCancelled = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "BATAL" }
+
+            val markets = prefsForSignalStats().getStringSet("markets", emptySet()).orEmpty()
+            val legacyBuy = prefsForSignalStats().getInt("global:BUY", 0)
+            val legacySell = prefsForSignalStats().getInt("global:SELL", 0)
+            val legacyWins = markets.sumOf { prefsForSignalStats().getInt("market:$it:win", 0) }
+            val legacyLosses = markets.sumOf { prefsForSignalStats().getInt("market:$it:loss", 0) }
+            val legacyCancelled = markets.sumOf { prefsForSignalStats().getInt("market:$it:cancel", 0) }
+
+            // CSV adalah sumber utama seluruh riwayat dan harus sama dengan dashboard/Uji 100.
+            // Preferensi lama hanya menjadi fallback saat belum ada riwayat CSV.
+            val hasCsvHistory = signalTypes.isNotEmpty()
+            val buy = if (hasCsvHistory) csvBuy else legacyBuy
+            val sell = if (hasCsvHistory) csvSell else legacySell
+            val total = if (hasCsvHistory) csvBuy + csvSell else legacyBuy + legacySell
+            val wins = if (hasCsvHistory) csvWins else legacyWins
+            val losses = if (hasCsvHistory) csvLosses else legacyLosses
+            val cancelled = if (hasCsvHistory) csvCancelled else legacyCancelled
+            val wait = if (hasCsvHistory) csvWait else prefsForSignalStats().getInt("global:WAIT", 0)
+            val unclassified = (total - wins - losses - cancelled).coerceAtLeast(0)
+            intArrayOf(buy, sell, total, wins, losses, cancelled, unclassified, wait)
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca ringkasan statistik sinyal", e)
+            intArrayOf(0, 0, 0, 0, 0, 0, 0)
+        }
+    }
+
+    private fun prefsForSignalStats() =
+        getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+
+    private fun parseSignalStatsCsv(source: String): List<List<String>> {
+        val records = mutableListOf<List<String>>()
+        val row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < source.length) {
+            val char = source[index]
+            when {
+                char == '"' && quoted && index + 1 < source.length && source[index + 1] == '"' -> {
+                    field.append('"')
+                    index++
+                }
+                char == '"' -> quoted = !quoted
+                char == ',' && !quoted -> {
+                    row.add(field.toString())
+                    field.setLength(0)
+                }
+                (char == '\n' || char == '\r') && !quoted -> {
+                    if (char == '\r' && index + 1 < source.length && source[index + 1] == '\n') index++
+                    row.add(field.toString())
+                    field.setLength(0)
+                    if (row.any { it.isNotEmpty() }) records.add(row.toList())
+                    row.clear()
+                }
+                else -> field.append(char)
+            }
+            index++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotEmpty() }) records.add(row.toList())
+        }
+        return records
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
-        val globalBuy = prefs.getInt("global:BUY", 0)
-        val globalSell = prefs.getInt("global:SELL", 0)
-        val globalWait = prefs.getInt("global:WAIT", 0)
-        val lines = mutableListOf("BUY: $globalBuy", "SELL: $globalSell", "WAIT: $globalWait", "")
-        markets.forEach { name ->
+        val summaryStats = readSignalStatsSummary()
+        val globalBuy = summaryStats[0]
+        val globalSell = summaryStats[1]
+        val totalSignals = summaryStats[2]
+        val globalWait = summaryStats[7]
+        val totalWins = summaryStats[3]
+        val totalLosses = summaryStats[4]
+        val totalCancelled = summaryStats[5]
+        val unclassified = summaryStats[6]
+
+        val rows = markets.map { name ->
             val wins = prefs.getInt("market:$name:win", 0)
             val losses = prefs.getInt("market:$name:loss", 0)
             val cancels = prefs.getInt("market:$name:cancel", 0)
@@ -1954,18 +2406,124 @@ class OverlayService : Service() {
             val winRate = if (sample > 0) wins * 100.0 / sample else null
             val winRateText = winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"
             val breakEvenText = breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"
-            lines += "$name: win rate $winRateText; break-even $breakEvenText; sampel=$sample; batal=$cancels"
-            if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
+            listOf(
+                name,
+                winRateText,
+                breakEvenText,
+                sample.toString(),
+                cancels.toString(),
+                if (sample < 100) "Sampel < 100" else "—"
+            )
         }
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val textColor = Color.rgb(32, 38, 48)
+        val headerColor = Color.rgb(55, 75, 105)
+        val lineColor = Color.rgb(218, 224, 233)
+
+        fun cell(value: String, header: Boolean, minWidth: Int): TextView =
+            TextView(this).apply {
+                text = value
+                textSize = if (header) 12f else 13f
+                setTextColor(if (header) Color.WHITE else textColor)
+                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                gravity = Gravity.CENTER_VERTICAL
+                this.minWidth = dp(minWidth)
+                if (header) setBackgroundColor(headerColor)
+            }
+
+        fun addTableRow(table: android.widget.TableLayout, values: List<String>, widths: List<Int>, header: Boolean) {
+            val row = android.widget.TableRow(this)
+            values.forEachIndexed { index, value ->
+                row.addView(cell(value, header, widths[index]))
+            }
+            table.addView(row, android.widget.TableLayout.LayoutParams(-2, -2))
+            if (!header) {
+                val divider = View(this).apply { setBackgroundColor(lineColor) }
+                table.addView(divider, android.widget.TableLayout.LayoutParams(-1, dp(1)))
+            }
+        }
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+
+        val summaryTitle = TextView(this).apply {
+            text = "RINGKASAN SINYAL"
+            textSize = 13f
+            setTextColor(headerColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(4), 0, dp(7))
+        }
+        body.addView(summaryTitle)
+
+        val summaryTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
+        addTableRow(summaryTable, listOf("Jenis statistik", "Jumlah"), listOf(150, 90), true)
+        addTableRow(summaryTable, listOf("BUY", globalBuy.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("SELL", globalSell.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("TOTAL BUY + SELL (Dashboard)", totalSignals.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("WIN", totalWins.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("LOSS", totalLosses.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("BATAL", totalCancelled.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("WAIT", globalWait.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("BELUM TERKLASIFIKASI", unclassified.toString()), listOf(150, 90), false)
+        body.addView(summaryTable)
+
+        val marketTitle = TextView(this).apply {
+            text = "STATISTIK PER MARKET"
+            textSize = 13f
+            setTextColor(headerColor)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(16), 0, dp(7))
+        }
+        body.addView(marketTitle)
+
+        val marketTable = android.widget.TableLayout(this)
+        val widths = listOf(170, 95, 105, 75, 65, 125)
+        addTableRow(
+            marketTable,
+            listOf("Market", "Win rate", "Break-even", "Sampel", "Batal", "Keterangan"),
+            widths,
+            true
+        )
+        if (rows.isEmpty()) {
+            addTableRow(marketTable, listOf("Belum ada data", "—", "—", "0", "0", "—"), widths, false)
+        } else {
+            rows.forEach { row -> addTableRow(marketTable, row, widths, false) }
+        }
+        val horizontal = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            addView(marketTable, android.view.ViewGroup.LayoutParams(-2, -2))
+        }
+        body.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+
         val ref = payoutReference()
-        lines += "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
+        val payoutInfo = TextView(this).apply {
+            text = "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
+            textSize = 12f
+            setTextColor(textColor)
+            setPadding(0, dp(14), 0, dp(4))
+        }
+        body.addView(payoutInfo)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, android.view.ViewGroup.LayoutParams(-1, -2))
+        }
         val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\n"))
+            .setView(scroll)
             .setNegativeButton("RESET STATISTIK", null)
             .setNeutralButton("EKSPOR CSV", null)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.88f).toInt()
+        )
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             val confirm = AlertDialog.Builder(this)
                 .setTitle("Reset statistik sinyal?")

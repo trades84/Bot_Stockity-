@@ -156,31 +156,43 @@ object CandleDetector {
             var topRow = roiHeight
             var bottomRow = -1
             val rowCounts = IntArray(roiHeight)
+            val greenRowCounts = IntArray(roiHeight)
+            val redRowCounts = IntArray(roiHeight)
             for (column in group) {
                 green += greenColumns[column]
                 red += redColumns[column]
                 for (row in 0 until roiHeight) {
-                    val count = greenByColumn[column][row] + redByColumn[column][row]
+                    val greenCount = greenByColumn[column][row]
+                    val redCount = redByColumn[column][row]
+                    val count = greenCount + redCount
                     rowCounts[row] += count
+                    greenRowCounts[row] += greenCount
+                    redRowCounts[row] += redCount
                     if (count > 0) {
                         topRow = min(topRow, row)
                         bottomRow = max(bottomRow, row)
                     }
                 }
             }
-            val isGreen = green >= red
             val groupWidth = group.last - group.first + 1
-            // Wick 1–2 kolom tidak boleh ikut dianggap body; body perlu dukungan lintas kolom.
+            // Wick 1–2 kolom tidak boleh menentukan warna body candle.
             val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
+            // Warna arah ditentukan dari piksel pada baris body, bukan seluruh candle.
+            // Ini mencegah wick panjang/warna wick yang berdekatan membalik warna body.
+            val bodyGreen = bodyRows.sumOf { greenRowCounts[it] }
+            val bodyRed = bodyRows.sumOf { redRowCounts[it] }
+            val colorGreen = if (bodyGreen + bodyRed > 0) bodyGreen else green
+            val colorRed = if (bodyGreen + bodyRed > 0) bodyRed else red
+            val isGreen = colorGreen >= colorRed
             // Sumbu Y terbalik: Y lebih kecil berarti harga lebih tinggi.
             // Hijau: close di atas open, jadi closeY lebih kecil dari openY.
             // Merah: close di bawah open, jadi closeY lebih besar dari openY.
             val openY = if (isGreen) bodyBottom else bodyTop
             val closeY = if (isGreen) bodyTop else bodyBottom
-            val purity = max(green, red).toFloat() / max(1, green + red)
+            val purity = max(colorGreen, colorRed).toFloat() / max(1, colorGreen + colorRed)
             val widthScore = if (groupWidth in 3..9) 1f else 0.65f
             DetectedCandle(
                 centerX = (group.first + group.last) / 2f,
