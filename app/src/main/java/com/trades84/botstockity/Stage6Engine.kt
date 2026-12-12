@@ -41,6 +41,9 @@ object Stage6Engine {
         val buyAligned = strengths.count { it > NEUTRAL_EPSILON }
         val sellAligned = strengths.count { it < -NEUTRAL_EPSILON }
         val nonNeutral = buyAligned + sellAligned
+        // Ambang score mengikuti pengaturan selisih BUY-SELL:
+        // difference = 100 * abs(score), sehingga 10 poin = score ±0.100.
+        val scoreThreshold = minScoreDifference / 100.0
 
         val signal: String
         val reason: String
@@ -48,21 +51,15 @@ object Stage6Engine {
             !marketFilterPassed -> { signal = "WAIT"; reason = "Market Filter tidak Lolos" }
             buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
             buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Waktu beli tersisa kurang dari $MIN_BUY_SECONDS detik" }
-            score >= BUY_THRESHOLD && buyAligned < minAlignedFactors -> {
+            score >= scoreThreshold && scoreThreshold > 0.0 && buyAligned < minAlignedFactors -> {
                 signal = "WAIT"; reason = "Faktor searah BUY kurang dari $minAlignedFactors/6"
             }
-            score <= SELL_THRESHOLD && sellAligned < minAlignedFactors -> {
+            score <= -scoreThreshold && scoreThreshold > 0.0 && sellAligned < minAlignedFactors -> {
                 signal = "WAIT"; reason = "Faktor searah SELL kurang dari $minAlignedFactors/6"
             }
-            score >= BUY_THRESHOLD && difference < minScoreDifference -> {
-                signal = "WAIT"; reason = "Selisih skor ${"%.1f".format(java.util.Locale.US, difference)} kurang dari minimal ${"%.1f".format(java.util.Locale.US, minScoreDifference)}"
-            }
-            score <= SELL_THRESHOLD && difference < minScoreDifference -> {
-                signal = "WAIT"; reason = "Selisih skor ${"%.1f".format(java.util.Locale.US, difference)} kurang dari minimal ${"%.1f".format(java.util.Locale.US, minScoreDifference)}"
-            }
-            score >= BUY_THRESHOLD -> { signal = "BUY"; reason = "" }
-            score <= SELL_THRESHOLD -> { signal = "SELL"; reason = "" }
-            else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±0.15)" }
+            score >= scoreThreshold && scoreThreshold > 0.0 -> { signal = "BUY"; reason = "" }
+            score <= -scoreThreshold && scoreThreshold > 0.0 -> { signal = "SELL"; reason = "" }
+            else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±${"%.3f".format(java.util.Locale.US, scoreThreshold)})" }
         }
         return Stage6Result(score, buy, sell, difference, signal, reason,
             buyAligned, sellAligned, nonNeutral)
