@@ -2146,12 +2146,116 @@ class OverlayService : Service() {
         }
     }
 
+    // Samakan sumber dan aturan hitung ringkasan dengan dashboard MainActivity.
+    // Urutan hasil: BUY, SELL, total sinyal, WIN, LOSS, BATAL, belum terklasifikasi.
+    private fun readSignalStatsSummary(): IntArray {
+        return try {
+            val file = signalLogFile()
+            val records = if (file.exists() && file.length() > 0L) {
+                parseSignalStatsCsv(file.readText(Charsets.UTF_8))
+            } else emptyList()
+            val header = records.firstOrNull()
+                ?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun field(row: List<String>, name: String): String =
+                header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
+
+            val signalTypes = linkedMapOf<String, String>()
+            val outcomes = linkedMapOf<String, String>()
+            records.drop(1).forEachIndexed { index, row ->
+                val event = field(row, "eventType").uppercase(Locale.US)
+                val idValue = field(row, "scanId")
+                val id = idValue.ifBlank { "__row_$index" }
+                when (event) {
+                    "SCAN" -> {
+                        val signal = field(row, "signal").uppercase(Locale.US)
+                        if (signal == "BUY" || signal == "SELL") signalTypes[id] = signal
+                    }
+                    "OUTCOME" -> {
+                        val outcome = field(row, "outcome").uppercase(Locale.US)
+                        if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
+                    }
+                }
+            }
+
+            val csvBuy = signalTypes.values.count { it == "BUY" }
+            val csvSell = signalTypes.values.count { it == "SELL" }
+            val csvWins = signalTypes.keys.count { outcomes[it] == "MENANG" }
+            val csvLosses = signalTypes.keys.count { outcomes[it] == "KALAH" }
+            val csvCancelled = signalTypes.keys.count { outcomes[it] == "BATAL" }
+
+            val markets = prefsForSignalStats().getStringSet("markets", emptySet()).orEmpty()
+            val legacyBuy = prefsForSignalStats().getInt("global:BUY", 0)
+            val legacySell = prefsForSignalStats().getInt("global:SELL", 0)
+            val legacyWins = markets.sumOf { prefsForSignalStats().getInt("market:$it:win", 0) }
+            val legacyLosses = markets.sumOf { prefsForSignalStats().getInt("market:$it:loss", 0) }
+            val legacyCancelled = markets.sumOf { prefsForSignalStats().getInt("market:$it:cancel", 0) }
+
+            // Pertahankan aturan dashboard: gunakan nilai terbesar antara CSV dan akumulasi lama.
+            val buy = maxOf(csvBuy, legacyBuy)
+            val sell = maxOf(csvSell, legacySell)
+            val total = maxOf(signalTypes.size, legacyBuy + legacySell)
+            val wins = maxOf(csvWins, legacyWins)
+            val losses = maxOf(csvLosses, legacyLosses)
+            val cancelled = maxOf(csvCancelled, legacyCancelled)
+            val unclassified = (total - wins - losses - cancelled).coerceAtLeast(0)
+            intArrayOf(buy, sell, total, wins, losses, cancelled, unclassified)
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca ringkasan statistik sinyal", e)
+            intArrayOf(0, 0, 0, 0, 0, 0, 0)
+        }
+    }
+
+    private fun prefsForSignalStats() =
+        getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+
+    private fun parseSignalStatsCsv(source: String): List<List<String>> {
+        val records = mutableListOf<List<String>>()
+        val row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < source.length) {
+            val char = source[index]
+            when {
+                char == '"' && quoted && index + 1 < source.length && source[index + 1] == '"' -> {
+                    field.append('"')
+                    index++
+                }
+                char == '"' -> quoted = !quoted
+                char == ',' && !quoted -> {
+                    row.add(field.toString())
+                    field.setLength(0)
+                }
+                (char == '\\n' || char == '\\r') && !quoted -> {
+                    if (char == '\\r' && index + 1 < source.length && source[index + 1] == '\\n') index++
+                    row.add(field.toString())
+                    field.setLength(0)
+                    if (row.any { it.isNotEmpty() }) records.add(row.toList())
+                    row.clear()
+                }
+                else -> field.append(char)
+            }
+            index++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotEmpty() }) records.add(row.toList())
+        }
+        return records
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
-        val globalBuy = prefs.getInt("global:BUY", 0)
-        val globalSell = prefs.getInt("global:SELL", 0)
+        val summaryStats = readSignalStatsSummary()
+        val globalBuy = summaryStats[0]
+        val globalSell = summaryStats[1]
+        val totalSignals = summaryStats[2]
         val globalWait = prefs.getInt("global:WAIT", 0)
+        val totalWins = summaryStats[3]
+        val totalLosses = summaryStats[4]
+        val totalCancelled = summaryStats[5]
+        val unclassified = summaryStats[6]
 
         val rows = markets.map { name ->
             val wins = prefs.getInt("market:$name:win", 0)
@@ -2220,10 +2324,15 @@ class OverlayService : Service() {
         body.addView(summaryTitle)
 
         val summaryTable = android.widget.TableLayout(this).apply { isStretchAllColumns = true }
-        addTableRow(summaryTable, listOf("Jenis sinyal", "Jumlah"), listOf(150, 90), true)
+        addTableRow(summaryTable, listOf("Jenis statistik", "Jumlah"), listOf(150, 90), true)
         addTableRow(summaryTable, listOf("BUY", globalBuy.toString()), listOf(150, 90), false)
         addTableRow(summaryTable, listOf("SELL", globalSell.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("TOTAL BUY + SELL (Dashboard)", totalSignals.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("WIN", totalWins.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("LOSS", totalLosses.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("BATAL", totalCancelled.toString()), listOf(150, 90), false)
         addTableRow(summaryTable, listOf("WAIT", globalWait.toString()), listOf(150, 90), false)
+        addTableRow(summaryTable, listOf("BELUM TERKLASIFIKASI", unclassified.toString()), listOf(150, 90), false)
         body.addView(summaryTable)
 
         val marketTitle = TextView(this).apply {
