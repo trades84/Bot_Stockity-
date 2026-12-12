@@ -2178,6 +2178,8 @@ class OverlayService : Service() {
             fun field(row: List<String>, name: String): String =
                 header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
 
+            // Samakan parsing dengan halaman Analisis Performa, termasuk CSV lama
+            // yang pernah menulis kolom outcome satu posisi lebih awal.
             val signalTypes = linkedMapOf<String, String>()
             val outcomes = linkedMapOf<String, String>()
             records.drop(1).forEachIndexed { index, row ->
@@ -2187,20 +2189,24 @@ class OverlayService : Service() {
                 when (event) {
                     "SCAN" -> {
                         val signal = field(row, "signal").uppercase(Locale.US)
-                        if (signal == "BUY" || signal == "SELL") signalTypes[id] = signal
+                        if (signal in setOf("BUY", "SELL", "WAIT")) signalTypes[id] = signal
                     }
                     "OUTCOME" -> {
-                        val outcome = field(row, "outcome").uppercase(Locale.US)
-                        if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
+                        val known = setOf("MENANG", "KALAH", "BATAL")
+                        val outcome = field(row, "outcome").uppercase(Locale.US).takeIf { it in known }
+                            ?: row.firstOrNull { it.trim().uppercase(Locale.US) in known }
+                                ?.trim()?.uppercase(Locale.US)
+                        if (outcome != null) outcomes[id] = outcome
                     }
                 }
             }
 
             val csvBuy = signalTypes.values.count { it == "BUY" }
             val csvSell = signalTypes.values.count { it == "SELL" }
-            val csvWins = signalTypes.keys.count { outcomes[it] == "MENANG" }
-            val csvLosses = signalTypes.keys.count { outcomes[it] == "KALAH" }
-            val csvCancelled = signalTypes.keys.count { outcomes[it] == "BATAL" }
+            val csvWait = signalTypes.values.count { it == "WAIT" }
+            val csvWins = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "MENANG" }
+            val csvLosses = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "KALAH" }
+            val csvCancelled = signalTypes.filterValues { it == "BUY" || it == "SELL" }.keys.count { outcomes[it] == "BATAL" }
 
             val markets = prefsForSignalStats().getStringSet("markets", emptySet()).orEmpty()
             val legacyBuy = prefsForSignalStats().getInt("global:BUY", 0)
@@ -2209,15 +2215,18 @@ class OverlayService : Service() {
             val legacyLosses = markets.sumOf { prefsForSignalStats().getInt("market:$it:loss", 0) }
             val legacyCancelled = markets.sumOf { prefsForSignalStats().getInt("market:$it:cancel", 0) }
 
-            // Pertahankan aturan dashboard: gunakan nilai terbesar antara CSV dan akumulasi lama.
-            val buy = maxOf(csvBuy, legacyBuy)
-            val sell = maxOf(csvSell, legacySell)
-            val total = maxOf(signalTypes.size, legacyBuy + legacySell)
-            val wins = maxOf(csvWins, legacyWins)
-            val losses = maxOf(csvLosses, legacyLosses)
-            val cancelled = maxOf(csvCancelled, legacyCancelled)
+            // CSV adalah sumber utama seluruh riwayat dan harus sama dengan dashboard/Uji 100.
+            // Preferensi lama hanya menjadi fallback saat belum ada riwayat CSV.
+            val hasCsvHistory = signalTypes.isNotEmpty()
+            val buy = if (hasCsvHistory) csvBuy else legacyBuy
+            val sell = if (hasCsvHistory) csvSell else legacySell
+            val total = if (hasCsvHistory) csvBuy + csvSell else legacyBuy + legacySell
+            val wins = if (hasCsvHistory) csvWins else legacyWins
+            val losses = if (hasCsvHistory) csvLosses else legacyLosses
+            val cancelled = if (hasCsvHistory) csvCancelled else legacyCancelled
+            val wait = if (hasCsvHistory) csvWait else prefsForSignalStats().getInt("global:WAIT", 0)
             val unclassified = (total - wins - losses - cancelled).coerceAtLeast(0)
-            intArrayOf(buy, sell, total, wins, losses, cancelled, unclassified)
+            intArrayOf(buy, sell, total, wins, losses, cancelled, unclassified, wait)
         } catch (e: Exception) {
             Log.e("BotStockityStats", "Gagal membaca ringkasan statistik sinyal", e)
             intArrayOf(0, 0, 0, 0, 0, 0, 0)
@@ -2270,7 +2279,7 @@ class OverlayService : Service() {
         val globalBuy = summaryStats[0]
         val globalSell = summaryStats[1]
         val totalSignals = summaryStats[2]
-        val globalWait = prefs.getInt("global:WAIT", 0)
+        val globalWait = summaryStats[7]
         val totalWins = summaryStats[3]
         val totalLosses = summaryStats[4]
         val totalCancelled = summaryStats[5]
