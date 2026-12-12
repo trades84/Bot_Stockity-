@@ -2226,8 +2226,8 @@ class OverlayService : Service() {
                     row.add(field.toString())
                     field.setLength(0)
                 }
-                (char == '\\n' || char == '\\r') && !quoted -> {
-                    if (char == '\\r' && index + 1 < source.length && source[index + 1] == '\\n') index++
+                (char == '\n' || char == '\r') && !quoted -> {
+                    if (char == '\r' && index + 1 < source.length && source[index + 1] == '\n') index++
                     row.add(field.toString())
                     field.setLength(0)
                     if (row.any { it.isNotEmpty() }) records.add(row.toList())
