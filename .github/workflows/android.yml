@@ -1,4 +1,5 @@
 name: Android APK and Release
+# Rebuild release from the restored v0.1.401 application source.
 on:
   workflow_dispatch:
   push:
