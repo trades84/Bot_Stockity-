@@ -10,7 +10,7 @@ Dokumen ini melindungi definisi faktor dan seluruh parameter penilaian yang meme
 2. Rumus dan formula setiap faktor.
 3. Bobot masing-masing faktor dan kontribusi bobot.
 4. Cara normalisasi, agregasi, dan perhitungan skor.
-5. Threshold, batas minimum/maksimum, rentang, dan kondisi kelulusan faktor.
+5. Threshold, batas minimum/maksimum, rentang, dan kondisi kelulusan faktor. Pengecualian terbatas: parameter runtime selisih minimum BUY/SELL (default 15 poin) dapat diatur pengguna sesuai permintaan eksplisit ini; bukan perubahan formula atau bobot.
 6. Aturan validasi, penggabungan, pembulatan, dan interpretasi hasil faktor.
 7. Pemetaan skor/faktor ke status atau keputusan BUY / SELL / WAIT.
 8. Default dan konfigurasi faktor yang dapat mengubah perhitungan, termasuk nilai fallback.
@@ -18,7 +18,7 @@ Dokumen ini melindungi definisi faktor dan seluruh parameter penilaian yang meme
 ## Aturan saat LOCKED
 
 - Dilarang mengubah, menghapus, menambah, mengganti nama, menukar urutan bermakna, atau menonaktifkan faktor tanpa izin eksplisit.
-- Dilarang mengubah rumus, konstanta, bobot, skor, threshold, rentang, kondisi, normalisasi, pembulatan, atau pemetaan keputusan.
+- Dilarang mengubah rumus, konstanta, bobot, skor, threshold faktor/threshold lain, rentang, kondisi, normalisasi, pembulatan, atau pemetaan keputusan. Hanya parameter runtime selisih minimum BUY/SELL yang dikecualikan sesuai izin eksplisit pengguna.
 - Dilarang mengubah default, fallback, konfigurasi, atau cara membaca parameter jika berdampak pada hasil faktor.
 - Dilarang melakukan refactor/optimasi pada kode faktor jika dapat mengubah hasil, presisi, urutan evaluasi, atau perilaku.
 - Perubahan UI yang hanya mengubah cara menampilkan faktor diperbolehkan sesuai UI LOCK, selama nilai dan hasil perhitungan tidak diubah.
@@ -73,7 +73,7 @@ Daftar path adalah pagar awal, bukan jaminan bahwa seluruh faktor hanya berada d
 
 - [ ] Tujuan dan ruang lingkup perubahan dinyatakan jelas.
 - [ ] Daftar faktor dan identitasnya tidak berubah di luar izin.
-- [ ] Rumus, formula, bobot, skor, threshold, konstanta, dan pemetaan keputusan tidak berubah di luar izin.
+- [ ] Rumus, formula, bobot, skor, threshold lain, konstanta, dan pemetaan keputusan tidak berubah; hanya parameter selisih minimum BUY/SELL yang boleh berubah sesuai izin.
 - [ ] Input, satuan, skala, fallback, dan urutan evaluasi tidak berubah diam-diam.
 - [ ] Tes regresi relevan lulus.
 - [ ] Diff file faktor dan file lain yang memengaruhi perhitungan diperiksa.
