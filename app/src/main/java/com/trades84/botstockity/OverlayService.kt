@@ -2501,7 +2501,7 @@ class OverlayService : Service() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
-            "", "", "", "", "", "", "", pendingSignal ?: "", "", "",
+            "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
             pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
@@ -2650,12 +2650,68 @@ class OverlayService : Service() {
         }
     }
 
+    private fun readCsvSignalCounts(): Triple<Int, Int, Int> {
+        return try {
+            val file = signalLogFile()
+            if (!file.exists() || file.length() == 0L) return Triple(0, 0, 0)
+            val source = file.readText(Charsets.UTF_8)
+            val rows = mutableListOf<List<String>>()
+            val row = mutableListOf<String>()
+            val field = StringBuilder()
+            var quoted = false
+            var i = 0
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    ch == '"' && quoted && i + 1 < source.length && source[i + 1] == '"' -> {
+                        field.append('"'); i++
+                    }
+                    ch == '"' -> quoted = !quoted
+                    ch == ',' && !quoted -> { row.add(field.toString()); field.setLength(0) }
+                    (ch == '\n' || ch == '\r') && !quoted -> {
+                        if (ch == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++
+                        row.add(field.toString()); field.setLength(0)
+                        if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+                        row.clear()
+                    }
+                    else -> field.append(ch)
+                }
+                i++
+            }
+            if (field.isNotEmpty() || row.isNotEmpty()) {
+                row.add(field.toString())
+                if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+            }
+            val header = rows.firstOrNull()?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun value(record: List<String>, key: String) = header[key]?.let { record.getOrNull(it).orEmpty().trim() }.orEmpty()
+            var buy = 0
+            var sell = 0
+            var wait = 0
+            rows.drop(1).forEach { record ->
+                if (value(record, "eventType").equals("SCAN", true)) {
+                    when (value(record, "signal").uppercase(Locale.US)) {
+                        "BUY" -> buy++
+                        "SELL" -> sell++
+                        "WAIT" -> wait++
+                    }
+                }
+            }
+            Triple(buy, sell, wait)
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca statistik SCAN dari CSV", e)
+            Triple(0, 0, 0)
+        }
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
-        val globalBuy = prefs.getInt("global:BUY", 0)
-        val globalSell = prefs.getInt("global:SELL", 0)
-        val globalWait = prefs.getInt("global:WAIT", 0)
+        val csvCounts = readCsvSignalCounts()
+        // CSV menjadi sumber utama; penghitung lama tetap dipertahankan sebagai fallback
+        // agar statistik sebelum format CSV terbaru tidak hilang.
+        val globalBuy = maxOf(csvCounts.first, prefs.getInt("global:BUY", 0))
+        val globalSell = maxOf(csvCounts.second, prefs.getInt("global:SELL", 0))
+        val globalWait = maxOf(csvCounts.third, prefs.getInt("global:WAIT", 0))
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
