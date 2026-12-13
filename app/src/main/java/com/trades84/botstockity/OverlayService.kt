@@ -1289,21 +1289,60 @@ class OverlayService : Service() {
         Log.i("BotStockityLayoutAudit", layoutAuditSummary)
     }
     private fun addWeightedCard(parent: LinearLayout, view: View, weight: Float, gap: Int) { parent.addView(view, LinearLayout.LayoutParams(-1, 0, weight).apply { bottomMargin = gap }) }
+    // Pure presentation layer: tidak menyentuh perhitungan, bobot, atau keputusan sinyal.
     private fun card(title: String) = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(7), dp(3), dp(7), dp(3)); background = rounded(CARD, dp(12))
-        addView(text(title, 10, CYAN).apply { letterSpacing = 0.05f; includeFontPadding = false; maxLines = 1 })
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(8), dp(4), dp(8), dp(5))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(24, 42, 63), Color.rgb(14, 25, 41))).apply {
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.argb(90, 35, 205, 220))
+        }
+        addView(text(title, 10, CYAN).apply {
+            letterSpacing = 0.12f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+            setPadding(dp(2), dp(1), dp(2), dp(3))
+        })
+        addView(View(this@OverlayService).apply {
+            setBackgroundColor(Color.argb(90, 35, 205, 220))
+        }, LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(3) })
     }
     private fun horizontalRow() = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private fun weightedCell() = LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun miniValueCard(label: String, value: String, color: Int, compact: Boolean) = LinearLayout(this).apply {
         tag = "signal_cell"
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
-        addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        minimumHeight = dp(42)
+        setPadding(dp(3), dp(3), dp(3), dp(3))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(39, 62, 88), Color.rgb(24, 40, 61))).apply {
+            cornerRadius = dp(9).toFloat()
+            setStroke(dp(1), Color.argb(65, 130, 165, 195))
+        }
+        addView(text(label, 9, CYAN).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.08f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
+        addView(text(value, if (compact) 11 else 12, color).apply {
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
         val valueView = getChildAt(1) as TextView
         signalValueViews[label] = valueView
         val hintView = text(if (label == "SIGNAL") "Menunggu SCAN" else "", 8, MUTED).apply {
-            gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
             visibility = if (label == "SIGNAL") View.VISIBLE else View.INVISIBLE
         }
         if (label == "SIGNAL") signalReasonView = hintView
@@ -1311,17 +1350,51 @@ class OverlayService : Service() {
     }
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; setPadding(dp(4), dp(2), dp(4), dp(2))
-        background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
-        addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
-        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE }
-        factorValueViews[name] = value; factorLabelViews[name] = label
-        addView(value); addView(label)
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        setPadding(dp(4), dp(3), dp(4), dp(3))
+        val tileFill = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(39, 61, 86), Color.rgb(23, 39, 60))).apply {
+            cornerRadius = dp(9).toFloat()
+            setStroke(dp(1), Color.argb(75, 105, 153, 190))
+        }
+        background = RippleDrawable(ColorStateList.valueOf(Color.argb(55, 255, 255, 255)), tileFill, null)
+        addView(text(name, 10, CYAN).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = 0.02f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            maxLines = 1
+            includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
+        val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 10, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            maxLines = 1
+            includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        val label = text("Belum dipindai", 9, MUTED).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE
+        }
+        factorValueViews[name] = value
+        factorLabelViews[name] = label
+        addView(value)
+        addView(label)
         if (active) {
             updateFactorTile(name, lastAnalysis)
             lastStage5CReadings[name]?.let { updateStage5CTile(name, it) }
         }
+        // Entrance animation only; factor values and evaluation are untouched.
+        alpha = 0f
+        translationY = dp(4).toFloat()
+        post { animate().alpha(1f).translationY(0f).setDuration(220L).start() }
         setOnClickListener {
             if (active) {
                 val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
@@ -1669,7 +1742,20 @@ class OverlayService : Service() {
 
     private fun updateSignalViews() {
         val r = lastStage6Result ?: return
-        signalValueViews["SIGNAL"]?.text = r.signal
+        val signalView = signalValueViews["SIGNAL"]
+        signalView?.text = r.signal
+        // Warna hanya presentasi dari hasil yang sudah diputuskan Stage 6.
+        signalView?.setTextColor(when (r.signal) {
+            "BUY" -> GREEN
+            "SELL" -> RED
+            else -> Color.rgb(245, 194, 76)
+        })
+        signalView?.animate()?.cancel()
+        signalView?.scaleX = 1f
+        signalView?.scaleY = 1f
+        signalView?.animate()?.scaleX(1.04f)?.scaleY(1.04f)?.setDuration(110L)?.withEndAction {
+            signalView.animate().scaleX(1f).scaleY(1f).setDuration(130L).start()
+        }?.start()
         signalValueViews["SCORE"]?.text = "%.3f".format(Locale.US, r.score)
         signalValueViews["BUY"]?.text = "%.1f%%".format(Locale.US, r.buy)
         signalValueViews["SELISIH"]?.text = "%.1f%%".format(Locale.US, r.difference)
