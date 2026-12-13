@@ -102,6 +102,17 @@ class MarketAnalysisTest {
         assertTrue("kurang dari 10% deret acak boleh |Momentum| > 0.9", overNinetyPercent < 10.0)
     }
 
+    @Test fun sidewaysFilterCanBeDisabledWithoutChangingOtherFilterChecks() {
+        val flatCandles = candles(series("datar"))
+        val enabled = MarketAnalysis.evaluate(flatCandles, true, "00:40",
+            MarketAnalysis.Config(phoneCandleAgeSeconds = 50, sidewaysFilterEnabled = true))
+        val disabled = MarketAnalysis.evaluate(flatCandles, true, "00:40",
+            MarketAnalysis.Config(phoneCandleAgeSeconds = 50, sidewaysFilterEnabled = false))
+        assertTrue("ON tetap menolak kondisi sideways", enabled.filterReason == "Pasar sideways")
+        assertTrue("OFF melewati alasan sideways saja", disabled.filterReason != "Pasar sideways")
+        assertTrue("Filter volatilitas lain tetap aktif", disabled.filterReason == "Volatilitas terlalu rendah")
+    }
+
     @Test fun temporaryCandleUsesAgeRuleAndUnknownTimerIsNotGuessed() {
         val data = candles(series("naik"))
         val included = MarketAnalysis.evaluate(data, true, "00:40", MarketAnalysis.Config(phoneCandleAgeSeconds = 50))
