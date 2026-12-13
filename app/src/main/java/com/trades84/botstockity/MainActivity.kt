@@ -689,8 +689,8 @@ class MainActivity : Activity() {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
         dashboardAuditValue?.text =
-            "CSV: ${stats.csvTotalSignals} sinyal • hasil cocok WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
-            "Akumulasi lama: ${stats.legacyTotalSignals} sinyal • WIN ${stats.legacyWins}, LOSS ${stats.legacyLosses}, BATAL ${stats.legacyCancelled}" +
+            "Sumber tunggal: stockity_signal_log.csv • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
+            "Statistik lama yang tidak memiliki pasangan scanId tidak dicampurkan ke laporan." +
             if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
     }
 
@@ -705,62 +705,52 @@ class MainActivity : Activity() {
             fun field(row: List<String>, name: String): String =
                 header[name]?.let { row.getOrNull(it).orEmpty().trim() }.orEmpty()
 
-            val signalIds = linkedSetOf<String>()
+            val signals = linkedMapOf<String, String>()
             val outcomes = linkedMapOf<String, String>()
-            records.drop(1).forEachIndexed { index, row ->
+            records.drop(1).forEach { row ->
                 val event = field(row, "eventType").uppercase(java.util.Locale.US)
-                val idValue = field(row, "scanId")
-                val id = idValue.ifBlank { "__row_$index" }
+                val id = field(row, "scanId")
+                if (id.isBlank()) return@forEach
                 when (event) {
                     "SCAN" -> {
                         val signal = field(row, "signal").uppercase(java.util.Locale.US)
-                        if (signal == "BUY" || signal == "SELL") signalIds.add(id)
+                        if (signal == "BUY" || signal == "SELL" || signal == "WAIT") signals[id] = signal
                     }
                     "OUTCOME" -> {
-                        val primaryOutcome = field(row, "outcome").uppercase(java.util.Locale.US)
-                        // Baca juga baris dari build terdahulu yang menulis OUTCOME satu kolom terlambat.
-                        val shiftedOutcome = field(row, "outcomeMode").uppercase(java.util.Locale.US)
-                        val outcome = if (primaryOutcome in setOf("MENANG", "KALAH", "BATAL")) primaryOutcome
-                            else shiftedOutcome.takeIf { it in setOf("MENANG", "KALAH", "BATAL") }.orEmpty()
-                        if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
+                        val primary = field(row, "outcome").uppercase(java.util.Locale.US)
+                        val shifted = field(row, "outcomeMode").uppercase(java.util.Locale.US)
+                        val outcome = if (primary in setOf("MENANG", "KALAH", "BATAL")) primary
+                            else shifted.takeIf { it in setOf("MENANG", "KALAH", "BATAL") }.orEmpty()
+                        if (outcome.isNotBlank()) outcomes[id] = outcome
                     }
                 }
             }
 
-            val csvWins = signalIds.count { outcomes[it] == "MENANG" }
-            val csvLosses = signalIds.count { outcomes[it] == "KALAH" }
-            val csvCancelled = signalIds.count { outcomes[it] == "BATAL" }
-
-            val signalPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
-            val markets = signalPrefs.getStringSet("markets", emptySet()).orEmpty()
-            val legacyWins = markets.sumOf { signalPrefs.getInt("market:$it:win", 0) }
-            val legacyLosses = markets.sumOf { signalPrefs.getInt("market:$it:loss", 0) }
-            val legacyCancelled = markets.sumOf { signalPrefs.getInt("market:$it:cancel", 0) }
-            val legacyTotalSignals = signalPrefs.getInt("global:BUY", 0) +
-                signalPrefs.getInt("global:SELL", 0)
-
-            // CSV provides scan-level pairing. Preferences preserve cumulative totals
-            // from earlier versions. Use the larger source count, never add both.
-            val wins = maxOf(csvWins, legacyWins)
-            val losses = maxOf(csvLosses, legacyLosses)
-            val cancelled = maxOf(csvCancelled, legacyCancelled)
-            val totalSignals = maxOf(signalIds.size, legacyTotalSignals)
+            val buy = signals.values.count { it == "BUY" }
+            val sell = signals.values.count { it == "SELL" }
+            val wait = signals.values.count { it == "WAIT" }
+            val wins = signals.filter { it.value == "BUY" || it.value == "SELL" }
+                .count { outcomes[it.key] == "MENANG" }
+            val losses = signals.filter { it.value == "BUY" || it.value == "SELL" }
+                .count { outcomes[it.key] == "KALAH" }
+            val cancelled = signals.filter { it.value == "BUY" || it.value == "SELL" }
+                .count { outcomes[it.key] == "BATAL" }
+            val totalSignals = buy + sell
             val classified = wins + losses + cancelled
-            val unclassified = (totalSignals - classified).coerceAtLeast(0)
             DashboardSignalStats(
                 wins = wins,
                 losses = losses,
                 cancelled = cancelled,
                 totalSignals = totalSignals,
-                unclassified = unclassified,
-                csvTotalSignals = signalIds.size,
-                csvWins = csvWins,
-                csvLosses = csvLosses,
-                csvCancelled = csvCancelled,
-                legacyTotalSignals = legacyTotalSignals,
-                legacyWins = legacyWins,
-                legacyLosses = legacyLosses,
-                legacyCancelled = legacyCancelled,
+                unclassified = (totalSignals - classified).coerceAtLeast(0),
+                csvTotalSignals = totalSignals,
+                csvWins = wins,
+                csvLosses = losses,
+                csvCancelled = cancelled,
+                legacyTotalSignals = 0,
+                legacyWins = 0,
+                legacyLosses = 0,
+                legacyCancelled = 0,
                 overCount = classified > totalSignals
             )
         } catch (_: Exception) {
