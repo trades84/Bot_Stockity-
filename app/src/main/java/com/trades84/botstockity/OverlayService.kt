@@ -777,30 +777,42 @@ class OverlayService : Service() {
             scanButtonView = scanButton
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
         } else {
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 10, MUTED).apply {
-                maxLines = 1
-                includeFontPadding = false
-                setPadding(0, 0, 0, 0)
+            // Fixed-height mini panel; keep existing data fields and update callbacks.
+            root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(23, 39, 59), Color.rgb(11, 20, 34))).apply {
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(48, 91, 119))
             }
-            root.addView(compactInfoTextView, LinearLayout.LayoutParams(-1, dp(16)))
+            root.setPadding(dp(11), dp(6), dp(11), dp(6))
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                includeFontPadding = false
+                letterSpacing = 0.015f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            }
+            root.addView(compactInfoTextView, LinearLayout.LayoutParams(-1, dp(18)))
+            val detailRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
             compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
-                setPadding(0, 0, 0, 0)
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL
             }
-            root.addView(compactCountdownTextView, LinearLayout.LayoutParams(-1, dp(15)))
-            compactSignalTextView = text("WAIT", 13, Color.rgb(242, 201, 76)).apply {
-                // Preserve the existing left alignment and use the remaining mini-panel height.
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            detailRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(0, -1, 1f))
+            compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                setPadding(0, 0, 0, 0)
-                maxLines = 2
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(6), 0, 0, 0)
             }
-            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-                topMargin = dp(1)
-            })
+            detailRow.addView(compactSignalTextView, LinearLayout.LayoutParams(0, -1, 1f))
+            root.addView(detailRow, LinearLayout.LayoutParams(-1, 0, 1f))
             root.isClickable = true
             var downX = 0f
             var downY = 0f
@@ -872,7 +884,7 @@ class OverlayService : Service() {
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(76),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
