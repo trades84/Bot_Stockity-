@@ -717,7 +717,11 @@ class MainActivity : Activity() {
                         if (signal == "BUY" || signal == "SELL") signalIds.add(id)
                     }
                     "OUTCOME" -> {
-                        val outcome = field(row, "outcome").uppercase(java.util.Locale.US)
+                        val primaryOutcome = field(row, "outcome").uppercase(java.util.Locale.US)
+                        // Baca juga baris dari build terdahulu yang menulis OUTCOME satu kolom terlambat.
+                        val shiftedOutcome = field(row, "outcomeMode").uppercase(java.util.Locale.US)
+                        val outcome = if (primaryOutcome in setOf("MENANG", "KALAH", "BATAL")) primaryOutcome
+                            else shiftedOutcome.takeIf { it in setOf("MENANG", "KALAH", "BATAL") }.orEmpty()
                         if (outcome in setOf("MENANG", "KALAH", "BATAL")) outcomes[id] = outcome
                     }
                 }
