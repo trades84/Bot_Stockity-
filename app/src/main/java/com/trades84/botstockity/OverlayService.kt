@@ -8,6 +8,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ContentValues
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.util.Log
 import android.content.res.ColorStateList
@@ -76,7 +80,9 @@ class OverlayService : Service() {
     private val factorValueViews = mutableMapOf<String, TextView>()
     private val factorLabelViews = mutableMapOf<String, TextView>()
     private val factorDetails = mutableMapOf<String, String>()
+    private val factorProgressViews = mutableMapOf<String, SplitProgressView>()
     private val signalValueViews = mutableMapOf<String, TextView>()
+    private val signalProgressViews = mutableMapOf<String, SplitProgressView>()
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
@@ -258,7 +264,9 @@ class OverlayService : Service() {
         factorValueViews.clear()
         factorLabelViews.clear()
         factorDetails.clear()
+        factorProgressViews.clear()
         signalValueViews.clear()
+        signalProgressViews.clear()
         signalReasonView = null
 
         val root = LinearLayout(this).apply {
@@ -1399,6 +1407,11 @@ class OverlayService : Service() {
         }
         if (label == "SIGNAL") signalReasonView = hintView
         addView(hintView)
+        if (label == "BUY" || label == "SELISIH" || label == "SELL") {
+            val bar = SplitProgressView(this@OverlayService)
+            signalProgressViews[label] = bar
+            addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(2) })
+        }
     }
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
@@ -1438,6 +1451,11 @@ class OverlayService : Service() {
         factorValueViews[name] = value
         factorLabelViews[name] = label
         addView(value)
+        if (active) {
+            val bar = SplitProgressView(this@OverlayService)
+            factorProgressViews[name] = bar
+            addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(2) })
+        }
         addView(label)
         if (active) {
             updateFactorTile(name, lastAnalysis)
@@ -1464,11 +1482,15 @@ class OverlayService : Service() {
         val label = factorLabelViews[name]
         if (reading == null) {
             value.text = "BUY -- | SELL --"; label?.text = "Belum dipindai"
+            label?.setTextColor(MUTED)
+            factorProgressViews[name]?.setSplit(0f, 0f)
             factorDetails[name] = "Data candle belum cukup untuk menghitung faktor."
             return
         }
         value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
         label?.text = reading.label
+        label?.setTextColor(directionColor(reading.label, reading.strength))
+        factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
         factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
             "\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
             "\nBobot: ${(reading.weight * 100).toInt()}%"
@@ -1479,6 +1501,8 @@ class OverlayService : Service() {
         lastStage5CReadings[name] = reading
         factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
         factorLabelViews[name]?.text = reading.label
+        factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
+        factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
         factorDetails[name] = reading.detail
     }
 
@@ -1721,7 +1745,17 @@ class OverlayService : Service() {
         signalValueViews["BUY"]?.text = saved.buy
         signalValueViews["SELISIH"]?.text = saved.difference
         signalValueViews["SELL"]?.text = saved.sell
-        saved.factors.forEach { (name, item) -> factorValueViews[name]?.text = item.value; factorLabelViews[name]?.text = item.label; factorDetails[name] = item.detail }
+        saved.buy.removeSuffix("%").toFloatOrNull()?.let { signalProgressViews["BUY"]?.setSplit(it, 0f, GREEN) }
+        saved.sell.removeSuffix("%").toFloatOrNull()?.let { signalProgressViews["SELL"]?.setSplit(0f, it, RED) }
+        saved.difference.removeSuffix("%").toFloatOrNull()?.let { signalProgressViews["SELISIH"]?.setSplit(it, 0f, if (saved.buy.removeSuffix("%").toFloatOrNull().orZero() >= saved.sell.removeSuffix("%").toFloatOrNull().orZero()) GREEN else RED) }
+        saved.factors.forEach { (name, item) ->
+            factorValueViews[name]?.text = item.value
+            factorLabelViews[name]?.text = item.label
+            factorLabelViews[name]?.setTextColor(directionColor(item.label, 0.0))
+            factorDetails[name] = item.detail
+            val parts = Regex("BUY\\s+([0-9.]+)\\s*\\|\\s*SELL\\s+([0-9.]+)").find(item.value)
+            parts?.let { factorProgressViews[name]?.setSplit(it.groupValues[1].toFloatOrNull() ?: 0f, it.groupValues[2].toFloatOrNull() ?: 0f) }
+        }
         marketFilterViews["status"]?.text = saved.marketFilterStatus
         marketFilterViews["candle"]?.text = saved.marketFilterCandle
         captureResultText = saved.captureResult
@@ -1812,10 +1846,73 @@ class OverlayService : Service() {
         signalValueViews["BUY"]?.text = "%.1f%%".format(Locale.US, r.buy)
         signalValueViews["SELISIH"]?.text = "%.1f%%".format(Locale.US, r.difference)
         signalValueViews["SELL"]?.text = "%.1f%%".format(Locale.US, r.sell)
+        signalProgressViews["BUY"]?.setSplit(r.buy.toFloat(), 0f, GREEN)
+        signalProgressViews["SELL"]?.setSplit(0f, r.sell.toFloat(), RED)
+        signalProgressViews["SELISIH"]?.setSplit(kotlin.math.abs(r.difference).toFloat(), 0f, when { r.buy > r.sell -> GREEN; r.sell > r.buy -> RED; else -> MUTED })
         val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
             "Faktor searah $directionLabel: $alignedCount/6"
+    }
+
+    private fun Float?.orZero(): Float = this ?: 0f
+
+    private fun directionColor(label: String, strength: Double): Int {
+        val normalized = label.lowercase(Locale.US)
+        return when {
+            normalized.contains("bullish") || normalized.contains("buy") -> GREEN
+            normalized.contains("bearish") || normalized.contains("sell") -> RED
+            strength > 0.0 -> GREEN
+            strength < 0.0 -> RED
+            else -> MUTED
+        }
+    }
+
+    private inner class SplitProgressView(context: Context) : View(context) {
+        private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(65, 155, 170, 190) }
+        private val buyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GREEN }
+        private val sellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = RED }
+        private val rect = RectF()
+        private var buyFraction = 0f
+        private var sellFraction = 0f
+        private var singleColor = GREEN
+        private var animator: ValueAnimator? = null
+        fun setSplit(buy: Float, sell: Float, single: Int? = null) {
+            val nextBuy = (buy / 100f).coerceIn(0f, 1f)
+            val nextSell = (sell / 100f).coerceIn(0f, 1f)
+            singleColor = single ?: GREEN
+            animator?.cancel()
+            val fromBuy = buyFraction; val fromSell = sellFraction
+            animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 220L
+                addUpdateListener { animation ->
+                    val t = animation.animatedValue as Float
+                    buyFraction = fromBuy + (nextBuy - fromBuy) * t
+                    sellFraction = fromSell + (nextSell - fromSell) * t
+                    invalidate()
+                }
+                start()
+            }
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val radius = height / 2f
+            rect.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawRoundRect(rect, radius, radius, backgroundPaint)
+            val total = (buyFraction + sellFraction).coerceAtMost(1f)
+            if (total <= 0f) return
+            if (sellFraction <= 0f) {
+                rect.set(0f, 0f, width * buyFraction, height.toFloat())
+                buyPaint.color = singleColor
+                canvas.drawRoundRect(rect, radius, radius, buyPaint)
+            } else {
+                val split = width * buyFraction
+                rect.set(0f, 0f, split, height.toFloat())
+                canvas.drawRoundRect(rect, radius, radius, buyPaint)
+                rect.set(split, 0f, (split + width * sellFraction).coerceAtMost(width.toFloat()), height.toFloat())
+                canvas.drawRoundRect(rect, radius, radius, sellPaint)
+            }
+        }
     }
 
     private fun parsePriceValue(raw: String): Double? {
