@@ -79,6 +79,7 @@ class OverlayService : Service() {
     private val factorProgressViews = mutableMapOf<String, ProgressBar>()
     private val factorDetails = mutableMapOf<String, String>()
     private val signalValueViews = mutableMapOf<String, TextView>()
+    private val signalProgressViews = mutableMapOf<String, ProgressBar>()
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
@@ -264,6 +265,7 @@ class OverlayService : Service() {
         factorProgressViews.clear()
         factorDetails.clear()
         signalValueViews.clear()
+        signalProgressViews.clear()
         signalReasonView = null
 
         val root = LinearLayout(this).apply {
@@ -1476,11 +1478,44 @@ class OverlayService : Service() {
     private fun weightedCell() = LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(2); marginEnd = dp(2) }
     private fun miniValueCard(label: String, value: String, color: Int, compact: Boolean) = LinearLayout(this).apply {
         tag = "signal_cell"
-        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; minimumHeight = dp(42); setPadding(dp(2), dp(2), dp(2), dp(2)); background = rounded(Color.rgb(34, 52, 76), dp(8))
-        addView(text(label, 10, CYAN).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        addView(text(value, if (compact) 11 else 12, color).apply { gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        minimumHeight = dp(42)
+        setPadding(dp(3), dp(3), dp(3), dp(3))
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(48, 35, 205, 220)),
+            GradientDrawable().apply {
+                setColor(Color.rgb(27, 45, 68))
+                cornerRadius = dp(11).toFloat()
+                setStroke(dp(1), Color.rgb(43, 78, 108))
+            },
+            null
+        )
+        addView(text(label, 10, CYAN).apply {
+            gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
+        addView(text(value, if (compact) 12 else 14, color).apply {
+            gravity = Gravity.CENTER; includeFontPadding = false; maxLines = 1
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
         val valueView = getChildAt(1) as TextView
         signalValueViews[label] = valueView
+        if (label == "BUY" || label == "SELISIH" || label == "SELL") {
+            val tint = when (label) { "BUY" -> GREEN; "SELL" -> RED; else -> CYAN }
+            val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                this.progress = 0
+                progressTintList = ColorStateList.valueOf(tint)
+                progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(67, 82, 103))
+            }
+            signalProgressViews[label] = progress
+            addView(progress, LinearLayout.LayoutParams(-1, dp(5)).apply {
+                setMargins(dp(7), dp(2), dp(7), dp(2))
+            })
+        }
         val hintView = text(if (label == "SIGNAL") "Menunggu SCAN" else "", 8, MUTED).apply {
             gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
             visibility = if (label == "SIGNAL") View.VISIBLE else View.INVISIBLE
@@ -1994,15 +2029,45 @@ class OverlayService : Service() {
 
     private fun updateSignalViews() {
         val r = lastStage6Result ?: return
-        signalValueViews["SIGNAL"]?.text = r.signal
-        signalValueViews["SCORE"]?.text = "%.3f".format(Locale.US, r.score)
-        signalValueViews["BUY"]?.text = "%.1f%%".format(Locale.US, r.buy)
-        signalValueViews["SELISIH"]?.text = "%.1f%%".format(Locale.US, r.difference)
-        signalValueViews["SELL"]?.text = "%.1f%%".format(Locale.US, r.sell)
+        val signalColor = when (r.signal) {
+            "BUY" -> GREEN
+            "SELL" -> RED
+            else -> CYAN
+        }
+        val signalText = when (r.signal) {
+            "BUY" -> "▲ BUY"
+            "SELL" -> "▼ SELL"
+            else -> "● WAIT"
+        }
+        fun animateValue(view: TextView?, value: String, color: Int? = null) {
+            view ?: return
+            view.text = value
+            if (color != null) view.setTextColor(color)
+            view.animate().cancel()
+            view.alpha = 0.72f
+            view.translationY = dp(2).toFloat()
+            view.animate().alpha(1f).translationY(0f).setDuration(220L).start()
+        }
+        fun setProgress(label: String, value: Double) {
+            val bar = signalProgressViews[label] ?: return
+            val target = value.toInt().coerceIn(0, 100)
+            if (Build.VERSION.SDK_INT >= 24) bar.setProgress(target, true) else bar.progress = target
+        }
+        animateValue(signalValueViews["SIGNAL"], signalText, signalColor)
+        animateValue(signalValueViews["SCORE"], "%.3f".format(Locale.US, r.score), Color.WHITE)
+        animateValue(signalValueViews["BUY"], "%.1f%%".format(Locale.US, r.buy), GREEN)
+        animateValue(signalValueViews["SELISIH"], "%.1f%%".format(Locale.US, r.difference), CYAN)
+        animateValue(signalValueViews["SELL"], "%.1f%%".format(Locale.US, r.sell), RED)
+        setProgress("BUY", r.buy)
+        setProgress("SELISIH", r.difference)
+        setProgress("SELL", r.sell)
         val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
-        signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
-            "Faktor searah $directionLabel: $alignedCount/6"
+        signalReasonView?.apply {
+            text = if (r.signal == "WAIT") r.waitReason else
+                "Faktor searah $directionLabel: $alignedCount/6"
+            setTextColor(if (r.signal == "WAIT") MUTED else signalColor)
+        }
     }
 
     private fun parsePriceValue(raw: String): Double? {
