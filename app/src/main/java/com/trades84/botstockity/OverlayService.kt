@@ -301,14 +301,57 @@ class OverlayService : Service() {
             }
             val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, gap, 0, gap) }
             val marketCard = card("MARKET").apply {
-                val row = horizontalRow()
-                marketTextView = text(market, if (compact) 12 else 14, if (marketActive) Color.WHITE else MUTED).apply { maxLines = 1; includeFontPadding = false }
-                row.addView(marketTextView, LinearLayout.LayoutParams(0, -2, 1f))
-                val info = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-                payoutTextView = text("PAYOUT $payout", 11, GREEN).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
-                statusTextView = text(marketStatusLabel(), 11, MUTED).apply { gravity = Gravity.END; maxLines = 1; includeFontPadding = false }
-                info.addView(payoutTextView); info.addView(statusTextView)
-                row.addView(info, LinearLayout.LayoutParams(dp(148), -2)); addView(row)
+                val row = horizontalRow().apply { setPadding(dp(4), dp(3), dp(4), dp(4)) }
+                val identity = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                marketTextView = text(market, if (compact) 15 else 17, if (marketActive) Color.WHITE else MUTED).apply {
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    letterSpacing = 0.01f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                }
+                statusTextView = text(marketStatusLabel(), 10, if (marketActive) GREEN else MUTED).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    background = GradientDrawable().apply {
+                        setColor(if (marketActive) Color.argb(30, 72, 205, 135) else Color.argb(24, 145, 160, 180))
+                        cornerRadius = dp(20).toFloat()
+                    }
+                }
+                identity.addView(marketTextView)
+                identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(7) })
+                row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
+                val payoutPanel = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER or Gravity.END
+                    setPadding(dp(12), dp(5), dp(12), dp(5))
+                    background = GradientDrawable().apply {
+                        setColor(Color.argb(25, 72, 205, 135))
+                        cornerRadius = dp(12).toFloat()
+                        setStroke(dp(1), Color.argb(65, 72, 205, 135))
+                    }
+                }
+                payoutPanel.addView(text("PAYOUT", 9, MUTED).apply {
+                    gravity = Gravity.CENTER
+                    letterSpacing = 0.12f
+                    includeFontPadding = false
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                payoutTextView = text(payout, if (compact) 18 else 21, GREEN).apply {
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    includeFontPadding = false
+                    typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                    setPadding(0, dp(2), 0, 0)
+                }
+                payoutPanel.addView(payoutTextView)
+                row.addView(payoutPanel, LinearLayout.LayoutParams(dp(112), -1).apply { marginStart = dp(8) })
+                addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
             }
             addWeightedCard(body, marketCard, 0.9f, gap)
             val signalCard = card("SINYAL").apply {
@@ -931,8 +974,15 @@ class OverlayService : Service() {
 
     private fun refreshExpandedPanel() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
-        payoutTextView?.apply { text = payout; setTextColor(if (marketActive) Color.WHITE else MUTED) }
-        statusTextView?.text = marketStatusLabel()
+        payoutTextView?.apply { text = payout; setTextColor(if (marketActive) GREEN else MUTED) }
+        statusTextView?.apply {
+            text = marketStatusLabel()
+            setTextColor(if (marketActive) GREEN else MUTED)
+            background = GradientDrawable().apply {
+                setColor(if (marketActive) Color.argb(30, 72, 205, 135) else Color.argb(24, 145, 160, 180))
+                cornerRadius = dp(20).toFloat()
+            }
+        }
         if (!isLastScanDisplayExpired()) {
             marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
         } else {
