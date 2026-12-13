@@ -39,6 +39,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Switch
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.ImageView
@@ -86,6 +87,8 @@ class OverlayService : Service() {
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
+    private val marketFilterPrefs by lazy { getSharedPreferences("market_filter_settings", MODE_PRIVATE) }
+    private fun isSidewaysFilterEnabled(): Boolean = marketFilterPrefs.getBoolean("sideways_filter_enabled", true)
     private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
     private fun normalizedPayout(value: String): Double? = value.trim().replace("%", "").replace(",", ".").toDoubleOrNull()?.let { if (it <= 1.0) it * 100.0 else it }?.takeIf { it in 1.0..100.0 }
     // Semua instrumen yang berhasil dibaca MarketParser dari layar Stockity valid,
@@ -394,6 +397,28 @@ class OverlayService : Service() {
                     .also { marketFilterViews["status"] = it }
                 addFactor(this, "Candle", candleStatusText(lastAnalysis, liveAge, marketActive))
                     .also { marketFilterViews["candle"] = it }
+                val sidewaysRow = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    addView(TextView(this@OverlayService).apply {
+                        text = "Filter Sideways"
+                        textSize = 11f
+                        setTextColor(Color.WHITE)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(Switch(this@OverlayService).apply {
+                        isChecked = isSidewaysFilterEnabled()
+                        text = if (isChecked) "ON" else "OFF"
+                        textSize = 10f
+                        setTextColor(CYAN)
+                        setOnCheckedChangeListener { _, checked ->
+                            marketFilterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
+                            text = if (checked) "ON" else "OFF"
+                            Log.i("BotStockityFilter", "Filter sideways " + (if (checked) "ON" else "OFF") + "; berlaku pada SCAN berikutnya")
+                        }
+                    })
+                }
+                addView(sidewaysRow, LinearLayout.LayoutParams(-1, -2))
                 setOnClickListener {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
@@ -402,7 +427,8 @@ class OverlayService : Service() {
                     val currentAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), currentPeriod)
                     val currentStockityAge = currentBuy?.let { Math.floorMod(currentPeriod - 30 - it, currentPeriod) }
                     val message = buildString {
-                        append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
+                        append("Filter Sideways: ").append(if (isSidewaysFilterEnabled()) "ON" else "OFF")
+                        append("\nStatus: ").append(analysis?.filterReason ?: marketStatusLabel())
                         append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
                         append("\nKedaluwarsa: ").append(currentExpiry?.let { formatTimer(it) } ?: "timer tidak terbaca")
                         append("\nSelisih timer: ").append(
@@ -422,10 +448,7 @@ class OverlayService : Service() {
                             append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
-                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
-                        .setPositiveButton("Tutup", null).create()
-                    dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-                    dialog.show()
+                    showMarketFilterDetailDialog(message)
                 }
             }
             addWeightedCard(body, marketFilter, 0.8f, gap)
@@ -611,7 +634,7 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds_$scanTimeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan)
+                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan, sidewaysFilterEnabled = isSidewaysFilterEnabled())
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
@@ -1601,6 +1624,102 @@ class OverlayService : Service() {
             addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(2) })
         }
     }
+    private fun showMarketFilterDetailDialog(rawMessage: String) {
+        val primary = Color.rgb(238, 244, 250)
+        val muted = Color.rgb(155, 174, 195)
+        val cyan = Color.rgb(54, 205, 220)
+        val cardFill = Color.rgb(25, 42, 62)
+        val cardStroke = Color.rgb(49, 72, 96)
+        fun label(value: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            includeFontPadding = false
+            if (bold) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        fun card(title: String, rows: List<Pair<String, String>>): LinearLayout {
+            val result = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = GradientDrawable().apply {
+                    setColor(cardFill)
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), cardStroke)
+                }
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) }
+                addView(label(title, 10f, cyan, true))
+            }
+            rows.forEachIndexed { index, pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(8), 0, dp(8))
+                    addView(label(pair.first, 11f, muted), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label(pair.second, 11f, primary, true).apply {
+                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                        maxWidth = dp(180)
+                    })
+                }
+                result.addView(row)
+                if (index < rows.lastIndex) result.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(43, 60, 79))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+            return result
+        }
+        val rows = rawMessage.lineSequence().mapNotNull { line ->
+            val index = line.indexOf(':')
+            if (index <= 0) null else line.substring(0, index).trim() to line.substring(index + 1).trim()
+        }.toList()
+        val groups = listOf(
+            "STATUS FILTER" to listOf("Filter Sideways", "Status", "Waktu beli", "Kedaluwarsa", "Selisih timer"),
+            "SINKRONISASI CANDLE" to listOf("Umur (jam HP)", "Umur (timer Stockity, pembanding)", "Selisih umur", "Umur candle saat SCAN", "Keputusan candle"),
+            "INDIKATOR SIDEWAYS & VOLATILITAS" to listOf("ATR", "Median ATR", "Kemiringan EMA/ATR", "Ambang sideways EMA/ATR", "ADX", "Ambang ADX sideways")
+        )
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(8), dp(15), dp(8))
+        }
+        groups.forEach { (title, keys) ->
+            val values = rows.filter { it.first in keys }
+            if (values.isNotEmpty()) content.addView(card(title, values))
+        }
+        if (rows.isEmpty()) content.addView(card("DETAIL", listOf("Informasi" to rawMessage)))
+        val scroll = android.widget.ScrollView(this).apply { addView(content) }
+        val close = Button(this).apply {
+            text = "TUTUP"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(10).toFloat()
+            }
+            stateListAnimator = null
+        }
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(8), dp(15), dp(12))
+            addView(View(this@OverlayService).apply {
+                setBackgroundColor(Color.rgb(43, 60, 79))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+            addView(close, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+        }
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(footer, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("DETAIL MARKET FILTER").setView(wrapper).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.78f).toInt())
+        close.setOnClickListener { dialog.dismiss() }
+    }
+
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
         orientation = LinearLayout.VERTICAL
