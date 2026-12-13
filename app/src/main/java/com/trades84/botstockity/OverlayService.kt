@@ -72,6 +72,7 @@ class OverlayService : Service() {
     private var lastCaptureFile = "—"
     private var scanInProgress = false
     private var scanButtonView: View? = null
+    private var scanButtonPulseAnimator: android.animation.ObjectAnimator? = null
     private var lastAutoScanAttemptAt = 0L
     private var signalToneGenerator: ToneGenerator? = null
     private var lastMarketReadAt = 0L
@@ -457,11 +458,35 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, captureCard, 1.0f, gap)
             val scanButton = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
-                background = RippleDrawable(ColorStateList.valueOf(Color.argb(65, 255, 255, 255)), rounded(Color.rgb(0, 135, 170), dp(12)), null)
-                val label = text("SCAN", 14, Color.WHITE).apply { gravity = Gravity.CENTER; includeFontPadding = false }
-                val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply { indeterminateTintList = ColorStateList.valueOf(Color.WHITE); visibility = View.GONE }
-                addView(label); addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                isFocusable = true
+                elevation = dp(3).toFloat()
+                val buttonShape = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(Color.rgb(0, 151, 184), Color.rgb(0, 111, 151))).apply {
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.rgb(55, 194, 211))
+                }
+                background = RippleDrawable(ColorStateList.valueOf(Color.argb(75, 255, 255, 255)), buttonShape, null)
+                val scanIcon = text("◎", 19, Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                }
+                val label = text("SCAN SEKARANG", 14, Color.WHITE).apply {
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    letterSpacing = 0.06f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                }
+                val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleSmall).apply {
+                    indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
+                    visibility = View.GONE
+                }
+                addView(scanIcon)
+                addView(label, LinearLayout.LayoutParams(-2, -1).apply { marginStart = dp(8) })
+                addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(9) })
                 setOnClickListener {
                     if (!marketActive || !hasFreshMarketRead()) {
                         lastScanDisplayState.clear()
@@ -520,6 +545,7 @@ class OverlayService : Service() {
                         lastScanPrice == null -> "teks harga sumbu kanan tidak dapat diparse: $latestPriceText"
                         else -> "terbaca dari node aksesibilitas sumbu kanan: $lastScanPriceText"
                     }
+                    stopScanButtonPulse()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
@@ -714,7 +740,8 @@ class OverlayService : Service() {
                         captureResultText = resultText
                         if (resultBitmap == null || reason != null) recordRejectedScan(reason ?: "hasil tangkapan tidak tersedia")
                         val displayStartedAt = SystemClock.elapsedRealtime()
-                        progress.visibility = View.GONE; label.text = "SCAN"; isEnabled = true; scanInProgress = false
+                        progress.visibility = View.GONE; label.text = "SCAN SEKARANG"; isEnabled = true; scanInProgress = false
+                        startScanButtonPulse(scanButton)
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=diukur saat render\n" +
                             "Total SCAN (tombol sampai semua faktor tampil): menghitung…\n" +
                             "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
@@ -776,6 +803,7 @@ class OverlayService : Service() {
             root.post { runLayoutAudit(root) }
             scanButtonView = scanButton
             root.addView(scanButton, LinearLayout.LayoutParams(-1, dp(if (compact) 42 else 46)).apply { topMargin = dp(3) })
+            startScanButtonPulse(scanButton)
         } else {
             // Fixed-height mini panel; keep existing data fields and update callbacks.
             root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1401,9 +1429,27 @@ class OverlayService : Service() {
         status = message
         statusTextView?.text = message
         progress.visibility = View.GONE
-        label.text = "SCAN"
+        label.text = "SCAN SEKARANG"
         button.isEnabled = true
         scanInProgress = false
+        startScanButtonPulse(button)
+    }
+
+    private fun startScanButtonPulse(button: View) {
+        scanButtonPulseAnimator?.cancel()
+        button.alpha = 1f
+        scanButtonPulseAnimator = android.animation.ObjectAnimator.ofFloat(button, View.ALPHA, 1f, 0.94f, 1f).apply {
+            duration = 1800L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.RESTART
+            start()
+        }
+    }
+
+    private fun stopScanButtonPulse() {
+        scanButtonPulseAnimator?.cancel()
+        scanButtonPulseAnimator = null
+        scanButtonView?.alpha = 1f
     }
 
     // Countdown siklus dihitung dari jam perangkat (epoch), bukan timer teks Stockity.
