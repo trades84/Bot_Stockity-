@@ -487,6 +487,7 @@ class OverlayService : Service() {
                 addView(scanIcon)
                 addView(label, LinearLayout.LayoutParams(-2, -1).apply { marginStart = dp(8) })
                 addView(progress, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(9) })
+                val scanButtonContainer = this
                 setOnClickListener {
                     if (!marketActive || !hasFreshMarketRead()) {
                         lastScanDisplayState.clear()
@@ -741,7 +742,7 @@ class OverlayService : Service() {
                         if (resultBitmap == null || reason != null) recordRejectedScan(reason ?: "hasil tangkapan tidak tersedia")
                         val displayStartedAt = SystemClock.elapsedRealtime()
                         progress.visibility = View.GONE; label.text = "SCAN SEKARANG"; isEnabled = true; scanInProgress = false
-                        startScanButtonPulse(scanButton)
+                        startScanButtonPulse(scanButtonContainer)
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=diukur saat render\n" +
                             "Total SCAN (tombol sampai semua faktor tampil): menghitung…\n" +
                             "File tangkapan: $lastCaptureFile\nFile bukti: $detectionFile\nFilter tertahan kumulatif: ${filterScanStats()}\nStrength tepat 0 kumulatif: ${factorNeutralStats()}\n$detectionValidation"
