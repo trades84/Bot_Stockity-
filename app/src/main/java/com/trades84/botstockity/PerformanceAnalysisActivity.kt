@@ -190,28 +190,22 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
-        val signalPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
-        val legacyMarkets = signalPrefs.getStringSet("markets", emptySet()).orEmpty()
-        val legacyWins = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:win", 0) }
-        val legacyLosses = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:loss", 0) }
-        val legacyCancelled = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:cancel", 0) }
-        val csvBuy = signals.count { it.signal == "BUY" }
-        val csvSell = signals.count { it.signal == "SELL" }
-        val csvWait = signals.count { it.signal == "WAIT" }
-        val totalBuy = maxOf(csvBuy, signalPrefs.getInt("global:BUY", 0))
-        val totalSell = maxOf(csvSell, signalPrefs.getInt("global:SELL", 0))
-        val totalWait = maxOf(csvWait, signalPrefs.getInt("global:WAIT", 0))
-        val totalSignals = maxOf(buySell.size, totalBuy + totalSell)
-        // Gunakan kebijakan rekonsiliasi yang sama dengan Dashboard Beranda:
-        // ambil angka terbesar antara pasangan hasil CSV dan akumulasi lama.
-        val wins = maxOf(buySell.count { it.outcome == "MENANG" }, legacyWins)
-        val losses = maxOf(buySell.count { it.outcome == "KALAH" }, legacyLosses)
-        val cancelled = maxOf(buySell.count { it.outcome == "BATAL" }, legacyCancelled)
+        // Semua angka laporan berasal dari satu sumber: baris SCAN/OUTCOME
+        // di stockity_signal_log.csv yang dipasangkan menggunakan scanId.
+        // Akumulasi SharedPreferences lama tidak dapat dipetakan ke skor/faktor/arah
+        // per sinyal, sehingga tidak boleh dicampur ke tabel analisis.
+        val totalBuy = signals.count { it.signal == "BUY" }
+        val totalSell = signals.count { it.signal == "SELL" }
+        val totalWait = signals.count { it.signal == "WAIT" }
+        val totalSignals = buySell.size
+        val wins = buySell.count { it.outcome == "MENANG" }
+        val losses = buySell.count { it.outcome == "KALAH" }
+        val cancelled = buySell.count { it.outcome == "BATAL" }
         val completed = wins + losses
         val pending = (totalSignals - completed - cancelled).coerceAtLeast(0)
         val winRate = if (completed > 0) wins * 100.0 / completed else null
         addSummarySection(
-            totalScans = maxOf(signals.size, totalBuy + totalSell + totalWait), totalSignals = totalSignals,
+            totalScans = signals.size, totalSignals = totalSignals,
             buy = totalBuy, sell = totalSell, wait = totalWait,
             wins = wins, losses = losses, cancelled = cancelled,
             pending = pending, completed = completed, winRate = winRate
