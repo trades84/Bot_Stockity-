@@ -262,8 +262,23 @@ class UpdateManager(private val activity: Activity) {
             // Validate the downloaded file through its app-specific destination.
             val file = java.io.File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), prefs.getString(KEY_DOWNLOAD_NAME, "") ?: "")
             val archiveInfo = if (file.isFile && file.length() > 0L) activity.packageManager.getPackageArchiveInfo(file.absolutePath, 0) else null
-            if (archiveInfo == null || archiveInfo.packageName != activity.packageName || archiveInfo.longVersionCode <= activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode) {
-                showDownloadError("File pembaruan tidak valid atau versinya bukan lebih baru. Silakan unduh ulang.")
+            val installedInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
+            if (archiveInfo == null) {
+                showDownloadError("File APK tidak dapat dibaca atau rusak. Silakan unduh ulang.")
+                return
+            }
+            if (archiveInfo.packageName != activity.packageName) {
+                showDownloadError("APK berasal dari aplikasi yang berbeda dan tidak dapat dipasang.")
+                return
+            }
+            if (archiveInfo.longVersionCode <= installedInfo.longVersionCode) {
+                val downloadedVersion = archiveInfo.versionName ?: "tidak diketahui"
+                val installedVersion = installedInfo.versionName ?: "tidak diketahui"
+                showDownloadError(
+                    "Versi APK yang diunduh (" + downloadedVersion + ", kode " + archiveInfo.longVersionCode +
+                        ") tidak lebih baru dari versi terpasang (" + installedVersion + ", kode " +
+                        installedInfo.longVersionCode + "). Unduh rilis terbaru."
+                )
                 return
             }
             completedDialogShown = true

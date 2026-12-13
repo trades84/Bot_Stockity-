@@ -229,7 +229,7 @@ class StockityAccessibilityService : AccessibilityService() {
                         label.contains("Hingga kedaluwarsa", true)) {
                         if (rect.bottom > 0) timerBottom = maxOf(timerBottom, rect.bottom)
                     }
-                    if (axisPattern.matches(label) && rect.top > 0) axisCandidates.add(rect.top)
+                    if (axisPattern.containsMatchIn(label) && rect.top > 0) axisCandidates.add(rect.top)
                 }
                 for (i in 0 until node.childCount.coerceIn(0, 2500)) {
                     try { node.getChild(i)?.let(queue::addLast) } catch (_: Throwable) {}
