@@ -61,7 +61,7 @@ class PerformanceAnalysisActivity : Activity() {
             setPadding(dp(2), dp(4), dp(2), dp(2))
         })
         body.addView(text(
-            "Dashboard evaluasi hasil SCAN  •  READ ONLY\\nLaporan lokal dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
+            "Dashboard evaluasi hasil SCAN  •  READ ONLY\nLaporan lokal dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
             12, mutedColor
         ).apply { setPadding(dp(2), dp(4), dp(2), dp(12)) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
