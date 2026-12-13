@@ -39,6 +39,7 @@ import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Switch
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.ImageView
@@ -86,6 +87,8 @@ class OverlayService : Service() {
     private var signalReasonView: TextView? = null
     private var lastStage6Result: Stage6Result? = null
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
+    private val marketFilterPrefs by lazy { getSharedPreferences("market_filter_settings", MODE_PRIVATE) }
+    private fun isSidewaysFilterEnabled(): Boolean = marketFilterPrefs.getBoolean("sideways_filter_enabled", true)
     private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
     private fun normalizedPayout(value: String): Double? = value.trim().replace("%", "").replace(",", ".").toDoubleOrNull()?.let { if (it <= 1.0) it * 100.0 else it }?.takeIf { it in 1.0..100.0 }
     // Semua instrumen yang berhasil dibaca MarketParser dari layar Stockity valid,
@@ -394,6 +397,28 @@ class OverlayService : Service() {
                     .also { marketFilterViews["status"] = it }
                 addFactor(this, "Candle", candleStatusText(lastAnalysis, liveAge, marketActive))
                     .also { marketFilterViews["candle"] = it }
+                val sidewaysRow = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    addView(TextView(this@OverlayService).apply {
+                        text = "Filter Sideways"
+                        textSize = 11f
+                        setTextColor(Color.WHITE)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(Switch(this@OverlayService).apply {
+                        isChecked = isSidewaysFilterEnabled()
+                        text = if (isChecked) "ON" else "OFF"
+                        textSize = 10f
+                        setTextColor(CYAN)
+                        setOnCheckedChangeListener { _, checked ->
+                            marketFilterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
+                            text = if (checked) "ON" else "OFF"
+                            Log.i("BotStockityFilter", "Filter sideways " + (if (checked) "ON" else "OFF") + "; berlaku pada SCAN berikutnya")
+                        }
+                    })
+                }
+                addView(sidewaysRow, LinearLayout.LayoutParams(-1, -2))
                 setOnClickListener {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
@@ -402,7 +427,8 @@ class OverlayService : Service() {
                     val currentAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), currentPeriod)
                     val currentStockityAge = currentBuy?.let { Math.floorMod(currentPeriod - 30 - it, currentPeriod) }
                     val message = buildString {
-                        append("Status: ").append(analysis?.filterReason ?: marketStatusLabel())
+                        append("Filter Sideways: ").append(if (isSidewaysFilterEnabled()) "ON" else "OFF")
+                        append("\nStatus: ").append(analysis?.filterReason ?: marketStatusLabel())
                         append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
                         append("\nKedaluwarsa: ").append(currentExpiry?.let { formatTimer(it) } ?: "timer tidak terbaca")
                         append("\nSelisih timer: ").append(
@@ -422,10 +448,7 @@ class OverlayService : Service() {
                             append("\nAmbang ADX sideways: ").append("%.2f".format(Locale.US, analysis.adxSidewaysThreshold))
                         }
                     }
-                    val dialog = AlertDialog.Builder(this@OverlayService).setTitle("Detail Market Filter").setMessage(message)
-                        .setPositiveButton("Tutup", null).create()
-                    dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-                    dialog.show()
+                    showMarketFilterDetailDialog(message)
                 }
             }
             addWeightedCard(body, marketFilter, 0.8f, gap)
@@ -611,7 +634,7 @@ class OverlayService : Service() {
                                     candleAgePrefs.getInt("candle_age_seconds_$scanTimeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0
                                 lastAnalysis = MarketAnalysis.evaluate(
                                     factorCandles, detection.timerReadable, scanBuyTime,
-                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan)
+                                    MarketAnalysis.Config(temporaryMinAgeSeconds = candleAgeLimit, candlePeriodSeconds = lastScanCandlePeriodSeconds, phoneCandleAgeSeconds = lastTemporaryAgeAtScan, sidewaysFilterEnabled = isSidewaysFilterEnabled())
                                 )
                                 val stage5b = Stage5BAnalysis.evaluate(factorCandles, lastAnalysis!!.atr,
                                     lastAnalysis!!.temporaryDecision.contains("ikut"))
