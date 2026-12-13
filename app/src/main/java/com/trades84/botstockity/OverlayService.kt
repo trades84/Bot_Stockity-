@@ -547,9 +547,6 @@ class OverlayService : Service() {
                     }
                     stopScanButtonPulse()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
-                    scanIcon.animate().rotationBy(360f).setDuration(900L).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction {
-                        if (scanInProgress) scanIcon.animate().rotationBy(360f).setDuration(900L).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction(null).start()
-                    }.start()
                     val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
                         captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
@@ -743,7 +740,6 @@ class OverlayService : Service() {
                         captureResultText = resultText
                         if (resultBitmap == null || reason != null) recordRejectedScan(reason ?: "hasil tangkapan tidak tersedia")
                         val displayStartedAt = SystemClock.elapsedRealtime()
-                        scanIcon.animate().cancel(); scanIcon.rotation = 0f
                         progress.visibility = View.GONE; label.text = "SCAN SEKARANG"; isEnabled = true; scanInProgress = false
                         startScanButtonPulse(scanButton)
                         lastScanDebug = "Tahap: tangkap API=${captureMs} ms • deteksi=${detectionMs} ms • hitung faktor=${factorMs} ms • tampil UI=diukur saat render\n" +
