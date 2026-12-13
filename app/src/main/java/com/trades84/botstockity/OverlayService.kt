@@ -306,8 +306,8 @@ class OverlayService : Service() {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                marketTextView = text(market, if (compact) 15 else 17, if (marketActive) Color.WHITE else MUTED).apply {
-                    maxLines = 1
+                marketTextView = text(market, if (compact) 14 else 16, if (marketActive) Color.WHITE else MUTED).apply {
+                    maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     includeFontPadding = false
                     letterSpacing = 0.01f
@@ -324,7 +324,7 @@ class OverlayService : Service() {
                     }
                 }
                 identity.addView(marketTextView)
-                identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(7) })
+                identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
                 val payoutPanel = LinearLayout(this@OverlayService).apply {
                     orientation = LinearLayout.VERTICAL
@@ -350,10 +350,12 @@ class OverlayService : Service() {
                     setPadding(0, dp(2), 0, 0)
                 }
                 payoutPanel.addView(payoutTextView)
-                row.addView(payoutPanel, LinearLayout.LayoutParams(dp(112), -1).apply { marginStart = dp(8) })
+                row.addView(payoutPanel, LinearLayout.LayoutParams(dp(104), -1).apply { marginStart = dp(6) })
+                row.minimumHeight = dp(if (compact) 58 else 64)
                 addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+                minimumHeight = dp(if (compact) 76 else 82)
             }
-            addWeightedCard(body, marketCard, 0.9f, gap)
+            addWeightedCard(body, marketCard, 1.15f, gap)
             val signalCard = card("SINYAL").apply {
                 fun cell(label: String, value: String, color: Int = Color.WHITE) = miniValueCard(label, value, color, compact)
                 val top = horizontalRow()
@@ -418,7 +420,7 @@ class OverlayService : Service() {
                     dialog.show()
                 }
             }
-            addWeightedCard(body, marketFilter, 1.2f, gap)
+            addWeightedCard(body, marketFilter, 0.8f, gap)
             val captureCard = card("HASIL TANGKAPAN").apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP
