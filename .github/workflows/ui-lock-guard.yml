@@ -1,0 +1,52 @@
+name: UI Lock Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  enforce-ui-lock:
+    name: Enforce approved UI unlock
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request base and head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject protected UI changes unless explicitly unlocked
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          protected=0
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          printf '%s\n' "$changed"
+          while IFS= read -r path; do
+            if [[ "$path" == "app/src/main/java/com/trades84/botstockity/OverlayService.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/MainActivity.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/PerformanceAnalysisActivity.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/MiniChipRules.kt" ]] ||
+               [[ "$path" == app/src/main/res/* ]]; then
+              echo "::notice::Protected UI path changed: $path"
+              protected=1
+            fi
+          done <<< "$changed"
+
+          if [[ "$protected" -eq 1 && "$PR_TITLE" != *"[UI-UNLOCKED]"* ]]; then
+            echo "::error::UI LOCK is active. Obtain explicit user approval and add [UI-UNLOCKED] to this PR title for the specifically authorized UI scope."
+            exit 1
+          fi
+
+          if [[ "$protected" -eq 1 ]]; then
+            echo "Explicit UI unlock marker found. Human review must still verify that only the authorized UI scope changed."
+          else
+            echo "No protected UI files changed. UI LOCK remains in force."
+          fi
