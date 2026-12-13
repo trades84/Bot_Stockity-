@@ -16,8 +16,8 @@ Dokumen ini melindungi mesin pemrosesan dan pengambilan keputusan Bot Stockity. 
 ## Aturan saat LOCKED
 
 - Dilarang mengubah alur, urutan, kondisi, percabangan, parameter, atau perilaku engine.
-- Dilarang mengubah hasil keputusan BUY / SELL / WAIT, termasuk kondisi kapan sinyal diterbitkan atau ditahan.
-- Dilarang mengubah faktor, rumus, formula, bobot, skor, threshold, filter, atau aturan validasi yang memengaruhi keputusan.
+- Dilarang mengubah hasil keputusan BUY / SELL / WAIT, termasuk kondisi kapan sinyal diterbitkan atau ditahan, kecuali parameter selisih minimum BUY/SELL yang secara eksplisit diizinkan pengguna.
+- Dilarang mengubah faktor, rumus, formula, bobot, skor, threshold lain, filter, atau aturan validasi yang memengaruhi keputusan. Satu-satunya pengecualian pada pekerjaan ini adalah parameter runtime selisih minimum BUY/SELL (default tetap 15 poin; rentang UI 1–50) yang boleh diatur pengguna.
 - Dilarang mengubah cara data diteruskan antar-tahap jika dapat mengubah hasil analisis atau keputusan.
 - Dilarang melakukan refactor, optimasi, atau pembersihan kode pada area terlindungi jika berpotensi mengubah perilaku.
 - Perubahan UI, logging, atau statistik tidak boleh mengubah input, urutan, timing, maupun output keputusan engine.
@@ -56,7 +56,7 @@ Daftar ini harus ditinjau jika struktur atau nama file berubah. Penjagaan berbas
 ## Prosedur buka/tutup
 
 - Perintah **BUKA ENGINE LOCK** hanya berlaku untuk bug atau perubahan engine yang disebutkan secara eksplisit oleh pengguna.
-- Izin tidak mencakup perubahan faktor, rumus, formula, bobot, skor, threshold, atau keputusan lain kecuali disebutkan secara terpisah dan tegas.
+- Izin tidak mencakup perubahan faktor, rumus, formula, bobot, skor, threshold lain, atau keputusan lain. Pengecualian terbatas hanya berlaku pada parameter runtime selisih minimum BUY/SELL yang secara eksplisit diminta pengguna; default 15 poin dan syarat lain tetap.
 - PR yang menyentuh file terlindungi wajib memuat **[ENGINE-UNLOCKED]** pada judul. CI akan menolak PR tanpa penanda.
 - Penanda hanya membuka pemeriksaan otomatis untuk PR tersebut; bukan bukti persetujuan. Persetujuan pengguna dan review manual tetap wajib.
 - Setelah perubahan yang disetujui selesai, ENGINE LOCK tetap aktif.
@@ -66,6 +66,7 @@ Daftar ini harus ditinjau jika struktur atau nama file berubah. Penjagaan berbas
 - [ ] Tujuan dan batas perubahan dinyatakan jelas.
 - [ ] Tidak mengubah formula, bobot, faktor, skor, threshold, filter, atau aturan keputusan.
 - [ ] Tidak mengubah urutan dan alur SCAN di luar izin.
+- [ ] Perubahan parameter selisih minimum BUY/SELL hanya dalam rentang yang disetujui; seluruh syarat keputusan lain tetap.
 - [ ] Tidak mengubah hasil BUY / SELL / WAIT di luar izin.
 - [ ] Diff seluruh file terlindungi diperiksa.
 - [ ] Tes relevan lulus; build dilaporkan apa adanya.
