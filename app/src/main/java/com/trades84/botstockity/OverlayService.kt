@@ -397,28 +397,6 @@ class OverlayService : Service() {
                     .also { marketFilterViews["status"] = it }
                 addFactor(this, "Candle", candleStatusText(lastAnalysis, liveAge, marketActive))
                     .also { marketFilterViews["candle"] = it }
-                val sidewaysRow = LinearLayout(this@OverlayService).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(7), dp(8), dp(7))
-                    addView(TextView(this@OverlayService).apply {
-                        text = "Filter Sideways"
-                        textSize = 11f
-                        setTextColor(Color.WHITE)
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(Switch(this@OverlayService).apply {
-                        isChecked = isSidewaysFilterEnabled()
-                        text = if (isChecked) "ON" else "OFF"
-                        textSize = 10f
-                        setTextColor(CYAN)
-                        setOnCheckedChangeListener { _, checked ->
-                            marketFilterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
-                            text = if (checked) "ON" else "OFF"
-                            Log.i("BotStockityFilter", "Filter sideways " + (if (checked) "ON" else "OFF") + "; berlaku pada SCAN berikutnya")
-                        }
-                    })
-                }
-                addView(sidewaysRow, LinearLayout.LayoutParams(-1, -2))
                 setOnClickListener {
                     val analysis = lastAnalysis
                     val currentBuy = currentTimerSeconds(buyTimerBase)
@@ -1655,10 +1633,29 @@ class OverlayService : Service() {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, dp(8), 0, dp(8))
                     addView(label(pair.first, 11f, muted), LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(label(pair.second, 11f, primary, true).apply {
-                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                        maxWidth = dp(180)
-                    })
+                    if (pair.first == "Filter Sideways") {
+                        val toggle = Switch(this@OverlayService).apply {
+                            isChecked = isSidewaysFilterEnabled()
+                            text = if (isChecked) "ON" else "OFF"
+                            textSize = 11f
+                            setTextColor(if (isChecked) Color.rgb(53, 211, 154) else muted)
+                            showText = true
+                            contentDescription = "Filter Sideways " + if (isChecked) "ON" else "OFF"
+                            setOnCheckedChangeListener { _, checked ->
+                                marketFilterPrefs.edit().putBoolean("sideways_filter_enabled", checked).apply()
+                                text = if (checked) "ON" else "OFF"
+                                setTextColor(if (checked) Color.rgb(53, 211, 154) else muted)
+                                contentDescription = "Filter Sideways " + if (checked) "ON" else "OFF"
+                                Log.i("BotStockityFilter", "Filter sideways " + (if (checked) "ON" else "OFF") + "; berlaku pada SCAN berikutnya")
+                            }
+                        }
+                        addView(toggle)
+                    } else {
+                        addView(label(pair.second, 11f, primary, true).apply {
+                            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                            maxWidth = dp(180)
+                        })
+                    }
                 }
                 result.addView(row)
                 if (index < rows.lastIndex) result.addView(View(this).apply {
