@@ -89,6 +89,8 @@ class OverlayService : Service() {
     private var lastStage6Result: Stage6Result? = null
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
     private val marketFilterPrefs by lazy { getSharedPreferences("market_filter_settings", MODE_PRIVATE) }
+    private val signalScorePrefs by lazy { getSharedPreferences("signal_score_settings", MODE_PRIVATE) }
+    private fun minimumSignalDifferencePoints(): Int = signalScorePrefs.getInt("minimum_difference_points", Stage6Engine.DEFAULT_SCORE_DIFFERENCE_POINTS).coerceIn(1, 50)
     private fun isSidewaysFilterEnabled(): Boolean = marketFilterPrefs.getBoolean("sideways_filter_enabled", true)
     private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
     private fun normalizedPayout(value: String): Double? = value.trim().replace("%", "").replace(",", ".").toDoubleOrNull()?.let { if (it <= 1.0) it * 100.0 else it }?.takeIf { it in 1.0..100.0 }
@@ -660,7 +662,7 @@ class OverlayService : Service() {
                                     stage5cCandlestick.strength,
                                     stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime))
+                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints())
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -2608,6 +2610,61 @@ class OverlayService : Service() {
             })
         }
         content.addView(statusCard)
+
+        val scoreSettingsCard = panel()
+        scoreSettingsCard.addView(heading("PENGATURAN SELISIH SKOR"))
+        scoreSettingsCard.addView(text(
+            "Atur jarak minimum BUY/SELL. Nilai awal 15 poin. Perubahan berlaku mulai SCAN berikutnya; rumus dan bobot faktor tidak berubah.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val scoreSettingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scoreGapInput = android.widget.EditText(this).apply {
+            setText(minimumSignalDifferencePoints().toString())
+            hint = "15"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 25, 40))
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), Color.rgb(54, 91, 119))
+            }
+        }
+        scoreSettingRow.addView(scoreGapInput, LinearLayout.LayoutParams(dp(82), dp(46)))
+        scoreSettingRow.addView(text("poin (1–50)", 11, MUTED).apply {
+            setPadding(dp(9), 0, dp(8), 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val saveScoreGapButton = Button(this).apply {
+            text = "SIMPAN"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(9).toFloat()
+            }
+            setOnClickListener {
+                val value = scoreGapInput.text?.toString()?.toIntOrNull()
+                if (value == null || value !in 1..50) {
+                    android.widget.Toast.makeText(this@OverlayService, "Masukkan nilai 1 sampai 50 poin.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    signalScorePrefs.edit().putInt("minimum_difference_points", value).apply()
+                    android.widget.Toast.makeText(this@OverlayService, "Selisih minimum $value poin disimpan. Berlaku pada SCAN berikutnya.", android.widget.Toast.LENGTH_SHORT).show()
+                    dialogSafeDismiss()
+                    showSignalDialog()
+                }
+            }
+        }
+        scoreSettingRow.addView(saveScoreGapButton, LinearLayout.LayoutParams(dp(104), dp(46)))
+        scoreSettingsCard.addView(scoreSettingRow)
+        content.addView(scoreSettingsCard)
 
         if (pendingSignal != null) {
             val pendingCard = panel()
