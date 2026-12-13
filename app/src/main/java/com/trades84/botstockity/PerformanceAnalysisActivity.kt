@@ -129,10 +129,15 @@ class PerformanceAnalysisActivity : Activity() {
                             signal = value(row, "signal").uppercase(Locale.US)
                         )
                     }
-                    val outcome = value(row, "outcome").uppercase(Locale.US)
+                    val primaryOutcome = value(row, "outcome").uppercase(Locale.US)
+                    // Backward compatibility: earlier builds wrote OUTCOME one column late.
+                    val shiftedOutcome = value(row, "outcomeMode").uppercase(Locale.US)
+                    val outcome = if (primaryOutcome in setOf("MENANG", "KALAH", "BATAL")) primaryOutcome
+                        else shiftedOutcome.takeIf { it in setOf("MENANG", "KALAH", "BATAL") }.orEmpty()
                     if (outcome.isNotBlank()) {
                         signal.outcome = outcome
-                        signal.outcomeMode = value(row, "outcomeMode")
+                        signal.outcomeMode = if (primaryOutcome == outcome) value(row, "outcomeMode")
+                            else value(row, "expiryPrice").ifBlank { "legacy-kolom-bergeser" }
                     }
                 }
             }
