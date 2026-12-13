@@ -1654,14 +1654,135 @@ class OverlayService : Service() {
         translationY = dp(4).toFloat()
         post { animate().alpha(1f).translationY(0f).setDuration(220L).start() }
         setOnClickListener {
-            if (active) {
-                val dialog = AlertDialog.Builder(this@OverlayService).setTitle(name)
-                    .setMessage(factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
-                    .setPositiveButton("Tutup", null).create()
-                dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-                dialog.show()
-            }
+            if (active) showFactorDetailDialog(name, factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
         }
+    }
+
+    private fun showFactorDetailDialog(name: String, rawDetail: String) {
+        val primary = Color.rgb(238, 244, 250)
+        val muted = Color.rgb(155, 174, 195)
+        val cyan = Color.rgb(54, 205, 220)
+        val cardFill = Color.rgb(25, 42, 62)
+        val cardStroke = Color.rgb(49, 72, 96)
+
+        fun makeText(value: String, size: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(color)
+                includeFontPadding = false
+                if (bold) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            }
+
+        fun detailCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                setColor(cardFill)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), cardStroke)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val intro = detailCard()
+        intro.addView(makeText("DETAIL FAKTOR", 10f, cyan, true))
+        intro.addView(makeText(name, 19f, primary, true).apply { setPadding(0, dp(5), 0, 0) })
+        intro.addView(makeText("Rincian indikator dan hasil pembacaan", 10f, muted).apply {
+            setPadding(0, dp(4), 0, 0)
+        })
+        content.addView(intro)
+
+        val lines = rawDetail.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val entries = lines.mapNotNull { line ->
+            val separator = line.indexOf(':')
+            if (separator > 0 && separator < line.lastIndex) {
+                line.substring(0, separator).trim() to line.substring(separator + 1).trim()
+            } else null
+        }
+        val freeLines = lines.filter { line ->
+            val separator = line.indexOf(':')
+            separator <= 0 || separator >= line.lastIndex
+        }
+
+        if (entries.isNotEmpty()) {
+            val indicatorCard = detailCard()
+            indicatorCard.addView(makeText("INDIKATOR", 10f, cyan, true))
+            entries.forEachIndexed { index, entry ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(9), 0, dp(9))
+                }
+                row.addView(makeText(entry.first, 11f, muted), LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(makeText(entry.second, 12f, primary, true).apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    maxWidth = dp(190)
+                })
+                indicatorCard.addView(row)
+                if (index < entries.lastIndex) indicatorCard.addView(View(this).apply {
+                    setBackgroundColor(Color.rgb(43, 60, 79))
+                }, LinearLayout.LayoutParams(-1, dp(1)))
+            }
+            content.addView(indicatorCard)
+        }
+
+        freeLines.forEach { line ->
+            val note = detailCard()
+            note.addView(makeText(line, 11f, primary))
+            content.addView(note)
+        }
+        if (lines.isEmpty()) {
+            val empty = detailCard()
+            empty.addView(makeText("Belum ada hasil. Tekan SCAN.", 12f, muted))
+            content.addView(empty)
+        }
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val closeButton = Button(this).apply {
+            text = "TUTUP"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(10).toFloat()
+            }
+            stateListAnimator = null
+            setOnClickListener { dialogSafeDismiss() }
+        }
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+            addView(closeButton, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(View(this@OverlayService).apply {
+                setBackgroundColor(Color.rgb(43, 60, 79))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+            addView(footer, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(name).setView(dialogContent).create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        activeSignalDialog = dialog
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.72f).toInt()
+        )
+        closeButton.setOnClickListener { dialog.dismiss() }
     }
 
     private fun updateFactorTile(name: String, result: MarketAnalysisResult?) {
