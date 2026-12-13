@@ -1758,7 +1758,6 @@ class OverlayService : Service() {
                 cornerRadius = dp(10).toFloat()
             }
             stateListAnimator = null
-            setOnClickListener { dialogSafeDismiss() }
         }
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1776,7 +1775,6 @@ class OverlayService : Service() {
         }
         val dialog = AlertDialog.Builder(this).setTitle(name).setView(dialogContent).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        activeSignalDialog = dialog
         dialog.show()
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.92f).toInt(),
