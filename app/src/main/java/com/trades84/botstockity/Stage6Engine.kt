@@ -53,8 +53,8 @@ object Stage6Engine {
             score <= -scoreThreshold && sellAligned < MIN_ALIGNED_FACTORS -> {
                 signal = "WAIT"; reason = "Faktor searah SELL kurang dari $MIN_ALIGNED_FACTORS/6"
             }
-            score >= BUY_THRESHOLD -> { signal = "BUY"; reason = "" }
-            score <= SELL_THRESHOLD -> { signal = "SELL"; reason = "" }
+            score >= scoreThreshold -> { signal = "BUY"; reason = "" }
+            score <= -scoreThreshold -> { signal = "SELL"; reason = "" }
             else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±${"%.2f".format(java.util.Locale.US, scoreThreshold)})" }
         }
         return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason,
