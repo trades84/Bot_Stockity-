@@ -516,10 +516,13 @@ class OverlayService : Service() {
                     if (isAnalysisLocked()) {
                         val remaining = ((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L)
                             .coerceAtLeast(0L).toInt()
-                        val lockMessage = if (pendingExpiryAt > 0L) {
-                            "Hasil $pendingSignal masih dikunci sampai EXP selesai (${formatTimer(remaining)})."
-                        } else {
-                            "Hasil $pendingSignal masih dikunci. Timer EXP tidak terbaca; konfirmasi EXP selesai melalui dialog sinyal."
+                        val lockMessage = when {
+                            pendingExpiryAt > SystemClock.elapsedRealtime() ->
+                                "Hasil $pendingSignal masih dikunci sampai EXP selesai (${formatTimer(remaining)})."
+                            pendingManualReady ->
+                                "Hasil $pendingSignal belum tercatat. Buka dialog Sinyal untuk konfirmasi WIN/LOSS/BATAL."
+                            else ->
+                                "Hasil $pendingSignal masih dikunci. Timer EXP tidak terbaca; konfirmasi EXP selesai melalui dialog sinyal."
                         }
                         android.widget.Toast.makeText(this@OverlayService, lockMessage, android.widget.Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
@@ -2583,10 +2586,9 @@ class OverlayService : Service() {
 
     private fun isAnalysisLocked(): Boolean {
         if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
-        // Jika timer EXP tidak terbaca, pertahankan kunci sampai pengguna
-        // mengonfirmasi EXP selesai dari dialog sinyal.
-        if (pendingExpiryAt <= 0L) return true
-        return SystemClock.elapsedRealtime() < pendingExpiryAt
+        // Jangan izinkan SCAN baru menimpa sinyal yang hasilnya belum tercatat.
+        // Setelah EXP, pengguna harus menyelesaikan hasil manual bila harga expiry tidak valid.
+        return true
     }
 
     private fun checkPendingSignalExpiry() {
