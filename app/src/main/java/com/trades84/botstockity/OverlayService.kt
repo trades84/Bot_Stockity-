@@ -121,8 +121,12 @@ class OverlayService : Service() {
     private var pendingEntryPrice: Double? = null
     private var pendingEntryStartAt = 0L
     private var pendingExpiryAt = 0L
+    private var pendingEntryStartWallAt = 0L
+    private var pendingExpiryWallAt = 0L
     private var pendingManualReady = false
+    private var pendingManualOnly = false
     private var pendingOutcomeRecorded = false
+    private val pendingOutcomePrefs by lazy { getSharedPreferences("pending_signal_outcome", MODE_PRIVATE) }
     private var lastOutcomeDisplay = ""
     private var lastAnalysis: MarketAnalysisResult? = null
     private var totalFilterScans = 0
@@ -237,6 +241,7 @@ class OverlayService : Service() {
         handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         loadCumulativeStats()
+        restorePendingSignal()
         val filter = IntentFilter().apply {
             addAction(StockityAccessibilityService.ACTION_MARKET)
             addAction(StockityAccessibilityService.ACTION_STATUS)
@@ -511,10 +516,13 @@ class OverlayService : Service() {
                     if (isAnalysisLocked()) {
                         val remaining = ((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L)
                             .coerceAtLeast(0L).toInt()
-                        val lockMessage = if (pendingExpiryAt > 0L) {
-                            "Hasil $pendingSignal masih dikunci sampai EXP selesai (${formatTimer(remaining)})."
-                        } else {
-                            "Hasil $pendingSignal masih dikunci. Timer EXP tidak terbaca; konfirmasi EXP selesai melalui dialog sinyal."
+                        val lockMessage = when {
+                            pendingExpiryAt > SystemClock.elapsedRealtime() ->
+                                "Hasil $pendingSignal masih dikunci sampai EXP selesai (${formatTimer(remaining)})."
+                            pendingManualReady ->
+                                "Hasil $pendingSignal belum tercatat. Buka dialog Sinyal untuk konfirmasi WIN/LOSS/BATAL."
+                            else ->
+                                "Hasil $pendingSignal masih dikunci. Timer EXP tidak terbaca; konfirmasi EXP selesai melalui dialog sinyal."
                         }
                         android.widget.Toast.makeText(this@OverlayService, lockMessage, android.widget.Toast.LENGTH_SHORT).show()
                         return@setOnClickListener
@@ -2511,17 +2519,76 @@ class OverlayService : Service() {
             val secondsToEntry = if (remainder == 0) 0 else periodSeconds - remainder
             pendingEntryStartAt = nowElapsed + secondsToEntry * 1000L
             pendingExpiryAt = pendingEntryStartAt + 60_000L
+            pendingEntryStartWallAt = nowWall + secondsToEntry * 1000L
+            pendingExpiryWallAt = pendingEntryStartWallAt + 60_000L
             pendingManualReady = false
             pendingOutcomeRecorded = false
+            persistPendingSignal()
         }
+    }
+
+    private fun persistPendingSignal() {
+        if (pendingSignal != "BUY" && pendingSignal != "SELL") return
+        pendingOutcomePrefs.edit()
+            .putString("scan_id", pendingScanId)
+            .putString("signal", pendingSignal)
+            .putString("market", pendingMarket)
+            .putString("payout", pendingPayout)
+            .putString("entry_price", pendingEntryPrice?.toString().orEmpty())
+            .putLong("entry_start_wall", pendingEntryStartWallAt)
+            .putLong("expiry_wall", pendingExpiryWallAt)
+            .putBoolean("manual_ready", pendingManualReady)
+            .putBoolean("manual_only", pendingManualOnly)
+            .commit()
+    }
+
+    private fun restorePendingSignal() {
+        val savedSignal = pendingOutcomePrefs.getString("signal", null)
+            ?.uppercase(Locale.US)?.takeIf { it == "BUY" || it == "SELL" } ?: return
+        pendingScanId = pendingOutcomePrefs.getString("scan_id", "").orEmpty()
+        pendingSignal = savedSignal
+        pendingMarket = pendingOutcomePrefs.getString("market", "").orEmpty()
+        pendingPayout = pendingOutcomePrefs.getString("payout", "").orEmpty()
+        pendingEntryPrice = pendingOutcomePrefs.getString("entry_price", "")
+            ?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+        pendingEntryStartWallAt = pendingOutcomePrefs.getLong("entry_start_wall", 0L)
+        pendingExpiryWallAt = pendingOutcomePrefs.getLong("expiry_wall", 0L)
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        pendingEntryStartAt = if (pendingEntryStartWallAt > nowWall) {
+            nowElapsed + (pendingEntryStartWallAt - nowWall)
+        } else nowElapsed
+        pendingExpiryAt = if (pendingExpiryWallAt > nowWall) {
+            nowElapsed + (pendingExpiryWallAt - nowWall)
+        } else nowElapsed
+        // Setelah layanan dimulai ulang melewati waktu EXP, harga saat ini bukan
+        // bukti harga tepat pada expiry. Minta konfirmasi manual, jangan menebak.
+        pendingManualOnly = pendingOutcomePrefs.getBoolean("manual_only", false) ||
+            pendingExpiryWallAt <= nowWall || pendingEntryPrice == null
+        pendingManualReady = pendingOutcomePrefs.getBoolean("manual_ready", false) || pendingManualOnly
+        pendingOutcomeRecorded = false
+        Log.i("BotStockityOutcome", "Pulihkan sinyal tertunda scanId=$pendingScanId signal=$pendingSignal expiryWall=$pendingExpiryWallAt manual=$pendingManualReady")
+    }
+
+    private fun clearPendingSignal() {
+        pendingOutcomePrefs.edit().clear().commit()
+        pendingScanId = ""
+        pendingMarket = ""
+        pendingPayout = ""
+        pendingEntryPrice = null
+        pendingEntryStartAt = 0L
+        pendingExpiryAt = 0L
+        pendingEntryStartWallAt = 0L
+        pendingExpiryWallAt = 0L
+        pendingManualOnly = false
+        pendingOutcomeRecorded = false
     }
 
     private fun isAnalysisLocked(): Boolean {
         if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
-        // Jika timer EXP tidak terbaca, pertahankan kunci sampai pengguna
-        // mengonfirmasi EXP selesai dari dialog sinyal.
-        if (pendingExpiryAt <= 0L) return true
-        return SystemClock.elapsedRealtime() < pendingExpiryAt
+        // Jangan izinkan SCAN baru menimpa sinyal yang hasilnya belum tercatat.
+        // Setelah EXP, pengguna harus menyelesaikan hasil manual bila harga expiry tidak valid.
+        return true
     }
 
     private fun checkPendingSignalExpiry() {
@@ -2529,6 +2596,10 @@ class OverlayService : Service() {
         if (pendingExpiryAt <= 0L) return
         if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
         pendingManualReady = true
+        val elapsedAfterExpiry = SystemClock.elapsedRealtime() - pendingExpiryAt
+        if (elapsedAfterExpiry > 5000L || pendingEntryPrice == null) pendingManualOnly = true
+        persistPendingSignal()
+        if (pendingManualOnly) return
         val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
         val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
         val entry = pendingEntryPrice
@@ -2551,7 +2622,7 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
-            pendingEntryPrice?.toString() ?: "", outcome, mode, expiryPrice?.toString() ?: ""
+            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
@@ -2561,6 +2632,7 @@ class OverlayService : Service() {
         signalReasonView?.text = "HASIL: $lastOutcomeDisplay"
         pendingSignal = null
         pendingManualReady = false
+        clearPendingSignal()
     }
 
     private var activeSignalDialog: AlertDialog? = null
@@ -2682,6 +2754,7 @@ class OverlayService : Service() {
                     text = "KONFIRMASI EXPIRY SELESAI"
                     setOnClickListener {
                         pendingManualReady = true
+                        persistPendingSignal()
                         dialogSafeDismiss()
                         showSignalDialog()
                     }
