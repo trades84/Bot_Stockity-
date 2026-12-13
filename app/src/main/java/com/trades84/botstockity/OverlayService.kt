@@ -2272,65 +2272,108 @@ class OverlayService : Service() {
         val result = lastStage6Result
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(8))
-            val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
-                val scoreText = "%.4f".format(Locale.US, result.score)
-                val buyText = "%.1f".format(Locale.US, result.buy)
-                val differenceText = "%.1f".format(Locale.US, result.difference)
-                val sellText = "%.1f".format(Locale.US, result.sell)
-                val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-                "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+            setPadding(dp(18), dp(8), dp(18), dp(10))
+        }
+        fun heading(value: String) = TextView(this).apply {
+            text = value
+            textSize = 11f
+            setTextColor(CYAN)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            letterSpacing = 0.08f
+            includeFontPadding = false
+        }
+        fun panel(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
             }
-            addView(text(signalSummary, 13, Color.WHITE))
-            if (lastOutcomeDisplay.isNotBlank()) {
-                addView(text("Hasil terakhir: $lastOutcomeDisplay", 12, GREEN))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        }
+        val statusCard = panel()
+        statusCard.addView(heading("STATUS HASIL SCAN"))
+        val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
+            val scoreText = "%.4f".format(Locale.US, result.score)
+            val buyText = "%.1f".format(Locale.US, result.buy)
+            val differenceText = "%.1f".format(Locale.US, result.difference)
+            val sellText = "%.1f".format(Locale.US, result.sell)
+            val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+        }
+        statusCard.addView(text(signalSummary, 12, Color.WHITE).apply {
+            setPadding(0, dp(9), 0, 0)
+            setLineSpacing(dp(3).toFloat(), 1f)
+        })
+        if (lastOutcomeDisplay.isNotBlank()) {
+            statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        content.addView(statusCard)
+
+        if (pendingSignal != null) {
+            val pendingCard = panel()
+            pendingCard.addView(heading("STATUS EXP"))
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val expiryStatus = when {
+                pendingManualReady -> "EXP selesai. Catat hasil manual:"
+                pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
+                pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
+                else -> "EXP selesai. Catat hasil manual:"
             }
-            if (pendingSignal != null) {
-                val nowElapsed = SystemClock.elapsedRealtime()
-                val expiryStatus = when {
-                    pendingManualReady -> "EXP selesai. Catat hasil manual:"
-                    pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
-                    pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
-                    else -> "EXP selesai. Catat hasil manual:"
+            pendingCard.addView(text(expiryStatus, 12, CYAN).apply { setPadding(0, dp(8), 0, 0) })
+            if (pendingExpiryAt <= 0L && !pendingManualReady) {
+                pendingCard.addView(Button(this@OverlayService).apply {
+                    text = "KONFIRMASI EXPIRY SELESAI"
+                    setOnClickListener {
+                        pendingManualReady = true
+                        dialogSafeDismiss()
+                        showSignalDialog()
+                    }
+                })
+            }
+            if (pendingManualReady) {
+                val row = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(8), 0, 0)
                 }
-                addView(text(expiryStatus, 12, CYAN))
-                if (pendingExpiryAt <= 0L && !pendingManualReady) {
-                    addView(Button(this@OverlayService).apply {
-                        text = "KONFIRMASI EXPIRY SELESAI"
+                listOf("MENANG", "KALAH", "BATAL").forEach { outcome ->
+                    val b = Button(this@OverlayService).apply {
+                        text = outcome
+                        textSize = 10f
                         setOnClickListener {
-                            pendingManualReady = true
+                            recordSignalOutcome(outcome, "manual")
                             dialogSafeDismiss()
                             showSignalDialog()
                         }
-                    })
-                }
-                if (pendingManualReady) {
-                    val row = LinearLayout(this@OverlayService).apply { orientation = LinearLayout.HORIZONTAL }
-                    listOf("MENANG", "KALAH", "BATAL").forEach { outcome ->
-                        val b = Button(this@OverlayService).apply {
-                            text = outcome
-                            textSize = 10f
-                            setOnClickListener {
-                                recordSignalOutcome(outcome, "manual")
-                                dialogSafeDismiss()
-                                showSignalDialog()
-                            }
-                        }
-                        row.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(3) })
                     }
-                    addView(row)
+                    row.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
                 }
+                pendingCard.addView(row)
             }
-            addView(Button(this@OverlayService).apply {
-                text = "STATISTIK SINYAL"
-                setOnClickListener { showSignalStatsDialog() }
-            })
+            content.addView(pendingCard)
         }
+
+        val statsButton = Button(this).apply {
+            text = "STATISTIK SINYAL"
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(10).toFloat()
+            }
+            setOnClickListener { showSignalStatsDialog() }
+        }
+        content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
         val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
     }
 
     private fun exportSignalCsvToDownloads(): String {
@@ -2364,7 +2407,66 @@ class OverlayService : Service() {
         val globalBuy = prefs.getInt("global:BUY", 0)
         val globalSell = prefs.getInt("global:SELL", 0)
         val globalWait = prefs.getInt("global:WAIT", 0)
-        val lines = mutableListOf("BUY: $globalBuy", "SELL: $globalSell", "WAIT: $globalWait", "")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(root)
+        }
+        fun title(value: String) = TextView(this).apply {
+            text = value
+            textSize = 11f
+            setTextColor(CYAN)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            letterSpacing = 0.08f
+            includeFontPadding = false
+        }
+        fun statCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        }
+        val totals = statCard()
+        totals.addView(title("RINGKASAN SINYAL"))
+        val countRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        fun countTile(name: String, count: Int, color: Int) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(9), dp(5), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(30, 49, 70))
+                    cornerRadius = dp(10).toFloat()
+                }
+                addView(TextView(this@OverlayService).apply {
+                    text = count.toString()
+                    textSize = 22f
+                    setTextColor(color)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(TextView(this@OverlayService).apply {
+                    text = name
+                    textSize = 10f
+                    setTextColor(Color.rgb(160, 178, 198))
+                })
+            }
+            countRow.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        }
+        countTile("BUY", globalBuy, GREEN)
+        countTile("SELL", globalSell, RED)
+        countTile("WAIT", globalWait, Color.rgb(190, 204, 220))
+        totals.addView(countRow)
+        root.addView(totals)
+
         markets.forEach { name ->
             val wins = prefs.getInt("market:$name:win", 0)
             val losses = prefs.getInt("market:$name:loss", 0)
@@ -2377,19 +2479,110 @@ class OverlayService : Service() {
             val winRate = if (sample > 0) wins * 100.0 / sample else null
             val winRateText = winRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—"
             val breakEvenText = breakEven?.let { "%.1f%%".format(Locale.US, it * 100.0) } ?: "—"
-            lines += "$name: win rate $winRateText; break-even $breakEvenText; sampel=$sample; batal=$cancels"
-            if (sample < 100) lines += "Peringatan $name: sampel < 100, belum bermakna"
+            val marketCard = statCard()
+            marketCard.addView(title(name.uppercase(Locale.getDefault())))
+            val metrics = listOf(
+                "Win Rate" to winRateText,
+                "Break-even" to breakEvenText,
+                "Sampel" to sample.toString(),
+                "Batal" to cancels.toString()
+            )
+            metrics.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(9), 0, 0)
+                }
+                pair.forEach { metric ->
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(this@OverlayService).apply {
+                            text = metric.second
+                            textSize = 15f
+                            setTextColor(Color.WHITE)
+                            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                        })
+                        addView(TextView(this@OverlayService).apply {
+                            text = metric.first
+                            textSize = 10f
+                            setTextColor(Color.rgb(160, 178, 198))
+                        })
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                marketCard.addView(row)
+            }
+            if (sample < 100) {
+                marketCard.addView(TextView(this).apply {
+                    text = "Sampel belum mencapai 100 • hasil belum bermakna"
+                    textSize = 10f
+                    setTextColor(Color.rgb(255, 190, 92))
+                    setPadding(0, dp(10), 0, 0)
+                })
+            }
+            root.addView(marketCard)
         }
-        val ref = payoutReference()
-        lines += "Payout otomatis $market: ${if (ref.isBlank()) "menunggu SCAN valid" else ref}"
-        val dialog = AlertDialog.Builder(this).setTitle("Statistik sinyal")
-            .setMessage(lines.joinToString("\n"))
-            .setNegativeButton("RESET STATISTIK", null)
-            .setNeutralButton("EKSPOR CSV", null)
-            .setPositiveButton("Tutup", null).create()
+
+        val payoutCard = statCard()
+        payoutCard.addView(title("PAYOUT OTOMATIS"))
+        payoutCard.addView(TextView(this).apply {
+            text = if (payoutReference().isBlank()) "Market $market • menunggu SCAN valid" else "Market $market • ${payoutReference()}"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, 0)
+        })
+        root.addView(payoutCard)
+
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 28, 44))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        fun actionButton(caption: String, fill: Int, color: Int) = Button(this).apply {
+            text = caption
+            textSize = 10f
+            isAllCaps = false
+            setTextColor(color)
+            minHeight = dp(44)
+            minimumHeight = dp(44)
+            setPadding(dp(3), 0, dp(3), 0)
+            background = GradientDrawable().apply {
+                setColor(fill)
+                cornerRadius = dp(9).toFloat()
+            }
+            stateListAnimator = null
+        }
+        val exportButton = actionButton("Ekspor CSV", Color.rgb(35, 56, 78), Color.WHITE)
+        val resetButton = actionButton("Reset Statistik", Color.rgb(74, 42, 52), RED)
+        val closeButton = actionButton("Tutup", Color.rgb(8, 126, 151), Color.WHITE)
+        footer.addView(exportButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+        footer.addView(resetButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(6) })
+        footer.addView(closeButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(View(this@OverlayService).apply {
+                setBackgroundColor(Color.rgb(43, 59, 78))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+            addView(footer, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("STATISTIK SINYAL")
+            .setView(dialogContent).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.78f).toInt())
+        exportButton.setOnClickListener {
+            val message = exportSignalCsvToDownloads()
+            val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
+            resultDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            resultDialog.show()
+        }
+        resetButton.setOnClickListener {
             val confirm = AlertDialog.Builder(this)
                 .setTitle("Reset statistik sinyal?")
                 .setMessage("Jumlah BUY, SELL, WAIT, serta data hasil per market akan dihapus dan dimulai dari nol. Riwayat CSV tidak dihapus.")
@@ -2404,12 +2597,7 @@ class OverlayService : Service() {
             confirm.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
             confirm.show()
         }
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-            val message = exportSignalCsvToDownloads()
-            val resultDialog = AlertDialog.Builder(this).setMessage(message).setPositiveButton("Tutup", null).create()
-            resultDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-            resultDialog.show()
-        }
+        closeButton.setOnClickListener { dialog.dismiss() }
     }
 
     private fun statsPrefs() = getSharedPreferences("stockity_cumulative_stats", MODE_PRIVATE)
