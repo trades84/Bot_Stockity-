@@ -76,6 +76,7 @@ class OverlayService : Service() {
     private val marketFilterViews = mutableMapOf<String, TextView>()
     private val factorValueViews = mutableMapOf<String, TextView>()
     private val factorLabelViews = mutableMapOf<String, TextView>()
+    private val factorProgressViews = mutableMapOf<String, ProgressBar>()
     private val factorDetails = mutableMapOf<String, String>()
     private val signalValueViews = mutableMapOf<String, TextView>()
     private var signalReasonView: TextView? = null
@@ -260,6 +261,7 @@ class OverlayService : Service() {
         marketFilterViews.clear()
         factorValueViews.clear()
         factorLabelViews.clear()
+        factorProgressViews.clear()
         factorDetails.clear()
         signalValueViews.clear()
         signalReasonView = null
@@ -1489,12 +1491,42 @@ class OverlayService : Service() {
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true; setPadding(dp(4), dp(2), dp(4), dp(2))
-        background = RippleDrawable(ColorStateList.valueOf(Color.argb(45, 255, 255, 255)), rounded(Color.rgb(34, 52, 76), dp(9)), null)
-        addView(text(name, 11, CYAN).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) })
-        val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP) }
-        val label = text("Belum dipindai", 10, MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false; if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP); visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE }
-        factorValueViews[name] = value; factorLabelViews[name] = label
-        addView(value); addView(label)
+        background = RippleDrawable(
+            ColorStateList.valueOf(Color.argb(55, 35, 205, 220)),
+            GradientDrawable().apply {
+                setColor(Color.rgb(27, 45, 68))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(43, 91, 119))
+            },
+            null
+        )
+        addView(text(name, 11, CYAN).apply {
+            gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        })
+        val value = text(if (active) "BUY -- | SELL --" else "Belum aktif", 11, Color.WHITE).apply {
+            gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
+        val progress = ProgressBar(this@OverlayService, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 50
+            progressTintList = ColorStateList.valueOf(GREEN)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.rgb(67, 82, 103))
+            progressDrawable?.setTintList(ColorStateList.valueOf(GREEN))
+            visibility = if (active) View.VISIBLE else View.GONE
+        }
+        val label = text("Belum dipindai", 10, MUTED).apply {
+            gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE
+        }
+        factorValueViews[name] = value; factorLabelViews[name] = label; factorProgressViews[name] = progress
+        addView(value)
+        addView(progress, LinearLayout.LayoutParams(-1, dp(5)).apply { setMargins(dp(8), dp(2), dp(8), dp(2)) })
+        addView(label)
         if (active) {
             updateFactorTile(name, lastAnalysis)
             lastStage5CReadings[name]?.let { updateStage5CTile(name, it) }
@@ -1564,7 +1596,17 @@ class OverlayService : Service() {
             return
         }
         value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        value.animate().cancel()
+        value.alpha = 0.72f
+        value.translationY = dp(2).toFloat()
+        value.animate().alpha(1f).translationY(0f).setDuration(220L).start()
+        factorProgressViews[name]?.setProgress(reading.buy.coerceIn(0, 100), true)
         label?.text = reading.label
+        label?.setTextColor(when {
+            reading.label.contains("bull", true) -> GREEN
+            reading.label.contains("bear", true) -> RED
+            else -> MUTED
+        })
         factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
             "\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
             "\nBobot: ${(reading.weight * 100).toInt()}%"
@@ -1573,8 +1615,22 @@ class OverlayService : Service() {
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
         // Hasil tetap disimpan meskipun kartu faktor sedang tidak terpasang di panel mini.
         lastStage5CReadings[name] = reading
-        factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
-        factorLabelViews[name]?.text = reading.label
+        factorValueViews[name]?.let { value ->
+            value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+            value.animate().cancel()
+            value.alpha = 0.72f
+            value.translationY = dp(2).toFloat()
+            value.animate().alpha(1f).translationY(0f).setDuration(220L).start()
+        }
+        factorProgressViews[name]?.setProgress(reading.buy.coerceIn(0, 100), true)
+        factorLabelViews[name]?.apply {
+            text = reading.label
+            setTextColor(when {
+                reading.label.contains("bull", true) -> GREEN
+                reading.label.contains("bear", true) -> RED
+                else -> MUTED
+            })
+        }
         factorDetails[name] = reading.detail
     }
 
