@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -198,11 +199,17 @@ class PerformanceAnalysisActivity : Activity() {
             wins = wins, losses = losses, cancelled = cancelled,
             pending = pending.coerceAtLeast(0), completed = completed, winRate = winRate
         )
-        addSection("BUY VS SELL", listOf(
+        val buySellLines = listOf(
             outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
-            outcomeLine("SELL", buySell.filter { it.signal == "SELL" }),
-            "Hasil BATAL dan belum tercatat tidak dimasukkan ke perhitungan win rate."
-        ))
+            outcomeLine("SELL", buySell.filter { it.signal == "SELL" })
+        )
+        addTableSection("BUY VS SELL", listOf("ARAH", "WIN", "LOSS", "WIN RATE", "SAMPEL"),
+            buySellLines.map { line ->
+                val parts = line.split(": ", limit = 2)
+                val values = Regex("""WIN (\d+) • LOSS (\d+) • win rate ([^ ]+) • sampel (\d+)""").find(parts.getOrElse(1) { "" })
+                listOf(parts[0], values?.groupValues?.get(1) ?: "0", values?.groupValues?.get(2) ?: "0",
+                    values?.groupValues?.get(3) ?: "—", values?.groupValues?.get(4) ?: "0")
+            }, "Hasil BATAL dan belum tercatat tidak dimasukkan ke perhitungan win rate.")
         val completedSignals = buySell.filter { it.outcome == "MENANG" || it.outcome == "KALAH" }
         val scoreRanges = listOf(
             "0,15–0,20" to { v: Double -> v >= 0.15 && v < 0.20 },
@@ -217,7 +224,13 @@ class PerformanceAnalysisActivity : Activity() {
             val rate = if (w + l > 0) "%.1f%%".format(Locale.US, w * 100.0 / (w + l)) else "—"
             "$label: WIN $w • LOSS $l • win rate $rate • n=${group.size}"
         } + listOf("Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
-        addSection("SCORE VS OUTCOME", scoreLines)
+        addTableSection("SCORE VS OUTCOME", listOf("RENTANG SCORE", "WIN", "LOSS", "WIN RATE", "SAMPEL"),
+            scoreLines.filter { it.contains(": WIN ") }.map { line ->
+                val label = line.substringBefore(": ")
+                val values = Regex("""WIN (\d+) • LOSS (\d+) • win rate ([^ ]+) • n=(\d+)""").find(line)
+                listOf(label, values?.groupValues?.get(1) ?: "0", values?.groupValues?.get(2) ?: "0",
+                    values?.groupValues?.get(3) ?: "—", values?.groupValues?.get(4) ?: "0")
+            }, "Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
         val factorLines = factorColumns.keys.map { name ->
             val w = completedSignals.filter { it.outcome == "MENANG" && isAligned(it, name) }
             val l = completedSignals.filter { it.outcome == "KALAH" && isAligned(it, name) }
@@ -227,13 +240,23 @@ class PerformanceAnalysisActivity : Activity() {
             val lp = if (lossTotal > 0) "%.1f%%".format(Locale.US, l.size * 100.0 / lossTotal) else "—"
             "$name: searah pada WIN $wp • searah pada LOSS $lp"
         } + listOf("Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
-        addSection("ENAM FAKTOR VS HASIL", factorLines)
+        addTableSection("ENAM FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
+            factorLines.filter { it.contains(": searah pada WIN ") }.map { line ->
+                val label = line.substringBefore(": ")
+                val values = Regex("""searah pada WIN ([^ ]+) • searah pada LOSS ([^ ]+)""").find(line)
+                listOf(label, values?.groupValues?.get(1) ?: "—", values?.groupValues?.get(2) ?: "—")
+            }, "Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
         val history = signals.asReversed().take(30).map { item ->
             val score = item.score?.let { "%+.4f".format(Locale.US, it) } ?: "—"
             val result = item.outcome.ifBlank { if (item.signal == "WAIT") "WAIT" else "MENUNGGU" }
             "${item.time}  •  ${item.signal}  •  SCORE $score  •  $result  •  ${item.market}"
         }
-        addSection("RIWAYAT TERBARU (MAKS. 30)", history.ifEmpty { listOf("Belum ada riwayat.") })
+        addTableSection("RIWAYAT TERBARU (MAKS. 30)", listOf("WAKTU", "MARKET", "SIGNAL", "SCORE", "HASIL"),
+            signals.asReversed().take(30).map { item ->
+                listOf(item.time.ifBlank { "—" }, item.market.ifBlank { "—" }, item.signal.ifBlank { "—" },
+                    item.score?.let { "%+.4f".format(Locale.US, it) } ?: "—",
+                    item.outcome.ifBlank { if (item.signal == "WAIT") "WAIT" else "MENUNGGU" })
+            }.ifEmpty { listOf(listOf("—", "—", "—", "—", "Belum ada riwayat")) })
         addSection("CATATAN DATA", listOf(
             "Data dibaca dari file lokal aplikasi dan tidak dikirim ke Stockity.",
             "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
@@ -328,6 +351,60 @@ class PerformanceAnalysisActivity : Activity() {
             if (wait > 0) addView(View(this@PerformanceAnalysisActivity).apply { setBackgroundColor(Color.rgb(101, 119, 143)) },
                 LinearLayout.LayoutParams(0, dp(9), wait.toFloat()))
         }
+
+    private fun addTableSection(title: String, headers: List<String>, rows: List<List<String>>, note: String? = null) {
+        val card = sectionCard()
+        card.addView(sectionHeading(title, "TABEL RINGKASAN"))
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            clipToPadding = false
+            addView(LinearLayout(this@PerformanceAnalysisActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                val widths = when (headers.size) {
+                    5 -> listOf(104, 62, 62, 92, 72)
+                    3 -> listOf(148, 128, 128)
+                    else -> headers.map { 100 }
+                }
+                addTableRow(headers, widths, true)
+                rows.forEachIndexed { index, row -> addTableRow(row, widths, false, index) }
+            })
+        }
+        card.addView(horizontal)
+        if (note != null) card.addView(text(note, 10, mutedColor).apply {
+            setPadding(0, dp(10), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        })
+        content.addView(card)
+    }
+
+    private fun LinearLayout.addTableRow(cells: List<String>, widths: List<Int>, header: Boolean, index: Int = 0) {
+        val row = LinearLayout(this@PerformanceAnalysisActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(when {
+                header -> Color.rgb(13, 91, 112)
+                index % 2 == 0 -> Color.rgb(31, 48, 70)
+                else -> Color.rgb(25, 40, 60)
+            })
+        }
+        cells.forEachIndexed { column, value ->
+            val cell = TextView(this@PerformanceAnalysisActivity).apply {
+                text = value
+                textSize = if (header) 9f else 11f
+                setTextColor(when {
+                    header -> Color.WHITE
+                    value.equals("BUY", true) || value == "MENANG" -> greenColor
+                    value.equals("SELL", true) || value == "KALAH" -> redColor
+                    else -> Color.rgb(226, 234, 243)
+                })
+                if (header) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = if (column == 0) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+                setPadding(dp(9), dp(11), dp(9), dp(11))
+                maxLines = 2
+            }
+            row.addView(cell, LinearLayout.LayoutParams(dp(widths.getOrElse(column) { 100 }), -2))
+        }
+        addView(row, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(1) })
+    }
 
     private fun addSection(title: String, lines: List<String>) {
         val card = sectionCard()
