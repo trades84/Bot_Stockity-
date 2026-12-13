@@ -1,0 +1,63 @@
+name: Factor Lock Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  enforce-factor-lock:
+    name: Enforce approved factor unlock
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request base and head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject protected factor changes unless explicitly unlocked
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          protected=0
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          printf '%s\n' "$changed"
+          protected_paths=(
+            "app/src/main/java/com/trades84/botstockity/MarketAnalysis.kt"
+            "app/src/main/java/com/trades84/botstockity/Stage5BAnalysis.kt"
+            "app/src/main/java/com/trades84/botstockity/Stage5CAnalysis.kt"
+            "app/src/main/java/com/trades84/botstockity/Stage6Engine.kt"
+            "app/src/test/java/com/trades84/botstockity/MarketAnalysisTest.kt"
+            "app/src/test/java/com/trades84/botstockity/Stage5BAnalysisTest.kt"
+            "app/src/test/java/com/trades84/botstockity/Stage5CAnalysisTest.kt"
+            "app/src/test/java/com/trades84/botstockity/Stage6EngineTest.kt"
+            "app/src/test/java/com/trades84/botstockity/Stage5DSymmetryTest.kt"
+            "app/src/test/java/com/trades84/botstockity/Stage5DReplayAuditTest.kt"
+          )
+          while IFS= read -r path; do
+            for protected_path in "${protected_paths[@]}"; do
+              if [[ "$path" == "$protected_path" ]]; then
+                echo "::notice::Protected factor path changed: $path"
+                protected=1
+                break
+              fi
+            done
+          done <<< "$changed"
+
+          if [[ "$protected" -eq 1 && "$PR_TITLE" != *"[FACTOR-UNLOCKED]"* ]]; then
+            echo "::error::FACTOR LOCK is active. Obtain explicit user approval for the exact factor scope and add [FACTOR-UNLOCKED] to this PR title."
+            exit 1
+          fi
+
+          if [[ "$protected" -eq 1 ]]; then
+            echo "Unlock marker found. This does not replace explicit user approval or manual review."
+          else
+            echo "No protected factor files changed. FACTOR LOCK remains active."
+          fi
