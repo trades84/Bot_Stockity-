@@ -124,6 +124,7 @@ class OverlayService : Service() {
     private var pendingEntryStartWallAt = 0L
     private var pendingExpiryWallAt = 0L
     private var pendingManualReady = false
+    private var pendingManualOnly = false
     private var pendingOutcomeRecorded = false
     private val pendingOutcomePrefs by lazy { getSharedPreferences("pending_signal_outcome", MODE_PRIVATE) }
     private var lastOutcomeDisplay = ""
@@ -2534,6 +2535,7 @@ class OverlayService : Service() {
             .putLong("entry_start_wall", pendingEntryStartWallAt)
             .putLong("expiry_wall", pendingExpiryWallAt)
             .putBoolean("manual_ready", pendingManualReady)
+            .putBoolean("manual_only", pendingManualOnly)
             .commit()
     }
 
@@ -2558,8 +2560,9 @@ class OverlayService : Service() {
         } else nowElapsed
         // Setelah layanan dimulai ulang melewati waktu EXP, harga saat ini bukan
         // bukti harga tepat pada expiry. Minta konfirmasi manual, jangan menebak.
-        pendingManualReady = pendingOutcomePrefs.getBoolean("manual_ready", false) ||
-            pendingExpiryWallAt <= nowWall
+        pendingManualOnly = pendingOutcomePrefs.getBoolean("manual_only", false) ||
+            pendingExpiryWallAt <= nowWall || pendingEntryPrice == null
+        pendingManualReady = pendingOutcomePrefs.getBoolean("manual_ready", false) || pendingManualOnly
         pendingOutcomeRecorded = false
         Log.i("BotStockityOutcome", "Pulihkan sinyal tertunda scanId=$pendingScanId signal=$pendingSignal expiryWall=$pendingExpiryWallAt manual=$pendingManualReady")
     }
@@ -2574,6 +2577,7 @@ class OverlayService : Service() {
         pendingExpiryAt = 0L
         pendingEntryStartWallAt = 0L
         pendingExpiryWallAt = 0L
+        pendingManualOnly = false
         pendingOutcomeRecorded = false
     }
 
@@ -2590,7 +2594,10 @@ class OverlayService : Service() {
         if (pendingExpiryAt <= 0L) return
         if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
         pendingManualReady = true
+        val elapsedAfterExpiry = SystemClock.elapsedRealtime() - pendingExpiryAt
+        if (elapsedAfterExpiry > 5000L || pendingEntryPrice == null) pendingManualOnly = true
         persistPendingSignal()
+        if (pendingManualOnly) return
         val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
         val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
         val entry = pendingEntryPrice
@@ -2613,7 +2620,7 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
-            pendingEntryPrice?.toString() ?: "", outcome, mode, expiryPrice?.toString() ?: ""
+            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
