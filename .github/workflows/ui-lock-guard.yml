@@ -30,12 +30,14 @@ jobs:
           changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
           printf '%s\n' "$changed"
           while IFS= read -r path; do
-            case "$path" in
-              app/src/main/java/com/trades84/botstockity/OverlayService.kt|              app/src/main/java/com/trades84/botstockity/MainActivity.kt|              app/src/main/java/com/trades84/botstockity/PerformanceAnalysisActivity.kt|              app/src/main/java/com/trades84/botstockity/MiniChipRules.kt|              app/src/main/res/*)
-                echo "::notice::Protected UI path changed: $path"
-                protected=1
-                ;;
-            esac
+            if [[ "$path" == "app/src/main/java/com/trades84/botstockity/OverlayService.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/MainActivity.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/PerformanceAnalysisActivity.kt" ]] ||
+               [[ "$path" == "app/src/main/java/com/trades84/botstockity/MiniChipRules.kt" ]] ||
+               [[ "$path" == app/src/main/res/* ]]; then
+              echo "::notice::Protected UI path changed: $path"
+              protected=1
+            fi
           done <<< "$changed"
 
           if [[ "$protected" -eq 1 && "$PR_TITLE" != *"[UI-UNLOCKED]"* ]]; then
