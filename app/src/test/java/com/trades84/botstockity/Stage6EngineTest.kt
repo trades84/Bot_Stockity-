@@ -52,6 +52,27 @@ class Stage6EngineTest {
         assertTrue(r.waitReason.contains("ambang"))
     }
 
+    @Test fun configurableDifferenceUsesTenPointThresholdWithoutChangingDefault() {
+        val balancedBuy = List(6) { 0.1 }
+        val defaultResult = Stage6Engine.evaluate(balancedBuy, true, 30)
+        val tenPointResult = Stage6Engine.evaluate(balancedBuy, true, 30, minimumDifferencePoints = 10)
+        val tenPointSell = Stage6Engine.evaluate(List(6) { -0.1 }, true, 30, minimumDifferencePoints = 10)
+
+        assertEquals("WAIT", defaultResult.signal)
+        assertEquals(10.0, tenPointResult.difference, 1e-12)
+        assertEquals("BUY", tenPointResult.signal)
+        assertEquals("SELL", tenPointSell.signal)
+    }
+
+    @Test fun configurableDifferenceMustStayWithinOneToFiftyPoints() {
+        try {
+            Stage6Engine.evaluate(List(6) { 0.1 }, true, 30, minimumDifferencePoints = 0)
+            throw AssertionError("Nilai di luar rentang harus ditolak")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
     @Test fun waitWhenFewerThanFourFactorsAgree() {
         val onlyThreeBuy = listOf(1.0, 1.0, 1.0, -0.01, -0.01, -0.01)
         val r = Stage6Engine.evaluate(onlyThreeBuy, true, 30)
