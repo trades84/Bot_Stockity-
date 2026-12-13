@@ -784,35 +784,37 @@ class OverlayService : Service() {
                 setStroke(dp(1), Color.rgb(48, 91, 119))
             }
             root.setPadding(dp(11), dp(6), dp(11), dp(6))
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
+            val infoRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 includeFontPadding = false
                 letterSpacing = 0.015f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
-            root.addView(compactInfoTextView, LinearLayout.LayoutParams(-1, dp(18)))
-            val detailRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
+            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(18), 1f))
+            compactCountdownTextView = text(compactCountdownLabel().let { if (it == "AUTO SCAN OFF") "OFF" else it.substringAfter("•").trim() }, 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            detailRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(0, -1, 1f))
-            compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                setPadding(dp(5), 0, 0, 0)
+            }
+            infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
+            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(18)))
+            compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(dp(6), 0, 0, 0)
             }
-            detailRow.addView(compactSignalTextView, LinearLayout.LayoutParams(0, -1, 1f))
-            root.addView(detailRow, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                topMargin = dp(1)
+            })
             root.isClickable = true
             var downX = 0f
             var downY = 0f
@@ -884,7 +886,7 @@ class OverlayService : Service() {
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(76),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -1455,11 +1457,11 @@ class OverlayService : Service() {
         if (mode == "OFF") return "AUTO SCAN OFF"
         if (!marketActive || !hasFreshMarketRead()) return "$mode • menunggu market aktif"
         val remaining = phoneCycleRemainingSeconds(if (mode == "M5") 300 else 60)
-        return "$mode • ${formatTimer(remaining)}"
+        return formatTimer(remaining)
     }
     private fun refreshCompactBar() {
         val countdown = compactCountdownLabel()
-        compactCountdownTextView?.text = countdown
+        compactCountdownTextView?.text = if (countdown == "AUTO SCAN OFF") "OFF" else countdown.substringAfter("•").trim()
         lastRenderedCountdown = countdown
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
