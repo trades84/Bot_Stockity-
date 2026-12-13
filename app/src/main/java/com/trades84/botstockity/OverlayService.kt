@@ -934,29 +934,168 @@ class OverlayService : Service() {
         val metrics = resources.displayMetrics
         val density = metrics.density
         val available = root.height
-        val content = if (expanded && root is LinearLayout && root.childCount > 1) {
+        val contentHeight = if (expanded && root is LinearLayout && root.childCount > 1) {
             (root.getChildAt(1) as? View)?.height ?: 0
         } else 0
 
+        val panelColor = Color.rgb(22, 34, 52)
+        val panelStroke = Color.rgb(48, 70, 94)
+        val textPrimary = Color.rgb(235, 242, 250)
+        val textMuted = Color.rgb(155, 172, 193)
+        val cyan = Color.rgb(47, 205, 220)
+        val green = Color.rgb(48, 211, 151)
+        val red = Color.rgb(255, 101, 117)
+        val amber = Color.rgb(255, 190, 92)
+
+        fun label(value: String, size: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply {
+                text = value
+                textSize = size
+                setTextColor(color)
+                if (bold) typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                includeFontPadding = false
+            }
+
+        fun card(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = GradientDrawable().apply {
+                setColor(panelColor)
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), panelStroke)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+        }
+
+        fun addHeading(parent: LinearLayout, title: String, subtitle: String? = null) {
+            parent.addView(label(title, 12f, cyan, true))
+            if (subtitle != null) parent.addView(label(subtitle, 10f, textMuted).apply {
+                setPadding(0, dp(4), 0, 0)
+            })
+        }
+
+        fun addMetric(parent: LinearLayout, title: String, value: String, color: Int) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(8), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(29, 46, 68))
+                    cornerRadius = dp(10).toFloat()
+                }
+                addView(label(value, 19f, color, true))
+                addView(label(title, 9f, textMuted, true).apply { setPadding(0, dp(4), 0, 0) })
+            }
+            parent.addView(tile, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+
+        val scrollContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+
+        val statusCard = card()
+        addHeading(statusCard, "STATUS SCAN", "Ringkasan aktivitas terakhir")
+        val scanText = label(lastScanDebug.ifBlank { "SCAN belum dijalankan" }, 12f, textPrimary)
+        scanText.setPadding(0, dp(10), 0, dp(5))
+        scanText.setLineSpacing(dp(3).toFloat(), 1f)
+        statusCard.addView(scanText)
+        val fileText = label("Lokasi file terakhir\n$lastCaptureFile", 11f, textMuted)
+        fileText.setPadding(0, dp(7), 0, 0)
+        statusCard.addView(fileText)
+        scrollContent.addView(statusCard)
+
+        val deviceCard = card()
+        addHeading(deviceCard, "INFORMASI PERANGKAT", "Dimensi layar dan ruang panel")
+        val deviceRows = listOf(
+            "Resolusi layar" to "${metrics.widthPixels} × ${metrics.heightPixels} px",
+            "Density" to "%.2f".format(Locale.US, density),
+            "Tinggi tersedia" to "$available px  •  ${(available / density).toInt()} dp",
+            "Tinggi konten" to "$contentHeight px  •  ${(contentHeight / density).toInt()} dp"
+        )
+        deviceRows.forEachIndexed { index, pair ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+                addView(label(pair.first, 11f, textMuted), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label(pair.second, 11f, textPrimary, true))
+            }
+            deviceCard.addView(row)
+            if (index < deviceRows.lastIndex) deviceCard.addView(View(this).apply {
+                setBackgroundColor(Color.rgb(43, 59, 78))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        scrollContent.addView(deviceCard)
+
+        val auditLines = layoutAuditSummary.lineSequence().toList()
+        val auditSummary = auditLines.firstOrNull().orEmpty()
+        val factorFindings = auditLines.filter { it.startsWith("factor_tile:") }
+        val signalFindings = auditLines.filter { it.startsWith("signal_cell:") }
+        val failures = (factorFindings + signalFindings).count { it.endsWith("GAGAL") }
+        val auditCard = card()
+        addHeading(auditCard, "HASIL AUDIT LAYOUT", "Pemeriksaan keterbacaan elemen tampilan")
+        if (auditSummary.isNotBlank()) {
+            auditCard.addView(label(auditSummary, 11f, textPrimary).apply {
+                setPadding(0, dp(8), 0, dp(10))
+            })
+        }
+        val metricRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        addMetric(metricRow, "FAKTOR", "${factorFindings.size}/6", if (factorFindings.size >= 6) green else amber)
+        addMetric(metricRow, "SEL SINYAL", "${signalFindings.size}/6", if (signalFindings.size >= 6) green else amber)
+        addMetric(metricRow, "GAGAL", failures.toString(), if (failures == 0) green else red)
+        auditCard.addView(metricRow)
+
+        fun addFindingGroup(title: String, findings: List<String>) {
+            if (findings.isEmpty()) return
+            val groupTitle = label(title, 10f, textMuted, true).apply {
+                setPadding(0, dp(12), 0, dp(5))
+            }
+            auditCard.addView(groupTitle)
+            findings.forEach { finding ->
+                val passed = finding.endsWith("LULUS")
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(9), dp(8), dp(9), dp(8))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(29, 46, 68))
+                        cornerRadius = dp(8).toFloat()
+                    }
+                }
+                val detail = label(finding.substringAfter(": "), 10f, textPrimary)
+                detail.setLineSpacing(dp(2).toFloat(), 1f)
+                row.addView(detail, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(label(if (passed) "LULUS" else "GAGAL", 9f, if (passed) green else red, true).apply {
+                    setPadding(dp(7), 0, 0, 0)
+                })
+                auditCard.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+            }
+        }
+        addFindingGroup("SIGNAL CELL", signalFindings)
+        addFindingGroup("FACTOR TILE", factorFindings)
+        scrollContent.addView(auditCard)
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(scrollContent)
+        }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Debug SCAN")
-            .setMessage(
-                "$lastScanDebug\nLokasi file terakhir: $lastCaptureFile\n\n" +
-                    "Layar: ${metrics.widthPixels} × ${metrics.heightPixels} px\n" +
-                    "Density: ${"%.2f".format(density)}\n" +
-                    "Tinggi tersedia: $available px (${(available / density).toInt()} dp)\n" +
-                    "Tinggi konten: $content px (${(content / density).toInt()} dp)\n\n" +
-                    layoutAuditSummary
-            )
+            .setTitle("DEBUG SCAN")
+            .setView(scroll)
             .setNeutralButton("Simpan data candle", null)
             .setNegativeButton("Reset statistik", null)
             .setPositiveButton("Tutup", null)
             .create()
 
-        // Dialog harus menjadi jendela overlay tersendiri karena panel induk
-        // memakai FLAG_NOT_FOCUSABLE.
+        // Dialog memakai jendela overlay tersendiri karena panel induk tidak fokus.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
+        dialog.window?.setLayout(
+            (metrics.widthPixels * 0.92f).toInt(),
+            (metrics.heightPixels * 0.84f).toInt()
+        )
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
             resetCumulativeStats()
             dialog.dismiss()
