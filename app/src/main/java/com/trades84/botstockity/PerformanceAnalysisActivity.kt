@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -35,6 +36,9 @@ class PerformanceAnalysisActivity : Activity() {
     private val cardColor = Color.rgb(22, 34, 52)
     private val accentColor = Color.rgb(35, 205, 220)
     private val mutedColor = Color.rgb(155, 170, 190)
+    private val greenColor = Color.rgb(48, 211, 151)
+    private val redColor = Color.rgb(255, 101, 117)
+    private val surfaceColor = Color.rgb(29, 45, 67)
     private lateinit var content: LinearLayout
     private val factorColumns = linkedMapOf(
         "Trend" to "trend",
@@ -49,18 +53,21 @@ class PerformanceAnalysisActivity : Activity() {
         super.onCreate(savedInstanceState)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(24))
+            setPadding(dp(18), dp(18), dp(18), dp(28))
             setBackgroundColor(backgroundColor)
         }
-        body.addView(text("ANALISIS PERFORMA", 23, accentColor, true))
+        body.addView(text("ANALISIS PERFORMA", 25, accentColor, true).apply {
+            letterSpacing = 0.015f
+            setPadding(dp(2), dp(4), dp(2), dp(2))
+        })
         body.addView(text(
-            "Laporan read-only dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
+            "Dashboard evaluasi hasil SCAN  •  READ ONLY\\nLaporan lokal dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
             12, mutedColor
-        ))
+        ).apply { setPadding(dp(2), dp(4), dp(2), dp(12)) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(actionButton("MUAT ULANG") { render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        actions.addView(actionButton("EKSPOR LAPORAN") { exportReport() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            marginStart = dp(8)
+        actions.addView(actionButton("↻  MUAT ULANG") { render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(actionButton("↓  EKSPOR CSV") { exportReport() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(9)
         })
         body.addView(actions)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -183,14 +190,14 @@ class PerformanceAnalysisActivity : Activity() {
         val completed = wins + losses
         val pending = buySell.size - completed - cancelled
         val winRate = if (completed > 0) wins * 100.0 / completed else null
-        addSection("RINGKASAN", listOf(
-            "Total SCAN: ${signals.size}",
-            "BUY: ${signals.count { it.signal == "BUY" }}   •   SELL: ${signals.count { it.signal == "SELL" }}   •   WAIT: ${signals.count { it.signal == "WAIT" }}",
-            "MENANG: $wins   •   KALAH: $losses   •   BATAL: $cancelled",
-            "Belum ada hasil: ${pending.coerceAtLeast(0)}",
-            "Win rate (hanya MENANG/(MENANG+KALAH)): ${winRate?.let { "%.2f%%".format(Locale.US, it) } ?: "belum tersedia"}",
-            "Sampel hasil selesai: $completed"
-        ))
+        addSummarySection(
+            totalScans = signals.size, totalSignals = buySell.size,
+            buy = signals.count { it.signal == "BUY" },
+            sell = signals.count { it.signal == "SELL" },
+            wait = signals.count { it.signal == "WAIT" },
+            wins = wins, losses = losses, cancelled = cancelled,
+            pending = pending.coerceAtLeast(0), completed = completed, winRate = winRate
+        )
         addSection("BUY VS SELL", listOf(
             outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
             outcomeLine("SELL", buySell.filter { it.signal == "SELL" }),
@@ -248,18 +255,97 @@ class PerformanceAnalysisActivity : Activity() {
         return if (signal.signal == "BUY") value > 0.0 else if (signal.signal == "SELL") value < 0.0 else false
     }
 
-    private fun addSection(title: String, lines: List<String>) {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-            background = GradientDrawable().apply {
-                setColor(cardColor)
-                cornerRadius = dp(13).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+    private fun addSummarySection(totalScans: Int, totalSignals: Int, buy: Int, sell: Int, wait: Int,
+        wins: Int, losses: Int, cancelled: Int, pending: Int, completed: Int, winRate: Double?) {
+        val card = sectionCard()
+        card.addView(sectionHeading("RINGKASAN", "STATISTIK UTAMA"))
+        val first = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        first.addView(metricTile("TOTAL SCAN", totalScans.toString(), Color.WHITE), weightedMetric())
+        first.addView(metricTile("TOTAL SINYAL", totalSignals.toString(), accentColor), weightedMetric().apply { marginStart = dp(8) })
+        val second = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        second.addView(metricTile("BUY", buy.toString(), greenColor), weightedMetric())
+        second.addView(metricTile("SELL", sell.toString(), redColor), weightedMetric().apply { marginStart = dp(8) })
+        card.addView(first)
+        card.addView(second, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        card.addView(text("DISTRIBUSI HASIL SCAN", 10, mutedColor, true).apply { setPadding(0, dp(14), 0, dp(5)) })
+        card.addView(distributionBar(buy, sell, wait))
+        val legend = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        legend.addView(text("BUY $buy", 10, greenColor), LinearLayout.LayoutParams(0, -2, 1f))
+        legend.addView(text("SELL $sell", 10, redColor), LinearLayout.LayoutParams(0, -2, 1f))
+        legend.addView(text("WAIT $wait", 10, mutedColor).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(legend)
+        card.addView(View(this).apply { setBackgroundColor(Color.rgb(48, 64, 86)) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12); bottomMargin = dp(8) })
+        card.addView(text("MENANG  $wins     •     KALAH  $losses     •     BATAL  $cancelled", 12, Color.WHITE, true))
+        card.addView(text("Belum ada hasil: $pending     •     Sampel hasil selesai: $completed", 11, mutedColor))
+        card.addView(text("WIN RATE", 10, mutedColor, true).apply { setPadding(0, dp(10), 0, 0) })
+        card.addView(text(winRate?.let { "%.2f%%".format(Locale.US, it) } ?: "Belum tersedia",
+            22, if (winRate == null) mutedColor else greenColor, true))
+        card.addView(text("Perhitungan hanya MENANG / (MENANG + KALAH). BATAL dan hasil belum tercatat tidak dihitung.",
+            10, mutedColor))
+        content.addView(card)
+    }
+
+    private fun sectionCard() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(15), dp(16), dp(16))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(25, 40, 61), cardColor)).apply {
+            cornerRadius = dp(17).toFloat()
+            setStroke(dp(1), Color.argb(45, 115, 155, 190))
         }
-        card.addView(text(title, 13, accentColor, true))
-        lines.forEach { card.addView(text(it, 12, Color.WHITE)) }
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(13) }
+    }
+
+    private fun sectionHeading(title: String, subtitle: String? = null): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 14, accentColor, true).apply { letterSpacing = 0.015f; setPadding(0, 0, 0, dp(2)) })
+            if (subtitle != null) addView(text(subtitle, 9, mutedColor, true))
+            addView(View(this@PerformanceAnalysisActivity).apply { setBackgroundColor(Color.argb(100, 35, 205, 220)) },
+                LinearLayout.LayoutParams(dp(34), dp(2)).apply { topMargin = dp(8); bottomMargin = dp(8) })
+        }
+
+    private fun metricTile(label: String, value: String, color: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(11), dp(9), dp(8), dp(9))
+        background = GradientDrawable().apply { setColor(surfaceColor); cornerRadius = dp(11).toFloat() }
+        addView(text(label, 9, mutedColor, true))
+        addView(text(value, 23, color, true).apply { setPadding(0, dp(2), 0, 0) })
+    }
+
+    private fun weightedMetric() = LinearLayout.LayoutParams(0, -2, 1f)
+
+    private fun distributionBar(buy: Int, sell: Int, wait: Int): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = GradientDrawable().apply { setColor(Color.rgb(54, 69, 88)); cornerRadius = dp(5).toFloat() }
+            clipToOutline = true
+            if (buy > 0) addView(View(this@PerformanceAnalysisActivity).apply { setBackgroundColor(greenColor) },
+                LinearLayout.LayoutParams(0, dp(9), buy.toFloat()))
+            if (sell > 0) addView(View(this@PerformanceAnalysisActivity).apply { setBackgroundColor(redColor) },
+                LinearLayout.LayoutParams(0, dp(9), sell.toFloat()))
+            if (wait > 0) addView(View(this@PerformanceAnalysisActivity).apply { setBackgroundColor(Color.rgb(101, 119, 143)) },
+                LinearLayout.LayoutParams(0, dp(9), wait.toFloat()))
+        }
+
+    private fun addSection(title: String, lines: List<String>) {
+        val card = sectionCard()
+        card.addView(sectionHeading(title))
+        lines.forEachIndexed { index, line ->
+            val color = when {
+                line.startsWith("BUY:") -> greenColor
+                line.startsWith("SELL:") -> redColor
+                else -> Color.rgb(226, 234, 243)
+            }
+            card.addView(text(line, 12, color).apply {
+                setPadding(0, dp(6), 0, dp(6))
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+            if (index < lines.lastIndex) card.addView(View(this).apply {
+                setBackgroundColor(Color.argb(30, 150, 175, 205))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
         content.addView(card)
     }
 
@@ -307,9 +393,10 @@ class PerformanceAnalysisActivity : Activity() {
         textSize = 11f
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = GradientDrawable().apply {
-            setColor(Color.rgb(0, 115, 145))
-            cornerRadius = dp(10).toFloat()
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.rgb(0, 137, 164), Color.rgb(0, 103, 132))).apply {
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.argb(45, 100, 225, 235))
         }
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(-1, dp(48))
