@@ -1081,12 +1081,58 @@ class OverlayService : Service() {
             isFillViewport = false
             addView(scrollContent)
         }
+
+        // Footer dibuat sebagai satu baris tetap di luar area scroll agar
+        // ketiga tombol selalu sejajar pada semua ukuran layar.
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 28, 44))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        fun footerButton(title: String, fill: Int, foreground: Int): Button =
+            Button(this).apply {
+                text = title
+                textSize = 11f
+                isAllCaps = false
+                setTextColor(foreground)
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                setPadding(dp(4), 0, dp(4), 0)
+                background = GradientDrawable().apply {
+                    setColor(fill)
+                    cornerRadius = dp(10).toFloat()
+                    setStroke(dp(1), Color.argb(65, 170, 195, 220))
+                }
+                stateListAnimator = null
+            }
+
+        val saveButton = footerButton("Simpan Data", Color.rgb(35, 56, 78), textPrimary)
+        val resetButton = footerButton("Reset Statistik", Color.rgb(74, 42, 52), red)
+        val closeButton = footerButton("Tutup", Color.rgb(13, 126, 151), Color.WHITE)
+        val buttonGap = dp(7)
+        footer.addView(saveButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            marginEnd = buttonGap
+        })
+        footer.addView(resetButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            marginEnd = buttonGap
+        })
+        footer.addView(closeButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(View(this@OverlayService).apply {
+                setBackgroundColor(Color.rgb(43, 59, 78))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+            addView(footer, LinearLayout.LayoutParams(-1, -2))
+        }
+
         val dialog = AlertDialog.Builder(this)
             .setTitle("DEBUG SCAN")
-            .setView(scroll)
-            .setNeutralButton("Simpan data candle", null)
-            .setNegativeButton("Reset statistik", null)
-            .setPositiveButton("Tutup", null)
+            .setView(dialogContent)
             .create()
 
         // Dialog memakai jendela overlay tersendiri karena panel induk tidak fokus.
@@ -1096,12 +1142,7 @@ class OverlayService : Service() {
             (metrics.widthPixels * 0.92f).toInt(),
             (metrics.heightPixels * 0.84f).toInt()
         )
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
-            resetCumulativeStats()
-            dialog.dismiss()
-            showDebugScanDialog(root)
-        }
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+        saveButton.setOnClickListener {
             val saved = saveLastScanCandlesJson()
             val resultDialog = AlertDialog.Builder(this)
                 .setMessage(saved)
@@ -1109,6 +1150,14 @@ class OverlayService : Service() {
                 .create()
             resultDialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
             resultDialog.show()
+        }
+        resetButton.setOnClickListener {
+            resetCumulativeStats()
+            dialog.dismiss()
+            showDebugScanDialog(root)
+        }
+        closeButton.setOnClickListener {
+            dialog.dismiss()
         }
     }
 
