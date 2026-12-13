@@ -110,7 +110,7 @@ class MarketAnalysisTest {
             MarketAnalysis.Config(phoneCandleAgeSeconds = 50, sidewaysFilterEnabled = false))
         assertTrue("ON tetap menolak kondisi sideways", enabled.filterReason == "Pasar sideways")
         assertTrue("OFF melewati alasan sideways saja", disabled.filterReason != "Pasar sideways")
-        assertTrue("Filter volatilitas lain tetap aktif", disabled.filterReason == "Volatilitas terlalu rendah")
+        assertTrue("Saat hanya sideways yang menahan, OFF meloloskan filter", disabled.filterPassed && disabled.filterReason == "Lolos")
     }
 
     @Test fun temporaryCandleUsesAgeRuleAndUnknownTimerIsNotGuessed() {
