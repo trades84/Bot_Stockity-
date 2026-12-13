@@ -185,19 +185,31 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
-        val wins = buySell.count { it.outcome == "MENANG" }
-        val losses = buySell.count { it.outcome == "KALAH" }
-        val cancelled = buySell.count { it.outcome == "BATAL" }
+        val signalPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+        val legacyMarkets = signalPrefs.getStringSet("markets", emptySet()).orEmpty()
+        val legacyWins = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:win", 0) }
+        val legacyLosses = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:loss", 0) }
+        val legacyCancelled = legacyMarkets.sumOf { signalPrefs.getInt("market:$it:cancel", 0) }
+        val csvBuy = signals.count { it.signal == "BUY" }
+        val csvSell = signals.count { it.signal == "SELL" }
+        val csvWait = signals.count { it.signal == "WAIT" }
+        val totalBuy = maxOf(csvBuy, signalPrefs.getInt("global:BUY", 0))
+        val totalSell = maxOf(csvSell, signalPrefs.getInt("global:SELL", 0))
+        val totalWait = maxOf(csvWait, signalPrefs.getInt("global:WAIT", 0))
+        val totalSignals = maxOf(buySell.size, totalBuy + totalSell)
+        // Gunakan kebijakan rekonsiliasi yang sama dengan Dashboard Beranda:
+        // ambil angka terbesar antara pasangan hasil CSV dan akumulasi lama.
+        val wins = maxOf(buySell.count { it.outcome == "MENANG" }, legacyWins)
+        val losses = maxOf(buySell.count { it.outcome == "KALAH" }, legacyLosses)
+        val cancelled = maxOf(buySell.count { it.outcome == "BATAL" }, legacyCancelled)
         val completed = wins + losses
-        val pending = buySell.size - completed - cancelled
+        val pending = (totalSignals - completed - cancelled).coerceAtLeast(0)
         val winRate = if (completed > 0) wins * 100.0 / completed else null
         addSummarySection(
-            totalScans = signals.size, totalSignals = buySell.size,
-            buy = signals.count { it.signal == "BUY" },
-            sell = signals.count { it.signal == "SELL" },
-            wait = signals.count { it.signal == "WAIT" },
+            totalScans = maxOf(signals.size, totalBuy + totalSell + totalWait), totalSignals = totalSignals,
+            buy = totalBuy, sell = totalSell, wait = totalWait,
             wins = wins, losses = losses, cancelled = cancelled,
-            pending = pending.coerceAtLeast(0), completed = completed, winRate = winRate
+            pending = pending, completed = completed, winRate = winRate
         )
         val buySellLines = listOf(
             outcomeLine("BUY", buySell.filter { it.signal == "BUY" }),
