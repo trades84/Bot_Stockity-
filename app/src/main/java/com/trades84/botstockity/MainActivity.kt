@@ -536,6 +536,8 @@ class MainActivity : Activity() {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 // Masuk ke tab Stockity Browser internal terlebih dahulu.
                 // WebView persisten akan dipakai pembaca DOM/OCR yang sama.
+                getSharedPreferences(InternalOverlayService.PREFS_HOST, MODE_PRIVATE)
+                    .edit().putBoolean(InternalOverlayService.KEY_PANEL_ENABLED, true).apply()
                 bottomNavigation?.getChildAt(1)?.performClick()
                 startService(Intent(this@MainActivity, InternalOverlayService::class.java)
                     .putExtra("open_stockity_internal", true)
@@ -626,6 +628,7 @@ class MainActivity : Activity() {
         fun showPage(index: Int) {
             currentPage = index
             val inStockity = index == 1
+            updateInternalPanelHostVisibility(inStockity)
             scroll.visibility = if (inStockity) View.GONE else View.VISIBLE
             browserHost.visibility = if (inStockity) View.VISIBLE else View.GONE
             if (inStockity) {
@@ -820,14 +823,23 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun updateInternalPanelHostVisibility(visible: Boolean) {
+        if (!InternalOverlayService.isRunning) return
+        startService(Intent(this, InternalOverlayService::class.java)
+            .setAction(InternalOverlayService.ACTION_SET_HOST_VISIBLE)
+            .putExtra(InternalOverlayService.EXTRA_HOST_VISIBLE, visible))
+    }
+
     override fun onResume() {
         super.onResume()
         stockityWebView?.let { webView ->
             InternalWebViewCapture.attach(this, webView, bottomNavigation)
         }
+        updateInternalPanelHostVisibility(currentPage == 1)
     }
 
     override fun onPause() {
+        updateInternalPanelHostVisibility(false)
         InternalWebViewCapture.detach(this)
         saveStockityWebViewState()
         super.onPause()
