@@ -43,37 +43,37 @@ jobs:
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.457"
-          APP_VERSION_CODE: "457"
+          APP_VERSION: "0.1.458"
+          APP_VERSION_CODE: "458"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
-          APP_VERSION: "0.1.457"
-          APP_VERSION_CODE: "457"
+          APP_VERSION: "0.1.458"
+          APP_VERSION_CODE: "458"
           STORE_FILE: ${{ runner.temp }}/release-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.457-release.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.458-release.apk
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.457-release.apk
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.458-release.apk
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.457-release
-          path: Bot-Stockity-0.1.457-release.apk
+          name: Bot-Stockity-0.1.458-release
+          path: Bot-Stockity-0.1.458-release.apk
           if-no-files-found: error
       - name: Publish official GitHub Release for updater
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.457
+          tag_name: v0.1.458
           target_commitish: fix-internal-market-freshness-ocr
-          name: Bot Stockity v0.1.457
+          name: Bot Stockity v0.1.458
           body: |
             Pembaruan mode INTERNAL:
             - Menyatukan status data market valid dan waktu pembacaan terakhir.
@@ -88,6 +88,7 @@ jobs:
             - Dialog Auto Scan menyediakan pengaturan detik pemicu terpisah untuk M1 dan M5 (default 40 detik sebelum candle baru).
             - Sinyal BUY/SELL dan seluruh faktor dikunci sampai EXP 60 detik selesai; setelah EXP Auto Scan dapat berjalan lagi pada detik pemicu terpilih.
             - Panel floating internal hanya terlihat saat tab Stockity Browser aktif; disembunyikan saat berpindah tab atau aplikasi kehilangan fokus, lalu tampil kembali saat kembali ke Stockity.
+            - Statistik Sinyal menampilkan total sinyal valid (BUY+SELL), WIN, LOSS, dan WIN RATE global dari catatan SCAN/OUTCOME; WAIT dan belum dikonfirmasi tidak dihitung sebagai hasil.
             - Tidak mengubah mode eksternal, formula, bobot, atau keputusan sinyal.
-          files: Bot-Stockity-0.1.457-release.apk
+          files: Bot-Stockity-0.1.458-release.apk
           make_latest: true
