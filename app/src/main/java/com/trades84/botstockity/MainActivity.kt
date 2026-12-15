@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentPage != 1) return
             stockityWebView?.let { stockityWebViewReader.read(it) }
-            stockityReaderHandler.postDelayed(this, 2000L)
+            stockityReaderHandler.postDelayed(this, 1000L)
         }
     }
 
@@ -745,13 +745,24 @@ class MainActivity : Activity() {
         webView.settings.displayZoomControls = false
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                stockityReaderHandler.removeCallbacks(stockityReadLoop)
+                super.onPageStarted(view, url, favicon)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
                 getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
+                if (currentPage == 1) {
+                    stockityReaderHandler.removeCallbacks(stockityReadLoop)
+                    stockityReaderHandler.post(stockityReadLoop)
+                }
             }
         }
-        stockityWebViewReader.attach(webView)
         webView.webChromeClient = WebChromeClient()
         val saved = getSharedPreferences("stockity_browser", MODE_PRIVATE).getString("web_state", null)
         var restored = false
@@ -804,13 +815,23 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onResume() {
+        super.onResume()
+        stockityWebView?.let { webView ->
+            InternalWebViewCapture.attach(this, webView, bottomNavigation)
+        }
+    }
+
     override fun onPause() {
+        InternalWebViewCapture.detach(this)
         saveStockityWebViewState()
         super.onPause()
     }
 
     override fun onDestroy() {
         stockityReaderHandler.removeCallbacks(stockityReadLoop)
+        InternalWebViewCapture.detach(this)
+        stockityWebViewReader.close()
         stockityWebView?.apply { stopLoading(); removeAllViews(); destroy() }
         stockityWebView = null
         super.onDestroy()
