@@ -2859,6 +2859,68 @@ class InternalOverlayService : Service() {
             content.addView(pendingCard)
         }
 
+        val autoScanCard = panel()
+        autoScanCard.addView(heading("AUTO SCAN"))
+        autoScanCard.addView(text(
+            "Pilih satu timeframe. Countdown tetap mengikuti jam HP; Auto Scan hanya mengatur pemicu SCAN otomatis.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val autoScanPrefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
+        val autoScanStatus = text("", 12, CYAN).apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        val autoScanButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun refreshAutoScanControls() {
+            val m1Enabled = autoScanPrefs.getBoolean("enabled", false)
+            val m5Enabled = autoScanPrefs.getBoolean("enabled_m5", false)
+            autoScanStatus.text = when {
+                m1Enabled -> "Status: AUTO SCAN M1 AKTIF"
+                m5Enabled -> "Status: AUTO SCAN M5 AKTIF"
+                else -> "Status: AUTO SCAN NONAKTIF"
+            }
+            autoScanButtons.removeAllViews()
+            listOf("M1", "M5").forEach { timeframe ->
+                val isM1 = timeframe == "M1"
+                val enabled = if (isM1) m1Enabled else m5Enabled
+                val button = Button(this@InternalOverlayService).apply {
+                    text = "AUTO SCAN $timeframe: " + if (enabled) "ON" else "OFF"
+                    textSize = 11f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(if (enabled) Color.rgb(8, 126, 151) else Color.rgb(35, 51, 70))
+                        cornerRadius = dp(9).toFloat()
+                        setStroke(dp(1), if (enabled) CYAN else Color.rgb(65, 83, 103))
+                    }
+                    setOnClickListener {
+                        val turnOn = !(if (isM1) autoScanPrefs.getBoolean("enabled", false) else autoScanPrefs.getBoolean("enabled_m5", false))
+                        autoScanPrefs.edit()
+                            .putBoolean("enabled", if (isM1) turnOn else false)
+                            .putBoolean("enabled_m5", if (isM1) false else turnOn)
+                            .apply()
+                        lastAutoScanAttemptAt = 0L
+                        refreshAutoScanControls()
+                        refreshCompactBar()
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            if (turnOn) "Auto Scan $timeframe diaktifkan." else "Auto Scan $timeframe dimatikan.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                autoScanButtons.addView(button, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    if (isM1) marginEnd = dp(6) else marginStart = dp(6)
+                })
+            }
+        }
+        autoScanCard.addView(autoScanStatus)
+        autoScanCard.addView(autoScanButtons, LinearLayout.LayoutParams(-1, -2))
+        refreshAutoScanControls()
+        content.addView(autoScanCard)
+
         val statsButton = Button(this).apply {
             text = "STATISTIK SINYAL"
             textSize = 12f
