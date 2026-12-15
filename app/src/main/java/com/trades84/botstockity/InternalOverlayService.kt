@@ -222,7 +222,6 @@ class InternalOverlayService : Service() {
                     chartTopRatio = intent.getFloatExtra("chart_top_ratio", chartTopRatio)
                     chartRightRatio = intent.getFloatExtra("chart_right_ratio", chartRightRatio)
                     chartBottomRatio = intent.getFloatExtra("chart_bottom_ratio", chartBottomRatio)
-                    refreshReaderDiagnostic()
                     latestPriceText = intent.getStringExtra("price_text").orEmpty()
                     latestPriceReason = intent.getStringExtra("price_reason") ?: "harga sumbu kanan tidak ditemukan"
                     latestPriceReadAt = intent.getLongExtra("price_read_at", SystemClock.elapsedRealtime())
@@ -233,6 +232,9 @@ class InternalOverlayService : Service() {
                     if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") {
                         lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                         marketActive = true
+                        status = "Market terbaca"
+                        refreshReaderDiagnostic()
+                        if (expanded) refreshExpandedPanel() else refreshCompactBar()
                         return
                     }
                     market = nextMarket
@@ -241,6 +243,7 @@ class InternalOverlayService : Service() {
                     expiryTime = nextExpiryTime
                     lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                     marketActive = true
+                    refreshReaderDiagnostic()
                     buyTimerBase = parseTimerSeconds(buyTime)
                     expiryTimerBase = parseTimerSeconds(expiryTime)
                     timerBaseAt = SystemClock.elapsedRealtime()
