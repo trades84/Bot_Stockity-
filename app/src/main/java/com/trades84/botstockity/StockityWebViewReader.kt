@@ -220,7 +220,7 @@ class StockityWebViewReader(context: Context) {
     }
 
     private fun publishStatus(message: String, source: String, preview: String, rawText: String = preview, cleanText: String = "") {
-        if (source == "gagal" || source.contains("OCR", true)) consecutiveFailures++
+        if (message.startsWith("OCR gagal", true) || message.startsWith("DOM/OCR gagal", true) || message.contains("tidak ditemukan", true)) consecutiveFailures++
         val summary = "$source • $message • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -280,7 +280,16 @@ class StockityWebViewReader(context: Context) {
         if (enlarged !== crop) crop.recycle()
         val gray = Bitmap.createBitmap(enlarged.width, enlarged.height, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+            val matrix = ColorMatrix().apply {
+                setSaturation(0f)
+                postConcat(ColorMatrix(floatArrayOf(
+                    1.25f, 0f, 0f, 0f, -20f,
+                    0f, 1.25f, 0f, 0f, -20f,
+                    0f, 0f, 1.25f, 0f, -20f,
+                    0f, 0f, 0f, 1f, 0f
+                )))
+            }
+            colorFilter = ColorMatrixColorFilter(matrix)
         }
         Canvas(gray).drawBitmap(enlarged, 0f, 0f, paint)
         enlarged.recycle()
