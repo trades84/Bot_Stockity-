@@ -25,7 +25,7 @@ class StockityWebViewReader(private val context: Context) {
               try {
                 var text = (document.body && document.body.innerText) ? document.body.innerText : '';
                 if (!text) return;
-                var lines = text.split(/\\n+/).map(function(x){return x.trim();}).filter(Boolean);
+                var lines = text.replace(/\\r/g, '').split(/\n+/).map(function(x){return x.trim();}).filter(Boolean);
                 var payload = {
                   lines: lines,
                   url: String(location.href || ''),
