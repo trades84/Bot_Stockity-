@@ -21,6 +21,7 @@ import android.os.Looper
 class InternalScreenshotAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var lastMarketPackage: String? = null
+    @Volatile private var lastMarketWindowId: Int? = null
     @Volatile private var lastReadAt = 0L
     @Volatile private var reading = false
     private val pollReader = object : Runnable {
@@ -62,13 +63,14 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
                 try {
                     root = window.root
                     val pkg = root?.packageName?.toString()
-                    if (pkg.isNullOrBlank() || pkg == packageName ||
+                    if (pkg.isNullOrBlank() ||
                         window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                     val lines = collectText(root)
                     val parsed = MarketParser.parse(lines) ?: continue
                     val buy = extractClock(lines, "Waktu untuk membeli")
                     val expiry = extractClock(lines, "Hingga kedaluwarsa")
                     lastMarketPackage = pkg
+                    lastMarketWindowId = window.id
                     found = true
                     val now = android.os.SystemClock.elapsedRealtime()
                     sendBroadcast(Intent(InternalMarketActions.ACTION_MARKET)
@@ -200,27 +202,26 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
 
         try {
             if (android.os.Build.VERSION.SDK_INT >= 34) {
-                val expectedPackage = targetPackage.takeUnless { it == packageName } ?: lastMarketPackage
-                if (expectedPackage.isNullOrBlank()) {
+                val expectedPackage = lastMarketPackage
+                val preferredWindowId = lastMarketWindowId
+                if (expectedPackage.isNullOrBlank() || preferredWindowId == null) {
                     callback(null, "Jendela Stockity belum teridentifikasi; buka Stockity lalu tunggu MARKET terbaca", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     return
                 }
                 var targetWindowId: Int? = null
                 for (window in windows) {
                     if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    if (window.id != preferredWindowId) continue
                     var windowRoot: AccessibilityNodeInfo? = null
                     try {
                         windowRoot = window.root
-                        if (windowRoot?.packageName?.toString() == expectedPackage) {
-                            targetWindowId = window.id
-                            break
-                        }
+                        if (windowRoot?.packageName?.toString() == expectedPackage) targetWindowId = window.id
                     } finally {
                         recycleNode(windowRoot)
                     }
+                    break
                 }
-                val id = targetWindowId
-                if (id == null) {
+                val id = targetWindowId                if (id == null) {
                     callback(null, "Jendela aplikasi Stockity tidak ditemukan; pastikan Stockity sedang tampil di layar", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     return
                 }
