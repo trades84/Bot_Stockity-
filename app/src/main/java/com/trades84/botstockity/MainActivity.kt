@@ -528,6 +528,16 @@ class MainActivity : Activity() {
         })
         historySections.add(historySection)
 
+        val browserSection = sectionBox("BROWSER INTERNAL")
+        browserSection.addView(label(
+            "Buka Stockity langsung di dalam aplikasi Bot Stockity.",
+            11, muted
+        ))
+        browserSection.addView(actionButton("BUKA STOCKITY") {
+            startActivity(Intent(this@MainActivity, InternalBrowserActivity::class.java))
+        })
+        settingsSections.add(browserSection)
+
         val pages = listOf(homeSections, analysisSections, historySections, settingsSections)
         val navLabels = listOf("BERANDA", "ANALISIS", "RIWAYAT", "PENGATURAN")
         scroll.addView(body)
