@@ -6,7 +6,7 @@ object MarketParser {
     private val payoutRegex = Regex("(?:^|\\s)(\\d{1,3})\\s*%")
     private val pairRegex = Regex("(?i)\\b([A-Z]{3}\\s*/\\s*[A-Z]{3})(?:\\s*\\(\\s*OTC\\s*\\)|\\s+OTC)?")
     private val otcOnlyRegex = Regex("(?i)^\\(?\\s*OTC\\s*\\)?$")
-    private val marketRegex = Regex("(?i)(Crypto\\s*[A-Z0-9_-]+|[A-Z]{3}\\s*IDX|[A-Z0-9 _-]+\\s*OTC)")
+    private val marketRegex = Regex("(?i)(Crypto\\s*[A-Z0-9_-]+|[A-Z][A-Z0-9_-]*(?:\\s+[A-Z][A-Z0-9_-]*)*\\s+IDX|[A-Z0-9 _-]+\\s*OTC)")
 
     fun parse(lines: List<String>): MarketInfo? {
         val clean = lines.map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }
