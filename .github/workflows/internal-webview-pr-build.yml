@@ -44,7 +44,7 @@ jobs:
       - name: Run unit tests
         env:
           APP_VERSION: "0.1.444"
-          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_CODE: "444"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
