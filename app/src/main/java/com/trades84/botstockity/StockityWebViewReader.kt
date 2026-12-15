@@ -73,8 +73,6 @@ class StockityWebViewReader(context: Context) {
                     publishMarket(
                         market = market,
                         payout = payout,
-                        buyTime = payload.optString("buyTime", "tidak terbaca"),
-                        expiryTime = payload.optString("expiryTime", "tidak terbaca"),
                         source = "DOM",
                         preview = preview.ifBlank { "$market $payout" }, rawText = preview, cleanText = "$market $payout"
                     )
@@ -136,8 +134,6 @@ class StockityWebViewReader(context: Context) {
                             publishMarket(
                                 market = pair.first,
                                 payout = pair.second,
-                                buyTime = "tidak terbaca",
-                                expiryTime = "tidak terbaca",
                                 source = "OCR",
                                 preview = ocrText.take(200), rawText = ocrText, cleanText = pair.first + " " + pair.second
                             )
@@ -171,8 +167,6 @@ class StockityWebViewReader(context: Context) {
     private fun publishMarket(
         market: String,
         payout: String,
-        buyTime: String,
-        expiryTime: String,
         source: String,
         preview: String,
         rawText: String = preview,
@@ -194,8 +188,6 @@ class StockityWebViewReader(context: Context) {
                 .setPackage(appContext.packageName)
                 .putExtra("market", market)
                 .putExtra("payout", payout)
-                .putExtra("buy_time", buyTime)
-                .putExtra("expiry_time", expiryTime)
                 .putExtra("price_text", "")
                 .putExtra("price_reason", "harga chart WebView belum dibaca")
                 .putExtra("price_read_at", 0L)
@@ -408,8 +400,6 @@ class StockityWebViewReader(context: Context) {
                 }
               } catch (e) {}
 
-              const buy = bodyText.match(/Waktu untuk membeli[\s\S]{0,80}?(\d{1,2}:\d{2})/i);
-              const expiry = bodyText.match(/Hingga kedaluwarsa[\s\S]{0,80}?(\d{1,2}:\d{2})/i);
               return JSON.stringify({
                 market: found ? found.market : null,
                 payout: found ? found.payout : null,
@@ -418,8 +408,6 @@ class StockityWebViewReader(context: Context) {
                 bodyEmpty: bodyEmpty,
                 iframeCount: iframeCount,
                 canvasCount: canvasCount,
-                buyTime: buy ? buy[1] : "tidak terbaca",
-                expiryTime: expiry ? expiry[1] : "tidak terbaca",
                 chart: chart
               });
             })();
