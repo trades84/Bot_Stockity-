@@ -43,42 +43,43 @@ jobs:
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.448"
-          APP_VERSION_CODE: "448"
+          APP_VERSION: "0.1.449"
+          APP_VERSION_CODE: "449"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
-          APP_VERSION: "0.1.448"
-          APP_VERSION_CODE: "448"
+          APP_VERSION: "0.1.449"
+          APP_VERSION_CODE: "449"
           STORE_FILE: ${{ runner.temp }}/release-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.448-release.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.449-release.apk
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.448-release.apk
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.449-release.apk
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.448-release
-          path: Bot-Stockity-0.1.448-release.apk
+          name: Bot-Stockity-0.1.449-release
+          path: Bot-Stockity-0.1.449-release.apk
           if-no-files-found: error
       - name: Publish official GitHub Release for updater
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.448
+          tag_name: v0.1.449
           target_commitish: fix-internal-market-freshness-ocr
-          name: Bot Stockity v0.1.448
+          name: Bot Stockity v0.1.449
           body: |
             Pembaruan mode INTERNAL:
             - Menyatukan status data market valid dan waktu pembacaan terakhir.
             - Memperbaiki crop OCR chip market serta diagnostik DOM/OCR.
             - Countdown panel mini hanya menampilkan angka waktu tanpa label M1/M5.
+            - Dialog Bukti Deteksi Candle menyediakan satu toggle Simpan untuk tangkapan asli dan hasil deteksi.
             - Tidak mengubah mode eksternal, formula, bobot, atau keputusan sinyal.
-          files: Bot-Stockity-0.1.448-release.apk
+          files: Bot-Stockity-0.1.449-release.apk
           make_latest: true
