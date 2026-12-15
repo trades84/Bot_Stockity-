@@ -1288,7 +1288,11 @@ class InternalOverlayService : Service() {
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
-        timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val expRemaining = if (pendingSignal == "BUY" || pendingSignal == "SELL") {
+            ((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt().coerceIn(0, 60)
+        } else null
+        timingTextView?.text = "$buy / ${expRemaining?.let { formatTimer(it) } ?: "--:--"}"
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
@@ -2580,8 +2584,8 @@ class InternalOverlayService : Service() {
             pendingMarket = market
             pendingPayout = payout
             pendingEntryPrice = lastScanPrice
-            // EXP dimulai pada pembukaan candle entry berikutnya, bukan saat SCAN/sinyal muncul.
-            // M1/M5 mengikuti batas siklus jam perangkat; durasi EXP tetap 1 menit.
+            // BELI menghitung mundur ke batas awal candle M1/M5 dari jam HP.
+            // EXP langsung dimulai saat sinyal BUY/SELL valid diperoleh dan selalu 60 detik.
             val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
             val periodSeconds = if (prefs.getBoolean("enabled_m5", false)) 300 else 60
             val nowWall = System.currentTimeMillis()
@@ -2589,9 +2593,9 @@ class InternalOverlayService : Service() {
             val remainder = Math.floorMod(nowWall / 1000L, periodSeconds.toLong()).toInt()
             val secondsToEntry = if (remainder == 0) 0 else periodSeconds - remainder
             pendingEntryStartAt = nowElapsed + secondsToEntry * 1000L
-            pendingExpiryAt = pendingEntryStartAt + 60_000L
+            pendingExpiryAt = nowElapsed + 60_000L
             pendingEntryStartWallAt = nowWall + secondsToEntry * 1000L
-            pendingExpiryWallAt = pendingEntryStartWallAt + 60_000L
+            pendingExpiryWallAt = nowWall + 60_000L
             pendingManualReady = false
             pendingOutcomeRecorded = false
             persistPendingSignal()
