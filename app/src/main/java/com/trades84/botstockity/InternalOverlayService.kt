@@ -1284,12 +1284,11 @@ class InternalOverlayService : Service() {
         // Tidak membaca atau fallback ke timer teks Stockity.
         val period = activeCandlePeriodSeconds()
         val buy = phoneCycleRemainingSeconds(period)
-        val nowElapsed = SystemClock.elapsedRealtime()
         val age = CandleAgeClock.ageSeconds(System.currentTimeMillis(), period)
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
-        timingTextView?.text = formatTimer(buy)
+        timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
