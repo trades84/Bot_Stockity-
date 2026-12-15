@@ -51,8 +51,6 @@ class InternalOverlayService : Service() {
     private var expanded = false
     private var market = "Belum terbaca"
     private var payout = "--"
-    private var buyTime = "tidak terbaca"
-    private var expiryTime = "tidak terbaca"
     private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
@@ -156,9 +154,6 @@ class InternalOverlayService : Service() {
     private var nodeChartBottomScreen = -1
     private var nodeScreenWidth = 0
     private var nodeScreenHeight = 0
-    private var buyTimerBase: Int? = null
-    private var expiryTimerBase: Int? = null
-    private var timerBaseAt = 0L
     private var scanBuyTime = "tidak terbaca"
     private var scanExpiryTime = "tidak terbaca"
     private var scanStartedAtIso = "tidak terbaca"
@@ -210,8 +205,6 @@ class InternalOverlayService : Service() {
                 InternalMarketActions.ACTION_MARKET -> {
                     val nextMarket = intent.getStringExtra("market") ?: "Belum terbaca"
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
-                    val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
-                    val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
                     readerSource = intent.getStringExtra("reader_source") ?: "DOM"
                     readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
                     readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
@@ -229,7 +222,7 @@ class InternalOverlayService : Service() {
                     nodeChartBottomScreen = intent.getIntExtra("chart_bottom_screen", -1)
                     nodeScreenWidth = intent.getIntExtra("screen_width", 0)
                     nodeScreenHeight = intent.getIntExtra("screen_height", 0)
-                    if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") {
+                    if (market == nextMarket && payout == nextPayout && status == "Market terbaca") {
                         lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                         marketActive = true
                         status = "Market terbaca"
@@ -239,14 +232,9 @@ class InternalOverlayService : Service() {
                     }
                     market = nextMarket
                     payout = nextPayout
-                    buyTime = nextBuyTime
-                    expiryTime = nextExpiryTime
                     lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                     marketActive = true
                     refreshReaderDiagnostic()
-                    buyTimerBase = parseTimerSeconds(buyTime)
-                    expiryTimerBase = parseTimerSeconds(expiryTime)
-                    timerBaseAt = SystemClock.elapsedRealtime()
                     status = "Market terbaca"
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
@@ -707,7 +695,7 @@ class InternalOverlayService : Service() {
                                     stage5cCandlestick.strength,
                                     stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, phoneCycleRemainingSeconds(lastScanCandlePeriodSeconds), minimumSignalDifferencePoints())
+                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints())
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -2087,12 +2075,6 @@ class InternalOverlayService : Service() {
         val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk (jam HP)" } ?: "live —"
         val scanDecision = result?.temporaryDecision ?: "menunggu SCAN"
         return "$live • SCAN: $scanDecision"
-    }
-
-    private fun currentTimerSeconds(base: Int?): Int? {
-        if (base == null) return null
-        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
-        return (base - elapsed).coerceAtLeast(0)
     }
 
     private fun activeCandlePeriodSeconds(): Int =
