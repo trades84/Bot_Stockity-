@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         autoSection.addView(autoControls)
         settingsSections.add(autoSection)
 
-        val capturePrefs = getSharedPreferences("capture_settings", MODE_PRIVATE)
+        val capturePrefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
         val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
         lateinit var captureSaveToggle: Button
         fun refreshCaptureSaveToggle() {
