@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.view.Gravity
 import android.widget.Button
@@ -555,21 +556,32 @@ class MainActivity : Activity() {
         val browserHost = FrameLayout(this).apply {
             setBackgroundColor(Color.rgb(8, 13, 22))
             addView(webView, FrameLayout.LayoutParams(-1, -1))
-            val toggleHint = TextView(this@MainActivity).apply {
-                text = "☰  MENU"
-                textSize = 10f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(7), dp(12), dp(7))
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(0, 115, 145)); cornerRadius = dp(18).toFloat()
+            var touchDownX = 0f
+            var touchDownY = 0f
+            val touchSlop = ViewConfiguration.get(this@MainActivity).scaledTouchSlop.toFloat()
+            webView.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        touchDownX = event.x
+                        touchDownY = event.y
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = event.x - touchDownX
+                        val dy = event.y - touchDownY
+                        if (kotlin.math.abs(dx) > dp(72) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                            if (dx < 0f) {
+                                if (webView.canGoBack()) webView.goBack()
+                            } else {
+                                if (webView.canGoForward()) webView.goForward()
+                            }
+                        } else if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
+                            toggleStockityNavigation()
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> Unit
                 }
-                elevation = dp(8).toFloat()
-                setOnClickListener { toggleStockityNavigation() }
+                false
             }
-            addView(toggleHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
-                setMargins(0, dp(8), dp(8), 0)
-            })
         }
         val contentContainer = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
