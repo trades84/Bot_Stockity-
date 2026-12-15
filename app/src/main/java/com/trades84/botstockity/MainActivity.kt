@@ -524,9 +524,17 @@ class MainActivity : Activity() {
         settingsSections.add(validitySection)
 
         val panelSection = sectionBox("PANEL ANALISIS")
-        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG") {
+        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG EKSTERNAL") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
+            } else {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + packageName)))
+            }
+        })
+        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG INTERNAL") {
+            if (Settings.canDrawOverlays(this@MainActivity)) {
+                startService(Intent(this@MainActivity, InternalOverlayService::class.java))
             } else {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + packageName)))
