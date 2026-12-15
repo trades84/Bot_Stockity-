@@ -3082,6 +3082,58 @@ class InternalOverlayService : Service() {
         }
     }
 
+    private fun readCsvOutcomeCounts(): Pair<Int, Int> {
+        return try {
+            val file = signalLogFile()
+            if (!file.exists() || file.length() == 0L) return 0 to 0
+            val source = file.readText(Charsets.UTF_8)
+            val rows = mutableListOf<List<String>>()
+            val row = mutableListOf<String>()
+            val field = StringBuilder()
+            var quoted = false
+            var i = 0
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    ch == '"' && quoted && i + 1 < source.length && source[i + 1] == '"' -> {
+                        field.append('"'); i++
+                    }
+                    ch == '"' -> quoted = !quoted
+                    ch == ',' && !quoted -> { row.add(field.toString()); field.setLength(0) }
+                    (ch == '\n' || ch == '\r') && !quoted -> {
+                        if (ch == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++
+                        row.add(field.toString()); field.setLength(0)
+                        if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+                        row.clear()
+                    }
+                    else -> field.append(ch)
+                }
+                i++
+            }
+            if (field.isNotEmpty() || row.isNotEmpty()) {
+                row.add(field.toString())
+                if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+            }
+            val header = rows.firstOrNull()?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun value(record: List<String>, key: String) =
+                header[key]?.let { record.getOrNull(it).orEmpty().trim() }.orEmpty()
+            var wins = 0
+            var losses = 0
+            rows.drop(1).forEach { record ->
+                if (value(record, "eventType").equals("OUTCOME", true)) {
+                    when (value(record, "outcome").uppercase(Locale.US)) {
+                        "MENANG", "WIN" -> wins++
+                        "KALAH", "LOSS" -> losses++
+                    }
+                }
+            }
+            wins to losses
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca hasil WIN/LOSS dari CSV", e)
+            0 to 0
+        }
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("internal_panel_stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
@@ -3150,6 +3202,58 @@ class InternalOverlayService : Service() {
         countTile("WAIT", globalWait, Color.rgb(190, 204, 220))
         totals.addView(countRow)
         root.addView(totals)
+
+        // Ringkasan hasil global: sinyal valid BUY/SELL, hasil WIN/LOSS, dan win rate.
+        val csvOutcomes = readCsvOutcomeCounts()
+        val storedWins = markets.sumOf { prefs.getInt("market:$it:win", 0) }
+        val storedLosses = markets.sumOf { prefs.getInt("market:$it:loss", 0) }
+        val totalWins = maxOf(csvOutcomes.first, storedWins)
+        val totalLosses = maxOf(csvOutcomes.second, storedLosses)
+        val totalValidSignals = globalBuy + globalSell
+        val completedOutcomes = totalWins + totalLosses
+        val overallWinRate = if (completedOutcomes > 0) totalWins * 100.0 / completedOutcomes else null
+        val resultCard = statCard()
+        resultCard.addView(title("RINGKASAN HASIL SINYAL"))
+        val resultRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        fun resultTile(label: String, value: String, color: Int, row: LinearLayout) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(9), dp(5), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(30, 49, 70))
+                    cornerRadius = dp(10).toFloat()
+                }
+                addView(TextView(this@InternalOverlayService).apply {
+                    text = value
+                    textSize = 22f
+                    setTextColor(color)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(TextView(this@InternalOverlayService).apply {
+                    text = label
+                    textSize = 10f
+                    setTextColor(Color.rgb(160, 178, 198))
+                })
+            }
+            row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        }
+        val firstResultRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resultTile("Total sinyal valid", totalValidSignals.toString(), Color.WHITE, firstResultRow)
+        resultTile("WIN", totalWins.toString(), GREEN, firstResultRow)
+        resultRows.addView(firstResultRow)
+        val secondResultRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        resultTile("LOSS", totalLosses.toString(), RED, secondResultRow)
+        resultTile("WIN RATE", overallWinRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—",
+            GREEN, secondResultRow)
+        resultRows.addView(secondResultRow)
+        resultCard.addView(resultRows)
+        root.addView(resultCard)
 
         markets.forEach { name ->
             val wins = prefs.getInt("market:$name:win", 0)
