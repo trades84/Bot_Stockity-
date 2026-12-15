@@ -1292,7 +1292,7 @@ class InternalOverlayService : Service() {
         val expRemaining = if (pendingSignal == "BUY" || pendingSignal == "SELL") {
             ((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt().coerceIn(0, 60)
         } else null
-        timingTextView?.text = "$buy / ${expRemaining?.let { formatTimer(it) } ?: "--:--"}"
+        timingTextView?.text = "${formatTimer(buy)} / ${expRemaining?.let { formatTimer(it) } ?: "--:--"}"
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
