@@ -38,7 +38,8 @@ object MarketParser {
             val payout = payoutNear(i) ?: continue
             val pair = match.groupValues[1].replace(Regex("\\s*/\\s*"), "/").uppercase()
             val otcRegex = Regex("(?i)\\(\\s*OTC\\s*\\)|\\bOTC\\b")
-            val sameLineHasOtc = otcRegex.containsMatchIn(clean[i].substring(match.range.last + 1)) ||
+            val sameLineHasOtc = otcRegex.containsMatchIn(match.value) ||
+                otcRegex.containsMatchIn(clean[i].substring(match.range.last + 1)) ||
                 otcRegex.containsMatchIn(clean[i].substring(0, match.range.first))
             val adjacentHasOtc = (i > 0 && otcOnlyRegex.matches(clean[i - 1])) ||
                 (i < clean.lastIndex && otcOnlyRegex.matches(clean[i + 1]))
