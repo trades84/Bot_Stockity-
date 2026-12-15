@@ -166,7 +166,6 @@ class InternalOverlayService : Service() {
     private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
     private var lastTemporaryAgeAtScan: Int? = null
     private var lastPhoneClockAtScanMillis: Long? = null
-    private var lastStockityTimerAgeAtScan: Int? = null
     private var lastScanCandlePeriodSeconds: Int = 60
     private var lastTimerReadableAtScan = false
     private var lastBuyTimerArgument = "tidak terbaca"
@@ -565,7 +564,6 @@ class InternalOverlayService : Service() {
                     lastScanCandlePeriodSeconds = activeCandlePeriodSeconds()
                     lastPhoneClockAtScanMillis = System.currentTimeMillis()
                     lastTemporaryAgeAtScan = CandleAgeClock.ageSeconds(lastPhoneClockAtScanMillis!!, lastScanCandlePeriodSeconds)
-                    lastStockityTimerAgeAtScan = null // Timer Stockity tidak lagi digunakan.
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(lastPhoneClockAtScanMillis!!))
                     lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
                     val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
@@ -2117,7 +2115,7 @@ class InternalOverlayService : Service() {
             put("right", (lastBitmapWidth * 0.77f).toInt())
             put("coordinateSpace", "bitmap_px")
             put("fallbackReason", if (lastChartBoundsSource == "node") JSONObject.NULL else "Node timer/sumbu X tidak ditemukan lengkap; gunakan proporsi layar 21.5%-71.5%")
-            put("nodeAccessMissing", JSONArray().apply { if (nodeChartTopScreen < 0) put("timer chart (Waktu untuk membeli / Hingga kedaluwarsa) atau landmark atas"); if (nodeChartBottomScreen < 0) put("label waktu sumbu X (format mm:ss) atau landmark bawah"); if (nodeScreenWidth <= 0) put("screen_width"); if (nodeScreenHeight <= 0) put("screen_height") })
+            put("nodeAccessMissing", JSONArray().apply { if (nodeChartTopScreen < 0) put("landmark batas atas chart"); if (nodeChartBottomScreen < 0) put("label waktu sumbu X (format mm:ss) atau landmark bawah"); if (nodeScreenWidth <= 0) put("screen_width"); if (nodeScreenHeight <= 0) put("screen_height") })
             put("screenWidth", nodeScreenWidth)
             put("screenHeight", nodeScreenHeight)
         })
@@ -2146,10 +2144,8 @@ class InternalOverlayService : Service() {
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
             put("temporaryAgeSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("phoneClockAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
-            put("stockityTimerAgeComparisonSeconds", lastStockityTimerAgeAtScan ?: JSONObject.NULL)
             put("phoneClockAtScanEpochMillis", lastPhoneClockAtScanMillis ?: JSONObject.NULL)
             put("phoneClockSource", "System.currentTimeMillis; Android device clock; network time synchronization expected")
-            put("stockityTimerAgeDifferenceSeconds", if (lastTemporaryAgeAtScan != null && lastStockityTimerAgeAtScan != null) kotlin.math.abs(lastTemporaryAgeAtScan!! - lastStockityTimerAgeAtScan!!) else JSONObject.NULL)
             val validityPrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
             val timeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
             put("temporaryAgeLimitSeconds", validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59))
@@ -2160,7 +2156,7 @@ class InternalOverlayService : Service() {
             put("candlePeriodSeconds", lastScanCandlePeriodSeconds)
             put("timeframeAtScan", if (lastScanCandlePeriodSeconds == 300) "M5" else "M1")
             put("temporaryAgeFormula", "M1: second_HP; M5: (minute_HP mod 5) * 60 + second_HP")
-            put("temporaryAgeComparisonFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds; diagnostic only")
+            put("temporaryAgeComparisonFormula", "phone clock: M1 second; M5 (minute mod 5) * 60 + second")
             put("temporaryThresholdSeconds", if (validityPrefs.getBoolean("candle_age_enabled_$timeframeKey", true)) validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0)
             put("temporaryAgeClockBasis", "phone_local_clock")
         })
@@ -2502,8 +2498,8 @@ class InternalOverlayService : Service() {
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
                 val period = lastScanCandlePeriodSeconds
                 val phoneAge = lastTemporaryAgeAtScan?.toString() ?: ""
-                val stockityAge = lastStockityTimerAgeAtScan?.toString() ?: ""
-                val ageDifference = if (phoneAge.isNotBlank() && stockityAge.isNotBlank()) kotlin.math.abs(phoneAge.toInt() - stockityAge.toInt()).toString() else ""
+                val stockityAge = "" // Kolom lama dipertahankan untuk kompatibilitas CSV; tidak ada timer Stockity.
+                val ageDifference = ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
                 val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
@@ -2515,7 +2511,6 @@ class InternalOverlayService : Service() {
 
     private fun recordRejectedScan(reason: String) {
         lastTemporaryAgeAtScan = null
-        lastStockityTimerAgeAtScan = null
         lastPhoneClockAtScanMillis = null
         val logMarket = if (marketActive) market else "tidak aktif"
         val logPayout = if (marketActive) payout else "tidak terbaca"
