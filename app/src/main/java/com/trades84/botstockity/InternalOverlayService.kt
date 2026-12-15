@@ -558,7 +558,7 @@ class InternalOverlayService : Service() {
                     }
                     stopScanButtonPulse()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
-                    val target = panel; val service = StockityAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
+                    val target = panel; val service = InternalScreenshotAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
                     if (target == null || service == null || params == null) {
                         captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
                         recordRejectedScan(captureResultText)
