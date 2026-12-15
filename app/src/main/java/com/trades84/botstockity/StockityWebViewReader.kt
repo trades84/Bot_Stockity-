@@ -309,8 +309,9 @@ class StockityWebViewReader(context: Context) {
         const val OCR_RETRY_INTERVAL_MS = 4000L
         const val CHIP_CROP_LEFT_RATIO = 0.035f
         const val CHIP_CROP_RIGHT_RATIO = 0.49f
-        const val CHIP_CROP_TOP_RATIO = 0.065f
-        const val CHIP_CROP_BOTTOM_RATIO = 0.15f
+        // Crop hanya pita chip market di bawah header akun; hindari saldo dan timer grafik.
+        const val CHIP_CROP_TOP_RATIO = 0.082f
+        const val CHIP_CROP_BOTTOM_RATIO = 0.155f
 
         val DOM_READER_SCRIPT = """
             (function() {
