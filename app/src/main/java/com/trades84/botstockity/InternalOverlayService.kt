@@ -48,7 +48,7 @@ import java.io.File
 class InternalOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var panel: View? = null
-    private var expanded = true
+    private var expanded = false
     private var market = "Belum terbaca"
     private var payout = "--"
     private var buyTime = "tidak terbaca"
@@ -266,6 +266,14 @@ class InternalOverlayService : Service() {
                 }
             }
         }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra("start_mini_panel", false) == true && expanded) {
+            expanded = false
+            render()
+        }
+        return START_STICKY
     }
 
     override fun onCreate() {
