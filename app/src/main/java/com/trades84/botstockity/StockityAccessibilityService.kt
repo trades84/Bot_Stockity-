@@ -283,7 +283,7 @@ class StockityAccessibilityService : AccessibilityService() {
         return lastBuyTime to lastExpiryTime
     }
 
-    fun captureDisplay(targetPackage: String? = null, onScreenshotReady: (Long) -> Unit, callback: (Bitmap?, String?, Long) -> Unit) {
+    fun captureDisplay(onScreenshotReady: (Long) -> Unit, callback: (Bitmap?, String?, Long) -> Unit) {
         val invocationAt = android.os.SystemClock.elapsedRealtime()
         if (android.os.Build.VERSION.SDK_INT < 30) {
             callback(null, "API screenshot tidak didukung (perlu Android 11+)", android.os.SystemClock.elapsedRealtime() - invocationAt)
@@ -336,7 +336,7 @@ class StockityAccessibilityService : AccessibilityService() {
 
         try {
             if (android.os.Build.VERSION.SDK_INT >= 34) {
-                val expectedPackage = targetPackage?.takeIf { it.isNotBlank() } ?: lastMarketPackage
+                val expectedPackage = lastMarketPackage
                 if (expectedPackage.isNullOrBlank()) {
                     callback(null, "Jendela Stockity belum teridentifikasi; buka Stockity lalu tunggu MARKET terbaca", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     return
