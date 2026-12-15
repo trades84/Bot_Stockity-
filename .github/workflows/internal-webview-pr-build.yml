@@ -10,7 +10,7 @@ on:
       - ".github/workflows/internal-webview-pr-build.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-release:
@@ -44,7 +44,7 @@ jobs:
       - name: Run unit tests
         env:
           APP_VERSION: "0.1.444"
-          APP_VERSION_CODE: "444"
+          APP_VERSION_CODE: ${{ github.run_number }}
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
@@ -68,3 +68,12 @@ jobs:
           name: Bot-Stockity-0.1.444-release
           path: Bot-Stockity-0.1.444-release.apk
           if-no-files-found: error
+      - name: Publish update to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.444
+          target_commitish: fix-internal-webview-reader
+          name: Bot Stockity v0.1.444
+          files: Bot-Stockity-0.1.444-release.apk
+          generate_release_notes: true
+          make_latest: true
