@@ -1,6 +1,11 @@
 package com.trades84.botstockity
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
@@ -28,6 +33,11 @@ class StockityWebViewReader(context: Context) {
     private var ocrInFlight = false
     private var lastOcrAttemptAt = 0L
     private var lastLoggedSummary = ""
+    private var consecutiveFailures = 0
+    private var lastSuccessfulSource = "menunggu"
+    private var lastSuccessfulAt = 0L
+    private var lastKnownMarket = ""
+    private var lastDomDiagnosis = "DOM belum diperiksa"
     private var lastChartLeft = -1f
     private var lastChartTop = -1f
     private var lastChartRight = -1f
@@ -48,6 +58,7 @@ class StockityWebViewReader(context: Context) {
                 val payload = JSONObject(decoded)
                 val preview = payload.optString("preview", "").take(200)
                 val bodyText = payload.optString("bodyText", "")
+                lastDomDiagnosis = "bodyEmpty=" + payload.optBoolean("bodyEmpty", bodyText.isBlank()) + ", iframe=" + payload.optInt("iframeCount", 0) + ", canvas=" + payload.optInt("canvasCount", 0)
                 val chart = payload.optJSONObject("chart")
                 if (chart != null) {
                     lastChartLeft = chart.optDouble("left", -1.0).toFloat()
@@ -65,7 +76,7 @@ class StockityWebViewReader(context: Context) {
                         buyTime = payload.optString("buyTime", "tidak terbaca"),
                         expiryTime = payload.optString("expiryTime", "tidak terbaca"),
                         source = "DOM",
-                        preview = preview.ifBlank { "$market $payout" }
+                        preview = preview.ifBlank { "$market $payout" }, rawText = preview, cleanText = "$market $payout"
                     )
                 } else {
                     startOcrFallback("DOM tidak menemukan pasangan market dan payout valid", preview.ifBlank { bodyText.take(200) })
@@ -94,10 +105,12 @@ class StockityWebViewReader(context: Context) {
             }
 
             val source = frame.bitmap
-            val cropWidth = (source.width * CHIP_CROP_WIDTH_RATIO)
-                .toInt().coerceIn(1, source.width)
-            val cropHeight = (frame.webViewHeight * CHIP_CROP_HEIGHT_RATIO)
-                .toInt().coerceIn(1, minOf(source.height, frame.webViewHeight))
+            val cropLeft = (source.width * CHIP_CROP_LEFT_RATIO).toInt().coerceIn(0, source.width - 1)
+            val cropTop = (frame.webViewHeight * CHIP_CROP_TOP_RATIO).toInt().coerceIn(0, source.height - 1)
+            val cropRight = (source.width * CHIP_CROP_RIGHT_RATIO).toInt().coerceIn(cropLeft + 1, source.width)
+            val cropBottom = (frame.webViewHeight * CHIP_CROP_BOTTOM_RATIO).toInt().coerceIn(cropTop + 1, minOf(source.height, frame.webViewHeight))
+            val cropWidth = cropRight - cropLeft
+            val cropHeight = cropBottom - cropTop
             if (cropWidth < 40 || cropHeight < 30) {
                 source.recycle()
                 ocrInFlight = false
@@ -105,7 +118,7 @@ class StockityWebViewReader(context: Context) {
                 return@request
             }
 
-            val chipBitmap = BitmapCrop.crop(source, cropWidth, cropHeight)
+            val chipBitmap = BitmapCrop.crop(source, cropLeft, cropTop, cropWidth, cropHeight)?.let { enhanceForOcr(it) }
             source.recycle()
             if (chipBitmap == null) {
                 ocrInFlight = false
@@ -117,7 +130,8 @@ class StockityWebViewReader(context: Context) {
                 recognizer.process(InputImage.fromBitmap(chipBitmap, 0))
                     .addOnSuccessListener { result ->
                         val ocrText = result.text
-                        val pair = parsePair(ocrText)
+                        val cleaned = cleanOcrText(ocrText)
+                        val pair = parsePair(cleaned, lastKnownMarket)
                         if (pair != null) {
                             publishMarket(
                                 market = pair.first,
@@ -125,13 +139,13 @@ class StockityWebViewReader(context: Context) {
                                 buyTime = "tidak terbaca",
                                 expiryTime = "tidak terbaca",
                                 source = "OCR",
-                                preview = ocrText.take(200)
+                                preview = ocrText.take(200), rawText = ocrText, cleanText = pair.first + " " + pair.second
                             )
                         } else {
                             publishStatus(
                                 "Market/payout tidak ditemukan melalui DOM maupun OCR",
                                 "gagal",
-                                (ocrText.ifBlank { domPreview }).take(200)
+                                (ocrText.ifBlank { domPreview }).take(200), rawText = ocrText, cleanText = cleaned
                             )
                         }
                     }
@@ -160,9 +174,15 @@ class StockityWebViewReader(context: Context) {
         buyTime: String,
         expiryTime: String,
         source: String,
-        preview: String
+        preview: String,
+        rawText: String = preview,
+        cleanText: String = market + " " + payout
     ) {
         val now = SystemClock.elapsedRealtime()
+        consecutiveFailures = 0
+        lastSuccessfulSource = source
+        lastSuccessfulAt = now
+        lastKnownMarket = market
         val summary = "$source • $market • $payout • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -186,6 +206,12 @@ class StockityWebViewReader(context: Context) {
                 .putExtra("screen_height", 0)
                 .putExtra("reader_source", source)
                 .putExtra("reader_preview", preview.take(200))
+                .putExtra("reader_raw", rawText.take(100))
+                .putExtra("reader_clean", cleanText.take(100))
+                .putExtra("reader_failures", consecutiveFailures)
+                .putExtra("reader_last_success_source", lastSuccessfulSource)
+                .putExtra("reader_last_success_at", lastSuccessfulAt)
+                .putExtra("reader_dom_diagnosis", lastDomDiagnosis)
                 .putExtra("chart_left_ratio", lastChartLeft)
                 .putExtra("chart_top_ratio", lastChartTop)
                 .putExtra("chart_right_ratio", lastChartRight)
@@ -193,7 +219,8 @@ class StockityWebViewReader(context: Context) {
         )
     }
 
-    private fun publishStatus(message: String, source: String, preview: String) {
+    private fun publishStatus(message: String, source: String, preview: String, rawText: String = preview, cleanText: String = "") {
+        if (source == "gagal" || source.contains("OCR", true)) consecutiveFailures++
         val summary = "$source • $message • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -205,6 +232,12 @@ class StockityWebViewReader(context: Context) {
                 .putExtra("status", message)
                 .putExtra("reader_source", source)
                 .putExtra("reader_preview", preview.take(200))
+                .putExtra("reader_raw", rawText.take(100))
+                .putExtra("reader_clean", cleanText.take(100))
+                .putExtra("reader_failures", consecutiveFailures)
+                .putExtra("reader_last_success_source", lastSuccessfulSource)
+                .putExtra("reader_last_success_at", lastSuccessfulAt)
+                .putExtra("reader_dom_diagnosis", lastDomDiagnosis)
         )
     }
 
@@ -215,21 +248,43 @@ class StockityWebViewReader(context: Context) {
         }
     }
 
-    private fun parsePair(rawText: String): Pair<String, String>? {
-        val normalized = rawText.replace(Regex("\\s+"), " ").trim()
-        val regex = Regex(
-            """(?i)([A-Za-z][A-Za-z0-9]*(?:[ ._/-]+[A-Za-z0-9]+){0,5}(?:\s*\(OTC\))?)\s+(\d{1,3}(?:[.,]\d+)?)\s*%"""
-        )
-        val blocked = setOf("payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset")
-        for (match in regex.findAll(normalized)) {
-            val market = match.groupValues[1]
-                .replace(Regex("(?i)^(market|asset|instrument)\\s*[:\\-]?\\s*"), "")
-                .trim()
+    private fun cleanOcrText(rawText: String): String =
+        rawText.replace(Regex("(?i)^\\s*P\\s*%\\s*"), " ")
+            .replace(Regex("[^A-Za-z0-9%/()._:+ -]"), " ")
+            .replace(Regex("(?i)\\b(payout|akun demo|demo account|saldo)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun parsePair(rawText: String, previousMarket: String = ""): Pair<String, String>? {
+        val normalized = cleanOcrText(rawText)
+        val known = Regex("(?i)\\b(Crypto\\s*IDX|[A-Z]{3}\\s*/\\s*[A-Z]{3}(?:\\s*\\(OTC\\))?)\\s*(\\d{2,3})\\s*%")
+        for (match in known.findAll(normalized)) {
+            val name = match.groupValues[1].replace(Regex("\\s*/\\s*"), "/").replace(Regex("\\s+"), " ").trim()
             val payout = normalizePayout(match.groupValues[2]) ?: continue
-            if (market.length !in 3..60 || market.lowercase() in blocked) continue
-            return market to payout
+            if (name.length >= 3) return name to payout
         }
+        val generic = Regex("(?i)\\b([A-Z][A-Z0-9]*(?:\\s+[A-Z0-9]+){0,3})\\s+(\\d{2,3})\\s*%")
+        for (match in generic.findAll(normalized)) {
+            val name = match.groupValues[1].trim()
+            val payout = normalizePayout(match.groupValues[2]) ?: continue
+            if (name.length >= 3 && name.lowercase() !in setOf("payout", "account", "demo", "market", "asset")) return name to payout
+        }
+        val payoutOnly = Regex("\\b(\\d{2,3})\\s*%").find(normalized)
+        val fallbackPayout = payoutOnly?.groupValues?.get(1)?.let(::normalizePayout)
+        if (previousMarket.isNotBlank() && fallbackPayout != null) return previousMarket to fallbackPayout
         return null
+    }
+
+    private fun enhanceForOcr(crop: Bitmap): Bitmap {
+        val enlarged = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)
+        if (enlarged !== crop) crop.recycle()
+        val gray = Bitmap.createBitmap(enlarged.width, enlarged.height, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        }
+        Canvas(gray).drawBitmap(enlarged, 0f, 0f, paint)
+        enlarged.recycle()
+        return gray
     }
 
     fun close() {
@@ -237,14 +292,16 @@ class StockityWebViewReader(context: Context) {
     }
 
     private object BitmapCrop {
-        fun crop(source: android.graphics.Bitmap, width: Int, height: Int): android.graphics.Bitmap? =
-            try { android.graphics.Bitmap.createBitmap(source, 0, 0, width, height) } catch (_: Exception) { null }
+        fun crop(source: android.graphics.Bitmap, left: Int, top: Int, width: Int, height: Int): android.graphics.Bitmap? =
+            try { android.graphics.Bitmap.createBitmap(source, left, top, width, height) } catch (_: Exception) { null }
     }
 
     private companion object {
         const val OCR_RETRY_INTERVAL_MS = 4000L
-        const val CHIP_CROP_WIDTH_RATIO = 0.78f
-        const val CHIP_CROP_HEIGHT_RATIO = 0.22f
+        const val CHIP_CROP_LEFT_RATIO = 0.035f
+        const val CHIP_CROP_RIGHT_RATIO = 0.49f
+        const val CHIP_CROP_TOP_RATIO = 0.065f
+        const val CHIP_CROP_BOTTOM_RATIO = 0.15f
 
         val DOM_READER_SCRIPT = """
             (function() {
@@ -310,6 +367,9 @@ class StockityWebViewReader(context: Context) {
               }
 
               const bodyText = allText.join(" ").replace(/\s+/g, " ").trim();
+              const iframeCount = document.querySelectorAll("iframe").length;
+              const canvasCount = document.querySelectorAll("canvas").length;
+              const bodyEmpty = !document.body || !String(document.body.innerText || "").trim();
               const viewportWidth = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
               const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
               let chart = null;
@@ -345,6 +405,9 @@ class StockityWebViewReader(context: Context) {
                 payout: found ? found.payout : null,
                 preview: (found ? found.matchedText : bodyText).slice(0, 200),
                 bodyText: bodyText.slice(0, 200),
+                bodyEmpty: bodyEmpty,
+                iframeCount: iframeCount,
+                canvasCount: canvasCount,
                 buyTime: buy ? buy[1] : "tidak terbaca",
                 expiryTime: expiry ? expiry[1] : "tidak terbaca",
                 chart: chart
