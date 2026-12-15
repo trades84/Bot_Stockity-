@@ -534,7 +534,12 @@ class MainActivity : Activity() {
         })
         panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG INTERNAL") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
-                startService(Intent(this@MainActivity, InternalOverlayService::class.java))
+                // Masuk ke tab Stockity Browser internal terlebih dahulu.
+                // WebView persisten akan dipakai pembaca DOM/OCR yang sama.
+                bottomNavigation?.getChildAt(1)?.performClick()
+                startService(Intent(this@MainActivity, InternalOverlayService::class.java)
+                    .putExtra("open_stockity_internal", true)
+                    .putExtra("start_mini_panel", true))
             } else {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + packageName)))
