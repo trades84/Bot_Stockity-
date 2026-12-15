@@ -2844,6 +2844,68 @@ class InternalOverlayService : Service() {
         val autoScanStatus = text("", 12, CYAN).apply {
             setPadding(0, 0, 0, dp(8))
         }
+        // Detik pemicu disimpan terpisah untuk M1 dan M5.
+        // Nilainya adalah sisa detik menuju batas candle menurut jam HP.
+        fun autoScanSecondSettingRow(timeframe: String, preferenceKey: String): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(7))
+            }
+            row.addView(text("$timeframe • Mulai saat sisa", 11, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            val secondInput = android.widget.EditText(this).apply {
+                setText(autoScanPrefs.getInt(preferenceKey, 40).coerceIn(1, 59).toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(13, 25, 40))
+                    cornerRadius = dp(8).toFloat()
+                    setStroke(dp(1), Color.rgb(54, 91, 119))
+                }
+            }
+            row.addView(secondInput, LinearLayout.LayoutParams(dp(58), dp(40)))
+            row.addView(text("detik", 10, MUTED).apply {
+                setPadding(dp(6), 0, dp(6), 0)
+            })
+            val saveButton = Button(this).apply {
+                text = "SIMPAN"
+                textSize = 10f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(8, 126, 151))
+                    cornerRadius = dp(8).toFloat()
+                }
+                setOnClickListener {
+                    val seconds = secondInput.text?.toString()?.toIntOrNull()
+                    if (seconds == null || seconds !in 1..59) {
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            "Masukkan detik 1 sampai 59.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        autoScanPrefs.edit().putInt(preferenceKey, seconds).apply()
+                        lastAutoScanAttemptAt = 0L
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            row.addView(saveButton, LinearLayout.LayoutParams(dp(82), dp(40)))
+            return row
+        }
+        autoScanCard.addView(autoScanSecondSettingRow("M1", "scan_second"))
+        autoScanCard.addView(autoScanSecondSettingRow("M5", "scan_second_m5"))
+
         val autoScanButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
