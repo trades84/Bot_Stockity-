@@ -12,6 +12,7 @@
         <activity android:name=".PerformanceAnalysisActivity" android:exported="false" />
         <activity android:name=".InternalBrowserActivity" android:exported="false" />
         <service android:name=".OverlayService" android:exported="false" />
+        <service android:name=".InternalOverlayService" android:exported="false" />
         <service android:name=".StockityAccessibilityService"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true" android:label="Bot Stockity - Pembaca Market">
