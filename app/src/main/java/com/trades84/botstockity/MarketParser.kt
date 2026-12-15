@@ -13,7 +13,7 @@ object MarketParser {
         if (clean.isEmpty()) return null
 
         fun payoutNear(index: Int): String? {
-            val candidates = listOf(index, index + 1, index - 1, index + 2, index - 2)
+            val candidates = listOf(index, index + 1, index + 2)
                 .filter { it in clean.indices }
             return candidates.firstNotNullOfOrNull { i ->
                 payoutRegex.find(clean[i])?.groupValues?.get(1)?.plus("%")
