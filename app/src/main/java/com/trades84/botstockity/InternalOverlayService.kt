@@ -1339,9 +1339,19 @@ class InternalOverlayService : Service() {
 
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
-        if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
-        if (isLastScanDisplayExpired()) showExpiredMarketFilterState()
-        else marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+        if (marketActive != fresh) {
+            marketActive = fresh
+            if (expanded) refreshExpandedPanel() else refreshCompactBar()
+        }
+        // Badge panel dan Market Filter selalu membaca label dari satu state freshness.
+        val label = marketStatusLabel()
+        statusTextView?.text = label
+        statusTextView?.setTextColor(if (fresh) GREEN else MUTED)
+        statusTextView?.background = GradientDrawable().apply {
+            setColor(if (fresh) Color.argb(30, 72, 205, 135) else Color.argb(24, 145, 160, 180))
+            cornerRadius = dp(20).toFloat()
+        }
+        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, label)
     }
 
     private fun validateCaptureBitmap(bitmap: Bitmap): String? {
