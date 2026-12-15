@@ -1452,15 +1452,46 @@ class InternalOverlayService : Service() {
 
     private fun showDetectionDialog() {
         val bitmap = detectionBitmap?.takeUnless { it.isRecycled } ?: return
+        val prefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
         val image = ImageView(this).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+        content.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val saveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(4))
+        }
+        val saveLabel = TextView(this).apply {
+            text = "Simpan"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+        }
+        val saveToggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean("save_capture_images", false)
+            contentDescription = "Simpan tangkapan asli dan hasil deteksi ke galeri"
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("save_capture_images", checked).apply()
+                android.widget.Toast.makeText(
+                    this@InternalOverlayService,
+                    if (checked) "Simpan aktif untuk SCAN berikutnya" else "Simpan nonaktif",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        saveRow.addView(saveLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        saveRow.addView(saveToggle, LinearLayout.LayoutParams(-2, -2))
+        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2))
         val dialog = AlertDialog.Builder(this)
             .setTitle("Bukti deteksi candle")
-            .setView(image)
+            .setView(content)
             .setPositiveButton("Tutup", null)
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
