@@ -153,6 +153,15 @@ class MainActivity : Activity() {
     private var currentPage = 0
     private var stockityStateRestored = false
     private var stockityFirstLoadDone = false
+    private val stockityReaderHandler = Handler(Looper.getMainLooper())
+    private val stockityWebViewReader by lazy { StockityWebViewReader(this) }
+    private val stockityReadLoop = object : Runnable {
+        override fun run() {
+            if (currentPage != 1) return
+            stockityWebView?.let { stockityWebViewReader.read(it) }
+            stockityReaderHandler.postDelayed(this, 2000L)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -606,7 +615,13 @@ class MainActivity : Activity() {
             val inStockity = index == 1
             scroll.visibility = if (inStockity) View.GONE else View.VISIBLE
             browserHost.visibility = if (inStockity) View.VISIBLE else View.GONE
-            if (inStockity) ensureStockityLoaded()
+            if (inStockity) {
+                ensureStockityLoaded()
+                stockityReaderHandler.removeCallbacks(stockityReadLoop)
+                stockityReaderHandler.post(stockityReadLoop)
+            } else {
+                stockityReaderHandler.removeCallbacks(stockityReadLoop)
+            }
             if (!inStockity) {
                 body.removeAllViews()
                 pages[index].forEach { body.addView(it) }
@@ -728,6 +743,7 @@ class MainActivity : Activity() {
                 getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
             }
         }
+        stockityWebViewReader.attach(webView)
         webView.webChromeClient = WebChromeClient()
         val saved = getSharedPreferences("stockity_browser", MODE_PRIVATE).getString("web_state", null)
         var restored = false
@@ -786,6 +802,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stockityReaderHandler.removeCallbacks(stockityReadLoop)
         stockityWebView?.apply { stopLoading(); removeAllViews(); destroy() }
         stockityWebView = null
         super.onDestroy()
