@@ -777,7 +777,7 @@ class InternalOverlayService : Service() {
                     try {
                         val startScreenshot = {
                             try {
-                                service.captureDisplay(onScreenshotReady = { apiMs ->
+                                service.captureDisplay(targetPackage = packageName, onScreenshotReady = { apiMs ->
                                     handler.post {
                                         // Screenshot display sudah diambil; tampilkan panel lagi
                                         // sebelum proses penyalinan bitmap berjalan di background.
