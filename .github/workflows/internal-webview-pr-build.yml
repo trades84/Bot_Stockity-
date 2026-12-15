@@ -43,37 +43,28 @@ jobs:
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.444"
-          APP_VERSION_CODE: "444"
+          APP_VERSION: "0.1.445"
+          APP_VERSION_CODE: "445"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
-          APP_VERSION: "0.1.444"
-          APP_VERSION_CODE: "444"
+          APP_VERSION: "0.1.445"
+          APP_VERSION_CODE: "445"
           STORE_FILE: ${{ runner.temp }}/release-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.444-release.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.445-release.apk
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.444-release.apk
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.445-release.apk
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.444-release
-          path: Bot-Stockity-0.1.444-release.apk
+          name: Bot-Stockity-0.1.445-release
+          path: Bot-Stockity-0.1.445-release.apk
           if-no-files-found: error
-      - name: Publish update to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v0.1.444
-          target_commitish: fix-internal-webview-reader
-          name: Bot Stockity v0.1.444
-          files: Bot-Stockity-0.1.444-release.apk
-          generate_release_notes: true
-          make_latest: true
