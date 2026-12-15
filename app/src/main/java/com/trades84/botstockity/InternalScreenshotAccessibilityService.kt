@@ -58,13 +58,14 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
         reading = true
         try {
             var found = false
-            for (window in windows) {
+            val activeWindows = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isFocused || it.isActive) }
+                .sortedByDescending { it.isFocused }
+            for (window in activeWindows) {
                 var root: AccessibilityNodeInfo? = null
                 try {
                     root = window.root
                     val pkg = root?.packageName?.toString()
-                    if (pkg.isNullOrBlank() ||
-                        window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    if (pkg.isNullOrBlank()) continue
                     val lines = collectText(root)
                     val parsed = MarketParser.parse(lines) ?: continue
                     val buy = extractClock(lines, "Waktu untuk membeli")
@@ -117,8 +118,10 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
             val node = queue.removeFirst()
             visited++
             try {
-                node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
-                node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
+                if (node.isVisibleToUser) {
+                    node.text?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
+                    node.contentDescription?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let(result::add)
+                }
                 for (i in 0 until node.childCount.coerceIn(0, 2500)) {
                     try { node.getChild(i)?.let(queue::addLast) } catch (_: Throwable) {}
                 }
