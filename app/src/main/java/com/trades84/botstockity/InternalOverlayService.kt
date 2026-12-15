@@ -68,6 +68,10 @@ class InternalOverlayService : Service() {
     private var readerDiagnosticTextView: TextView? = null
     private var readerSource = "menunggu"
     private var readerPreview = "Belum ada teks yang terbaca"
+    private var readerRawText = "—"
+    private var readerCleanText = "—"
+    private var readerDomDiagnosis = "DOM belum diperiksa"
+    private var readerConsecutiveFailures = 0
     private var chartLeftRatio = -1f
     private var chartTopRatio = -1f
     private var chartRightRatio = -1f
@@ -210,6 +214,10 @@ class InternalOverlayService : Service() {
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
                     readerSource = intent.getStringExtra("reader_source") ?: "DOM"
                     readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
+                    readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100).ifBlank { nextMarket + " " + nextPayout }
+                    readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerConsecutiveFailures = intent.getIntExtra("reader_failures", 0)
                     chartLeftRatio = intent.getFloatExtra("chart_left_ratio", chartLeftRatio)
                     chartTopRatio = intent.getFloatExtra("chart_top_ratio", chartTopRatio)
                     chartRightRatio = intent.getFloatExtra("chart_right_ratio", chartRightRatio)
@@ -240,13 +248,17 @@ class InternalOverlayService : Service() {
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
                 InternalMarketActions.ACTION_STATUS -> {
-                    val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
-                    readerSource = intent.getStringExtra("reader_source") ?: "gagal"
+                    val nextStatus = intent.getStringExtra("status") ?: "Pembacaan belum berhasil"
                     readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
+                    readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100)
+                    readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerConsecutiveFailures = intent.getIntExtra("reader_failures", readerConsecutiveFailures)
                     refreshReaderDiagnostic()
-                    if (hasFreshMarketRead()) return
-                    status = nextStatus
-                    marketActive = false
+                    // Gagal hanya memperbarui diagnostik. Data market terakhir tetap dipakai
+                    // sampai umur melewati batas segar atau tiga percobaan gagal beruntun.
+                    marketActive = hasFreshMarketRead()
+                    if (!marketActive && readerConsecutiveFailures >= 3) status = nextStatus
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
             }
@@ -1313,7 +1325,7 @@ class InternalOverlayService : Service() {
         timingTextView?.text = if (pendingExpiryLabel != null) "${clock(buy)} / $pendingExpiryLabel" else if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
     }
 
-    private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 3000L
+    private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
 
     private fun marketStatusLabel(): String = when {
         hasFreshMarketRead() -> "Market terbaca"
@@ -1448,8 +1460,11 @@ class InternalOverlayService : Service() {
 
     private fun readerDiagnosticLabel(): String {
         val source = readerSource.uppercase(Locale.US)
-        val preview = readerPreview.replace(Regex("\\s+"), " ").take(200)
-        return "Sumber: $source • Teks: ${preview.ifBlank { "Belum ada teks" }}"
+        val age = if (lastMarketReadAt > 0L) ((SystemClock.elapsedRealtime() - lastMarketReadAt).coerceAtLeast(0L) / 1000L).toString() + " dtk" else "—"
+        val raw = readerRawText.replace(Regex("\\s+"), " ").take(100)
+        val clean = readerCleanText.replace(Regex("\\s+"), " ").take(100)
+        val preview = readerPreview.replace(Regex("\\s+"), " ").take(100)
+        return "Sumber sukses: $source • Umur: $age • Gagal: $readerConsecutiveFailures\nMentah: ${raw.ifBlank { preview }}\nBersih: ${clean.ifBlank { "—" }}\nDOM: $readerDomDiagnosis"
     }
 
     private fun refreshReaderDiagnostic() {
