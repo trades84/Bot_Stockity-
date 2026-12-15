@@ -94,9 +94,9 @@ object InternalWebViewCapture {
         webView.post {
             val startedAt = SystemClock.elapsedRealtime()
             try {
-                if (!webView.isAttachedToWindow || webView.width <= 0 || webView.height <= 0) {
+                if (!webView.isAttachedToWindow || !webView.isShown || webView.width <= 0 || webView.height <= 0) {
                     inFlight.set(false)
-                    callback(null, "WebView belum selesai layout atau tidak terlihat")
+                    callback(null, "WebView internal tidak sedang tampil atau belum selesai layout")
                     return@post
                 }
 
