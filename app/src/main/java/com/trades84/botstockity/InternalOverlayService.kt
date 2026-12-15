@@ -866,7 +866,7 @@ class InternalOverlayService : Service() {
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
             infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(18), 1f))
-            compactCountdownTextView = text(compactCountdownLabel().let { if (it == "AUTO SCAN OFF") "OFF" else it.substringAfter("•").trim() }, 10, CYAN).apply {
+            compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
@@ -1591,11 +1591,11 @@ class InternalOverlayService : Service() {
         val timeframe = if (prefs.getBoolean("enabled_m5", false)) "M5" else "M1"
         val periodSeconds = if (timeframe == "M5") 300 else 60
         val remaining = phoneCycleRemainingSeconds(periodSeconds)
-        return "$timeframe • ${formatTimer(remaining)}"
+        return formatTimer(remaining)
     }
     private fun refreshCompactBar() {
         val countdown = compactCountdownLabel()
-        compactCountdownTextView?.text = if (countdown == "AUTO SCAN OFF") "OFF" else countdown.substringAfter("•").trim()
+        compactCountdownTextView?.text = countdown
         lastRenderedCountdown = countdown
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
