@@ -35,6 +35,12 @@ class MarketParserTest {
         assertNull(parsed)
     }
 
+    @Test fun activeCryptoIdxUsesPayoutOnFollowingVisibleLine() {
+        val parsed = MarketParser.parse(listOf("EUR/USD (OTC)", "80%", "Crypto IDX", "83%"))
+        assertEquals("Crypto IDX", parsed?.market)
+        assertEquals("83%", parsed?.payout)
+    }
+
     @Test fun currentForexMarketCanStillBeRecognized() {
         val parsed = MarketParser.parse(listOf("GBP/JPY (OTC)", "81%"))
         assertEquals("GBP/JPY (OTC)", parsed?.market)
