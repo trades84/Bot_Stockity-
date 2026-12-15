@@ -422,7 +422,7 @@ class InternalOverlayService : Service() {
                 fun cell(label: String, value: String, color: Int = Color.WHITE) = miniValueCard(label, value, color, compact)
                 val top = horizontalRow()
                 top.addView(cell("SIGNAL", "WAIT"), weightedCell()); top.addView(cell("SCORE", "--"), weightedCell())
-                val time = cell("BELI / EXP", if (marketActive) "$buyTime / $expiryTime" else "-- / --")
+                val time = cell("BELI / EXP", if (marketActive) "${formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds()))} / --:--" else "-- / --")
                 timingTextView = (time as LinearLayout).getChildAt(1) as TextView
                 top.addView(time, weightedCell()); addView(top, LinearLayout.LayoutParams(-1, 0, 1f))
                 val bottom = horizontalRow()
@@ -440,8 +440,6 @@ class InternalOverlayService : Service() {
                 }
             }
             addWeightedCard(body, factorCard, 3.0f, gap)
-            val buySeconds = parseTimerSeconds(buyTime)
-            val expirySeconds = parseTimerSeconds(expiryTime)
             val liveAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), activeCandlePeriodSeconds())
             val marketFilter = card("MARKET FILTER").apply {
                 addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel()))
@@ -574,12 +572,12 @@ class InternalOverlayService : Service() {
                     val scanStartedAt = SystemClock.elapsedRealtime()
                     lastScanDisplayState.clear()
                     lastScanStartedElapsed = scanStartedAt
-                    scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
-                    scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
+                    scanBuyTime = formatTimer(phoneCycleRemainingSeconds(lastScanCandlePeriodSeconds))
+                    scanExpiryTime = "01:00"
                     lastScanCandlePeriodSeconds = activeCandlePeriodSeconds()
                     lastPhoneClockAtScanMillis = System.currentTimeMillis()
                     lastTemporaryAgeAtScan = CandleAgeClock.ageSeconds(lastPhoneClockAtScanMillis!!, lastScanCandlePeriodSeconds)
-                    lastStockityTimerAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(lastScanCandlePeriodSeconds - 30 - it, lastScanCandlePeriodSeconds) }
+                    lastStockityTimerAgeAtScan = null // Timer Stockity tidak lagi digunakan.
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(lastPhoneClockAtScanMillis!!))
                     lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
                     val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
@@ -709,7 +707,7 @@ class InternalOverlayService : Service() {
                                     stage5cCandlestick.strength,
                                     stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints())
+                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, phoneCycleRemainingSeconds(lastScanCandlePeriodSeconds), minimumSignalDifferencePoints())
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -1270,7 +1268,7 @@ class InternalOverlayService : Service() {
         } else {
             showExpiredMarketFilterState()
         }
-        timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
+        timingTextView?.text = if (marketActive) "${formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds()))} / ${if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--"}" else "-- / --"
         refreshMarketFilterTimers()
     }
 
@@ -1573,19 +1571,13 @@ class InternalOverlayService : Service() {
         val now = SystemClock.elapsedRealtime()
         val minimumGap = if (m5) 290000L else 55000L
         if (now - lastAutoScanAttemptAt < minimumGap) return
-        val expiryRemaining = currentTimerSeconds(expiryTimerBase)
-        if (expiryRemaining == null || expiryRemaining <= 0) {
-            Log.w("BotStockityAutoScan", "Auto Scan dilewati: timer expiry Stockity tidak terbaca/valid")
-            lastAutoScanAttemptAt = now
-            return
-        }
         val button = scanButtonView
         if (button == null || !button.isEnabled) {
             Log.w("BotStockityAutoScan", "Auto Scan belum siap: aksi SCAN belum tersedia")
             return
         }
         lastAutoScanAttemptAt = now
-        Log.i("BotStockityAutoScan", "Pemicu Auto Scan ${if (m5) "M5" else "M1"} dari jam HP; countdown siklus ${formatTimer(remaining)}; expiry Stockity ${formatTimer(expiryRemaining)}")
+        Log.i("BotStockityAutoScan", "Pemicu Auto Scan ${if (m5) "M5" else "M1"} dari jam HP; countdown siklus ${formatTimer(remaining)}")
         button.performClick()
     }
 
@@ -2151,8 +2143,8 @@ class InternalOverlayService : Service() {
         root.put("scanAt", scanStartedAtIso)
         root.put("scanBuyTime", scanBuyTime)
         root.put("scanExpiryTime", scanExpiryTime)
-        root.put("saveBuyTime", currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
-        root.put("saveExpiryTime", currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
+        root.put("saveBuyTime", formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds())))
+        root.put("saveExpiryTime", if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--")
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
         val temporaryIncluded = lastAnalysis?.temporaryDecision?.contains("ikut") == true
@@ -2307,9 +2299,9 @@ class InternalOverlayService : Service() {
             if (cutoffEnabled && pendingExpiryAt > 0L) pendingExpiryAt - cutoffSeconds * 1000L
             else pendingExpiryAt
         } else {
-            parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+            lastScanStartedElapsed + 60_000L
         }
-        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, currentTimerSeconds(buyTimerBase)?.let(::formatTimer) ?: "tidak terbaca", currentTimerSeconds(expiryTimerBase)?.let(::formatTimer) ?: "tidak terbaca"))
+        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds())), if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--"))
         Log.i("BotStockityResultState", "saved scanId=$lastScanId expiryAt=$expiryAt factors=${factors.size}")
     }
 
