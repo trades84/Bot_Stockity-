@@ -377,8 +377,8 @@ class InternalOverlayService : Service() {
                 }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
-                readerDiagnosticTextView = text(readerDiagnosticLabel(), 9, MUTED).apply {
-                    maxLines = 2
+                readerDiagnosticTextView = text(readerDiagnosticLabel(), 8, MUTED).apply {
+                    maxLines = 5
                     includeFontPadding = false
                     setPadding(0, dp(3), 0, 0)
                 }
