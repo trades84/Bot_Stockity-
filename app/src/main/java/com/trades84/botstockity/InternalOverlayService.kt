@@ -256,6 +256,10 @@ class InternalOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SET_HOST_VISIBLE) {
+            panel?.visibility = if (intent.getBooleanExtra(EXTRA_HOST_VISIBLE, false)) View.VISIBLE else View.GONE
+            return START_STICKY
+        }
         if (intent?.getBooleanExtra("start_mini_panel", false) == true && expanded) {
             expanded = false
             render()
@@ -265,6 +269,7 @@ class InternalOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         loadCumulativeStats()
@@ -333,6 +338,7 @@ class InternalOverlayService : Service() {
             if (expanded) minimizePanel() else expandPanel()
         }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(54), dp(32)).apply { marginStart = dp(5) })
         if (expanded) header.addView(headerControl("×", "Tutup panel") {
+            getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putBoolean(KEY_PANEL_ENABLED, false).apply()
             stopSelf()
         }, LinearLayout.LayoutParams(dp(34), dp(28)).apply { marginStart = dp(4) })
         if (expanded) root.addView(header)
@@ -3431,6 +3437,7 @@ class InternalOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
@@ -3444,6 +3451,13 @@ class InternalOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_SET_HOST_VISIBLE = "com.trades84.botstockity.INTERNAL_PANEL_HOST_VISIBILITY"
+        const val EXTRA_HOST_VISIBLE = "host_visible"
+        const val PREFS_HOST = "internal_panel_host_state"
+        const val KEY_PANEL_ENABLED = "panel_enabled"
+        @Volatile var isRunning: Boolean = false
+            private set
+
         private val CYAN = Color.rgb(35, 205, 220)
         private val MUTED = Color.rgb(155, 170, 190)
         private val CARD = Color.rgb(22, 34, 52)
