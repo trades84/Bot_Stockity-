@@ -5,13 +5,17 @@ import android.content.Intent
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * Separate DOM reader for the in-app Stockity WebView.
  * It forwards only verified market metadata through the existing market broadcast.
  * The external AccessibilityService reader is intentionally untouched.
  */
+object InternalMarketActions {
+    const val ACTION_MARKET = "com.trades84.botstockity.INTERNAL_MARKET"
+    const val ACTION_STATUS = "com.trades84.botstockity.INTERNAL_STATUS"
+}
+
 class StockityWebViewReader(private val context: Context) {
     private val bridge = Bridge()
 
@@ -25,7 +29,7 @@ class StockityWebViewReader(private val context: Context) {
               try {
                 var text = (document.body && document.body.innerText) ? document.body.innerText : '';
                 if (!text) return;
-                var lines = text.split(/\\n+/).map(function(x){return x.trim();}).filter(Boolean);
+                var lines = text.replace(/\\r/g, '').split(/\n+/).map(function(x){return x.trim();}).filter(Boolean);
                 var payload = {
                   lines: lines,
                   url: String(location.href || ''),
@@ -51,7 +55,7 @@ class StockityWebViewReader(private val context: Context) {
                 val parsed = MarketParser.parse(lines) ?: return
                 val buyTime = extractClock(lines, "Waktu untuk membeli")
                 val expiryTime = extractClock(lines, "Hingga kedaluwarsa")
-                val intent = Intent(StockityAccessibilityService.ACTION_MARKET)
+                val intent = Intent(InternalMarketActions.ACTION_MARKET)
                     .setPackage(context.packageName)
                     .putExtra("market", parsed.market)
                     .putExtra("payout", parsed.payout)
