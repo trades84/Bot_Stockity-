@@ -2269,13 +2269,10 @@ class InternalOverlayService : Service() {
         val factors = factorValueViews.keys.associateWith { name ->
             FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
         }
-        val expiryAt = if (result.signal == "BUY" || result.signal == "SELL") {
-            val validityPrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
-            val timeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
-            val cutoffEnabled = validityPrefs.getBoolean("expiry_enabled_$timeframeKey", true)
-            val cutoffSeconds = validityPrefs.getInt("expiry_seconds_$timeframeKey", 10).coerceIn(1, 59)
-            if (cutoffEnabled && pendingExpiryAt > 0L) pendingExpiryAt - cutoffSeconds * 1000L
-            else pendingExpiryAt
+        // Bekukan sinyal dan seluruh faktor sampai batas EXP yang sebenarnya.
+        // Jangan gunakan cutoff tampilan lebih awal; siklus Auto Scan menunggu EXP selesai.
+        val expiryAt = if ((result.signal == "BUY" || result.signal == "SELL") && pendingExpiryAt > 0L) {
+            pendingExpiryAt
         } else {
             lastScanStartedElapsed + 60_000L
         }
@@ -2556,6 +2553,7 @@ class InternalOverlayService : Service() {
             .putInt("market:$market:WAIT", prefs.getInt("market:$market:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
             .apply()
         if (result.signal == "BUY" || result.signal == "SELL") {
+            archiveExpiredSignalBeforeReplacement()
             pendingSignal = result.signal
             pendingScanId = lastScanId
             pendingMarket = market
@@ -2625,9 +2623,11 @@ class InternalOverlayService : Service() {
     private fun clearPendingSignal() {
         pendingOutcomePrefs.edit().clear().commit()
         pendingScanId = ""
+        pendingSignal = null
         pendingMarket = ""
         pendingPayout = ""
         pendingEntryPrice = null
+        pendingManualReady = false
         pendingEntryStartAt = 0L
         pendingExpiryAt = 0L
         pendingEntryStartWallAt = 0L
@@ -2638,9 +2638,29 @@ class InternalOverlayService : Service() {
 
     private fun isAnalysisLocked(): Boolean {
         if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
-        // Jangan izinkan SCAN baru menimpa sinyal yang hasilnya belum tercatat.
-        // Setelah EXP, pengguna harus menyelesaikan hasil manual bila harga expiry tidak valid.
-        return true
+        // Kunci hasil hanya selama EXP 60 detik. Setelah EXP, Auto Scan boleh
+        // berjalan lagi sesuai detik pemicu yang dipilih pengguna.
+        return pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt
+    }
+
+    private fun archiveExpiredSignalBeforeReplacement() {
+        val signal = pendingSignal ?: return
+        if ((signal != "BUY" && signal != "SELL") ||
+            pendingExpiryAt <= 0L ||
+            SystemClock.elapsedRealtime() < pendingExpiryAt ||
+            pendingOutcomeRecorded) return
+
+        // Pertahankan jejak sinyal lama di CSV jika harga expiry tidak tersedia
+        // dan pengguna belum mencatat hasil manual sebelum siklus scan berikutnya.
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
+        appendSignalCsv(listOf(
+            "OUTCOME", pendingScanId, SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
+            version, pendingMarket, pendingPayout, "", "", "", "", "", "", "", signal,
+            "EXP selesai; hasil belum dikonfirmasi sebelum SCAN ulang", "", "",
+            pendingEntryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "auto_rescan_after_expiry", ""
+        ))
+        clearPendingSignal()
+        Log.i("BotStockityOutcome", "Sinyal $signal diarsipkan sebagai BELUM_DIKONFIRMASI sebelum scan ulang.")
     }
 
     private fun checkPendingSignalExpiry() {
