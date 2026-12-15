@@ -68,3 +68,16 @@ jobs:
           name: Bot-Stockity-0.1.445-release
           path: Bot-Stockity-0.1.445-release.apk
           if-no-files-found: error
+      - name: Publish official GitHub Release for updater
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.445
+          target_commitish: fix-internal-market-freshness-ocr
+          name: Bot Stockity v0.1.445
+          body: |
+            Pembaruan mode INTERNAL:
+            - Menyatukan status data market valid dan waktu pembacaan terakhir.
+            - Memperbaiki crop OCR chip market serta diagnostik DOM/OCR.
+            - Tidak mengubah mode eksternal, formula, bobot, atau keputusan sinyal.
+          files: Bot-Stockity-0.1.445-release.apk
+          make_latest: true
