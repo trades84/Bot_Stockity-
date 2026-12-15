@@ -218,7 +218,7 @@ class StockityWebViewReader(context: Context) {
     private fun parsePair(rawText: String): Pair<String, String>? {
         val normalized = rawText.replace(Regex("\\s+"), " ").trim()
         val regex = Regex(
-            """(?i)([A-Za-z][A-Za-z0-9]*(?:[ ._/-]+[A-Za-z0-9]+){0,5}(?:\\s*\\(OTC\\))?)\\s+(\\d{1,3}(?:[.,]\\d+)?)\\s*%"""
+            """(?i)([A-Za-z][A-Za-z0-9]*(?:[ ._/-]+[A-Za-z0-9]+){0,5}(?:\s*\(OTC\))?)\s+(\d{1,3}(?:[.,]\d+)?)\s*%"""
         )
         val blocked = setOf("payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset")
         for (match in regex.findAll(normalized)) {
@@ -268,7 +268,7 @@ class StockityWebViewReader(context: Context) {
                     try {
                       const visible = !el.getClientRects || el.getClientRects().length > 0;
                       const text = visible
-                        ? String(el.innerText || el.textContent || "").replace(/\\s+/g, " ").trim()
+                        ? String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim()
                         : "";
                       if (text.length >= 3 && text.length <= 180) candidates.push(text);
                       if (text) allText.push(text);
@@ -288,11 +288,11 @@ class StockityWebViewReader(context: Context) {
               scan(document);
 
               function parsePair(raw) {
-                const text = String(raw || "").replace(/\\s+/g, " ").trim();
-                const regex = /([A-Za-z][A-Za-z0-9]*(?:[ ._\\/-]+[A-Za-z0-9]+){0,5}(?:\\s*\\(OTC\\))?)\\s+(\\d{1,3}(?:[.,]\\d+)?)\\s*%/ig;
+                const text = String(raw || "").replace(/\s+/g, " ").trim();
+                const regex = /([A-Za-z][A-Za-z0-9]*(?:[ ._\/-]+[A-Za-z0-9]+){0,5}(?:\s*\(OTC\))?)\s+(\d{1,3}(?:[.,]\d+)?)\s*%/ig;
                 let match;
                 while ((match = regex.exec(text)) !== null) {
-                  const market = match[1].replace(/^(market|asset|instrument)\\s*[:\\-]?\\s*/i, "").trim();
+                  const market = match[1].replace(/^(market|asset|instrument)\s*[:\-]?\s*/i, "").trim();
                   const payout = Number(String(match[2]).replace(",", "."));
                   const blocked = ["payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset"];
                   if (market.length >= 3 && market.length <= 60 && !blocked.includes(market.toLowerCase()) && payout >= 50 && payout <= 100) {
@@ -309,7 +309,7 @@ class StockityWebViewReader(context: Context) {
                 if (found) break;
               }
 
-              const bodyText = allText.join(" ").replace(/\\s+/g, " ").trim();
+              const bodyText = allText.join(" ").replace(/\s+/g, " ").trim();
               const viewportWidth = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
               const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
               let chart = null;
@@ -338,8 +338,8 @@ class StockityWebViewReader(context: Context) {
                 }
               } catch (e) {}
 
-              const buy = bodyText.match(/Waktu untuk membeli[\\s\\S]{0,80}?(\\d{1,2}:\\d{2})/i);
-              const expiry = bodyText.match(/Hingga kedaluwarsa[\\s\\S]{0,80}?(\\d{1,2}:\\d{2})/i);
+              const buy = bodyText.match(/Waktu untuk membeli[\s\S]{0,80}?(\d{1,2}:\d{2})/i);
+              const expiry = bodyText.match(/Hingga kedaluwarsa[\s\S]{0,80}?(\d{1,2}:\d{2})/i);
               return JSON.stringify({
                 market: found ? found.market : null,
                 payout: found ? found.payout : null,
