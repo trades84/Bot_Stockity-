@@ -1585,15 +1585,13 @@ class InternalOverlayService : Service() {
 
     private fun compactCountdownLabel(): String {
         val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
-        val mode = when {
-            prefs.getBoolean("enabled_m5", false) -> "M5"
-            prefs.getBoolean("enabled", false) -> "M1"
-            else -> "OFF"
-        }
-        if (mode == "OFF") return "AUTO SCAN OFF"
-        if (!marketActive || !hasFreshMarketRead()) return "$mode • menunggu market aktif"
-        val remaining = phoneCycleRemainingSeconds(if (mode == "M5") 300 else 60)
-        return formatTimer(remaining)
+        // Countdown adalah jam candle internal, bukan status Auto Scan.
+        // Saat Auto Scan M5 aktif gunakan siklus M5; selain itu default M1,
+        // termasuk ketika Auto Scan OFF.
+        val timeframe = if (prefs.getBoolean("enabled_m5", false)) "M5" else "M1"
+        val periodSeconds = if (timeframe == "M5") 300 else 60
+        val remaining = phoneCycleRemainingSeconds(periodSeconds)
+        return "$timeframe • ${formatTimer(remaining)}"
     }
     private fun refreshCompactBar() {
         val countdown = compactCountdownLabel()
