@@ -65,6 +65,13 @@ class InternalOverlayService : Service() {
     private var timingTextView: TextView? = null
     private var captureStatusView: TextView? = null
     private var captureThumbnail: ImageView? = null
+    private var readerDiagnosticTextView: TextView? = null
+    private var readerSource = "menunggu"
+    private var readerPreview = "Belum ada teks yang terbaca"
+    private var chartLeftRatio = -1f
+    private var chartTopRatio = -1f
+    private var chartRightRatio = -1f
+    private var chartBottomRatio = -1f
     private var captureResultText = "Belum ada tangkapan"
     private var detectionFile = "—"
     private var captureBitmap: Bitmap? = null
@@ -201,6 +208,13 @@ class InternalOverlayService : Service() {
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
                     val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
+                    readerSource = intent.getStringExtra("reader_source") ?: "DOM"
+                    readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    chartLeftRatio = intent.getFloatExtra("chart_left_ratio", chartLeftRatio)
+                    chartTopRatio = intent.getFloatExtra("chart_top_ratio", chartTopRatio)
+                    chartRightRatio = intent.getFloatExtra("chart_right_ratio", chartRightRatio)
+                    chartBottomRatio = intent.getFloatExtra("chart_bottom_ratio", chartBottomRatio)
+                    refreshReaderDiagnostic()
                     latestPriceText = intent.getStringExtra("price_text").orEmpty()
                     latestPriceReason = intent.getStringExtra("price_reason") ?: "harga sumbu kanan tidak ditemukan"
                     latestPriceReadAt = intent.getLongExtra("price_read_at", SystemClock.elapsedRealtime())
@@ -227,6 +241,9 @@ class InternalOverlayService : Service() {
                 }
                 InternalMarketActions.ACTION_STATUS -> {
                     val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
+                    readerSource = intent.getStringExtra("reader_source") ?: "gagal"
+                    readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    refreshReaderDiagnostic()
                     if (hasFreshMarketRead()) return
                     status = nextStatus
                     marketActive = false
@@ -271,6 +288,7 @@ class InternalOverlayService : Service() {
         timingTextView = null
         captureStatusView = null
         captureThumbnail = null
+        readerDiagnosticTextView = null
         marketFilterViews.clear()
         factorValueViews.clear()
         factorLabelViews.clear()
@@ -344,6 +362,12 @@ class InternalOverlayService : Service() {
                 }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                readerDiagnosticTextView = text(readerDiagnosticLabel(), 9, MUTED).apply {
+                    maxLines = 2
+                    includeFontPadding = false
+                    setPadding(0, dp(3), 0, 0)
+                }
+                identity.addView(readerDiagnosticTextView, LinearLayout.LayoutParams(-1, -2))
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
                 val payoutPanel = LinearLayout(this@InternalOverlayService).apply {
                     orientation = LinearLayout.VERTICAL
@@ -558,34 +582,25 @@ class InternalOverlayService : Service() {
                     }
                     stopScanButtonPulse()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
-                    val target = panel; val service = InternalScreenshotAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
-                    if (target == null || service == null || params == null) {
-                        captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
+                    val target = panel
+                    if (target == null) {
+                        captureResultText = "GAGAL: panel internal tidak tersedia"; captureBitmap = null
                         recordRejectedScan(captureResultText)
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
                     }
-                    val useWindowCapture = Build.VERSION.SDK_INT >= 34
+                    // PixelCopy menangkap Window Activity yang memuat WebView, bukan display penuh.
+                    // Window overlay panel mini berada terpisah sehingga tidak masuk ke bitmap.
+                    val useWindowCapture = true
                     val hiddenAt = SystemClock.elapsedRealtime()
-                    val originalVisibility = target.visibility
-                    var hiddenMsAtReattach = -1L
-                    var screenshotCallMs = 0L
+                    var hiddenMsAtReattach = 0L
+                    var capturedWebViewHeight = 0
                     val completed = AtomicBoolean(false)
-                    val panelRestored = AtomicBoolean(false)
+                    val panelRestored = AtomicBoolean(true)
                     lateinit var timeout: Runnable
                     lateinit var processingTimeout: Runnable
                     fun restorePanel() {
-                        if (!useWindowCapture && panelRestored.compareAndSet(false, true)) {
-                            try {
-                                // Keep the overlay window attached. Only hide its drawing surface
-                                // for the Android 11–13 display screenshot, then restore visibility.
-                                target.visibility = originalVisibility
-                                hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
-                            } catch (e: Exception) {
-                                panelRestored.set(false)
-                                Log.e("BotStockityCapture", "Gagal menampilkan kembali panel", e)
-                            }
-                        }
+                        // Tidak perlu menyembunyikan panel: PixelCopy mengambil Window Activity WebView saja.
                     }
                     fun finishCapture(bitmap: Bitmap?, failure: String?, captureMs: Long) {
                         if (!completed.compareAndSet(false, true)) {
@@ -622,11 +637,24 @@ class InternalOverlayService : Service() {
 
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
-                                val nodeBoundsValid = nodeChartTopScreen >= 0 && nodeChartBottomScreen > nodeChartTopScreen && nodeScreenHeight > 0
-                                val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
-                                    if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan)
+                                // Canvas chart WebView dilaporkan sebagai rasio viewport oleh DOM reader.
+                                // Jika tersedia, potong area grafik dari bitmap WebView; fallback tetap
+                                // memakai kalibrasi proporsional CandleDetector yang sudah ada.
+                                val chartCrop = cropInternalChart(original, capturedWebViewHeight)
+                                val detectionSource = chartCrop ?: original
+                                val detection = if (chartCrop != null) {
+                                    CandleDetector.detect(
+                                        detectionSource, scanBuyTime, 0,
+                                        detectionSource.height - 1, "proporsi",
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                    )
+                                } else {
+                                    CandleDetector.detect(
+                                        original, scanBuyTime, null, null, "proporsi",
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                    )
+                                }
+                                chartCrop?.takeUnless { it.isRecycled }?.recycle()
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
                                 lastBoundaryOriginalTop = detection.originalChartTop
@@ -768,44 +796,32 @@ class InternalOverlayService : Service() {
                         Log.i("BotStockityScanTiming", lastScanDebug)
                     }
                     timeout = Runnable {
-                        finishCapture(null, "tidak ada respons dari API screenshot dalam 2 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                        finishCapture(null, "PixelCopy tidak memberi hasil dalam 8 detik", SystemClock.elapsedRealtime() - scanStartedAt)
                     }
                     processingTimeout = Runnable {
-                        finishCapture(null, "API screenshot merespons, tetapi pemrosesan gambar tidak selesai dalam 8 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                        finishCapture(null, "Pemrosesan bitmap internal melewati batas waktu", SystemClock.elapsedRealtime() - scanStartedAt)
                     }
-                    handler.postDelayed(timeout, 2000L)
+                    handler.postDelayed(timeout, 8000L)
                     try {
-                        val startScreenshot = {
-                            try {
-                                service.captureDisplay(targetPackage = packageName, onScreenshotReady = { apiMs ->
-                                    handler.post {
-                                        // Screenshot display sudah diambil; tampilkan panel lagi
-                                        // sebelum proses penyalinan bitmap berjalan di background.
-                                        handler.removeCallbacks(timeout)
-                                        screenshotCallMs = apiMs
-                                        restorePanel()
-                                        if (!completed.get()) handler.postDelayed(processingTimeout, 8000L)
-                                    }
-                                }) { bitmap, failure, captureCallMs ->
-                                    handler.post { finishCapture(bitmap, failure, captureCallMs) }
-                                }
-                            } catch (e: Exception) {
-                                handler.post {
-                                    finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                        InternalWebViewCapture.request { frame, failure ->
+                            handler.post {
+                                if (frame != null) {
+                                    capturedWebViewHeight = frame.webViewHeight
+                                    handler.removeCallbacks(timeout)
+                                    handler.postDelayed(processingTimeout, 12000L)
+                                    finishCapture(frame.bitmap, null, frame.elapsedMs)
+                                } else {
+                                    finishCapture(
+                                        null,
+                                        failure ?: "PixelCopy WebView gagal",
+                                        SystemClock.elapsedRealtime() - scanStartedAt
+                                    )
                                 }
                             }
                         }
-                        if (!useWindowCapture) {
-                            // Sembunyikan isi panel saja, bukan melepas window dari WindowManager.
-                            // Beri satu jeda frame agar Android 11 sempat menggambar chart tanpa overlay.
-                            target.visibility = View.INVISIBLE
-                            handler.postDelayed({ if (!completed.get()) startScreenshot() }, 90L)
-                        } else {
-                            startScreenshot()
-                        }
                     } catch (e: Exception) {
                         handler.post {
-                            finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                            finishCapture(null, "pemanggilan PixelCopy gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
                         }
                     }
                 }
@@ -1425,6 +1441,38 @@ class InternalOverlayService : Service() {
             (resources.displayMetrics.widthPixels * 0.94f).toInt(),
             (resources.displayMetrics.heightPixels * 0.82f).toInt()
         )
+    }
+
+    private fun readerDiagnosticLabel(): String {
+        val source = readerSource.uppercase(Locale.US)
+        val preview = readerPreview.replace(Regex("\\s+"), " ").take(200)
+        return "Sumber: $source • Teks: ${preview.ifBlank { "Belum ada teks" }}"
+    }
+
+    private fun refreshReaderDiagnostic() {
+        readerDiagnosticTextView?.text = readerDiagnosticLabel()
+        readerDiagnosticTextView?.setTextColor(
+            if (readerSource.equals("DOM", true) || readerSource.equals("OCR", true)) GREEN else MUTED
+        )
+    }
+
+    private fun cropInternalChart(source: Bitmap, fullWebViewHeight: Int): Bitmap? {
+        if (fullWebViewHeight <= 0 ||
+            chartLeftRatio !in 0f..1f || chartTopRatio !in 0f..1f ||
+            chartRightRatio !in 0f..1f || chartBottomRatio !in 0f..1f ||
+            chartRightRatio <= chartLeftRatio || chartBottomRatio <= chartTopRatio) return null
+
+        val left = (chartLeftRatio * source.width).toInt().coerceIn(0, source.width - 1)
+        val right = (chartRightRatio * source.width).toInt().coerceIn(left + 1, source.width)
+        val top = (chartTopRatio * fullWebViewHeight).toInt().coerceIn(0, source.height - 1)
+        val bottom = (chartBottomRatio * fullWebViewHeight).toInt().coerceIn(top + 1, source.height)
+        if (right - left < 200 || bottom - top < 300) return null
+
+        return try {
+            Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun bindCaptureResult() {
