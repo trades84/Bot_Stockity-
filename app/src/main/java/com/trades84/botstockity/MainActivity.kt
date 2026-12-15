@@ -147,7 +147,6 @@ class MainActivity : Activity() {
     private var dashboardCancelledValue: TextView? = null
     private var dashboardUnclassifiedValue: TextView? = null
     private var stockityWebView: WebView? = null
-    private var contentHost: FrameLayout? = null
     private var bottomNavigation: LinearLayout? = null
     private var stockityNavVisible = true
     private var currentPage = 0
@@ -572,7 +571,7 @@ class MainActivity : Activity() {
                 setMargins(0, dp(8), dp(8), 0)
             })
         }
-        contentHost = FrameLayout(this).apply {
+        val contentContainer = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
             addView(browserHost, FrameLayout.LayoutParams(-1, -1))
             browserHost.visibility = View.GONE
@@ -581,7 +580,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
-        root.addView(contentHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(contentContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
