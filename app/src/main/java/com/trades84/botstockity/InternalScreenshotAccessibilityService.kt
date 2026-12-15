@@ -221,7 +221,8 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
                     }
                     break
                 }
-                val id = targetWindowId                if (id == null) {
+                val id = targetWindowId
+                if (id == null) {
                     callback(null, "Jendela aplikasi Stockity tidak ditemukan; pastikan Stockity sedang tampil di layar", android.os.SystemClock.elapsedRealtime() - invocationAt)
                     return
                 }
