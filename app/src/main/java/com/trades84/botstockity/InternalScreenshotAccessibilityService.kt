@@ -124,6 +124,10 @@ class InternalScreenshotAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun recycleNode(node: AccessibilityNodeInfo?) {
+        try { node?.recycle() } catch (_: Throwable) {}
+    }
+
     companion object {
         @Volatile var instance: InternalScreenshotAccessibilityService? = null
             private set
