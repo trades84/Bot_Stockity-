@@ -27,6 +27,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.os.Parcel
+import android.util.Base64
 import java.io.File
 
 
@@ -82,6 +89,12 @@ private class DashboardNavIcon(context: Context, private val iconType: Int) : Vi
                 canvas.drawLine(12f, 7.5f, 12f, 12f, iconPaint)
                 canvas.drawLine(12f, 12f, 15.5f, 14.5f, iconPaint)
             }
+            4 -> {
+                canvas.drawCircle(12f, 12f, 3f, iconPaint)
+                canvas.drawArc(5f, 3f, 19f, 21f, 0f, 360f, false, iconPaint)
+                canvas.drawOval(9f, 3f, 15f, 21f, iconPaint)
+                canvas.drawLine(3.5f, 12f, 20.5f, 12f, iconPaint)
+            }
             else -> {
                 canvas.drawCircle(12f, 12f, 3f, iconPaint)
                 val angles = floatArrayOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f)
@@ -133,6 +146,12 @@ class MainActivity : Activity() {
     private var dashboardAuditValue: TextView? = null
     private var dashboardCancelledValue: TextView? = null
     private var dashboardUnclassifiedValue: TextView? = null
+    private var stockityWebView: WebView? = null
+    private var bottomNavigation: LinearLayout? = null
+    private var stockityNavVisible = true
+    private var currentPage = 0
+    private var stockityStateRestored = false
+    private var stockityFirstLoadDone = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -528,24 +547,40 @@ class MainActivity : Activity() {
         })
         historySections.add(historySection)
 
-        val browserSection = sectionBox("BROWSER INTERNAL")
-        browserSection.addView(label(
-            "Buka Stockity langsung di dalam aplikasi Bot Stockity.",
-            11, muted
-        ))
-        browserSection.addView(actionButton("BUKA STOCKITY") {
-            startActivity(Intent(this@MainActivity, InternalBrowserActivity::class.java))
-        })
-        settingsSections.add(browserSection)
-
-        val pages = listOf(homeSections, analysisSections, historySections, settingsSections)
-        val navLabels = listOf("BERANDA", "ANALISIS", "RIWAYAT", "PENGATURAN")
+        val pages = listOf(homeSections, emptyList(), analysisSections, historySections, settingsSections)
+        val navLabels = listOf("BERANDA", "STOCKITY", "ANALISIS", "RIWAYAT", "PENGATURAN")
         scroll.addView(body)
+        val webView = createPersistentStockityWebView()
+        stockityWebView = webView
+        val browserHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(8, 13, 22))
+            addView(webView, FrameLayout.LayoutParams(-1, -1))
+            val toggleHint = TextView(this@MainActivity).apply {
+                text = "☰  MENU"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(0, 115, 145)); cornerRadius = dp(18).toFloat()
+                }
+                elevation = dp(8).toFloat()
+                setOnClickListener { toggleStockityNavigation() }
+            }
+            addView(toggleHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+                setMargins(0, dp(8), dp(8), 0)
+            })
+        }
+        val contentContainer = FrameLayout(this).apply {
+            addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            addView(browserHost, FrameLayout.LayoutParams(-1, -1))
+            browserHost.visibility = View.GONE
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(contentContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -556,8 +591,17 @@ class MainActivity : Activity() {
         lateinit var navItems: List<LinearLayout>
         lateinit var navIcons: List<DashboardNavIcon>
         fun showPage(index: Int) {
-            body.removeAllViews()
-            pages[index].forEach { body.addView(it) }
+            currentPage = index
+            val inStockity = index == 1
+            scroll.visibility = if (inStockity) View.GONE else View.VISIBLE
+            browserHost.visibility = if (inStockity) View.VISIBLE else View.GONE
+            if (inStockity) ensureStockityLoaded()
+            if (!inStockity) {
+                body.removeAllViews()
+                pages[index].forEach { body.addView(it) }
+            }
+            bottomNavigation?.visibility = View.VISIBLE
+            stockityNavVisible = true
             navItems.forEachIndexed { itemIndex, item ->
                 val selected = itemIndex == index
                 item.setBackground(GradientDrawable().apply {
@@ -570,7 +614,7 @@ class MainActivity : Activity() {
                     if (selected) cyan else Color.rgb(154, 170, 189)
                 )
             }
-            scroll.scrollTo(0, 0)
+            if (!inStockity) scroll.scrollTo(0, 0)
         }
         navIcons = navLabels.indices.map { index ->
             DashboardNavIcon(this, index).apply {
@@ -601,6 +645,7 @@ class MainActivity : Activity() {
             }
         }
         navItems.forEach { bottomNav.addView(it) }
+        bottomNavigation = bottomNav
         root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(70)))
         showPage(0)
         setContentView(root)
@@ -647,6 +692,89 @@ class MainActivity : Activity() {
                     .setDuration(320).withEndAction { root.removeView(splash) }.start()
             }, 650)
         }.start()
+    }
+
+    private fun createPersistentStockityWebView(): WebView {
+        val webView = WebView(this)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.databaseEnabled = true
+        webView.settings.javaScriptCanOpenWindowsAutomatically = false
+        webView.settings.setSupportMultipleWindows(false)
+        webView.settings.allowFileAccess = false
+        webView.settings.allowContentAccess = false
+        webView.settings.setGeolocationEnabled(false)
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+            override fun onPageFinished(view: WebView, url: String) {
+                getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
+            }
+        }
+        webView.webChromeClient = WebChromeClient()
+        val saved = getSharedPreferences("stockity_browser", MODE_PRIVATE).getString("web_state", null)
+        var restored = false
+        if (!saved.isNullOrBlank()) {
+            try {
+                val bytes = Base64.decode(saved, Base64.DEFAULT)
+                val parcel = Parcel.obtain()
+                parcel.unmarshall(bytes, 0, bytes.size)
+                parcel.setDataPosition(0)
+                val state = parcel.readBundle(javaClass.classLoader)
+                parcel.recycle()
+                if (state != null && webView.restoreState(state) != null) restored = true
+            } catch (_: Exception) { }
+        }
+        stockityStateRestored = restored
+        return webView
+    }
+
+    private fun ensureStockityLoaded() {
+        val webView = stockityWebView ?: return
+        if (stockityStateRestored || stockityFirstLoadDone) return
+        stockityFirstLoadDone = true
+        val lastUrl = getSharedPreferences("stockity_browser", MODE_PRIVATE).getString("last_url", null)
+        webView.loadUrl(lastUrl ?: STOCKITY_START_URL)
+    }
+
+    private fun saveStockityWebViewState() {
+        val webView = stockityWebView ?: return
+        try {
+            val state = Bundle()
+            webView.saveState(state)
+            val parcel = Parcel.obtain()
+            parcel.writeBundle(state)
+            val bytes = parcel.marshall()
+            parcel.recycle()
+            getSharedPreferences("stockity_browser", MODE_PRIVATE).edit()
+                .putString("web_state", Base64.encodeToString(bytes, Base64.NO_WRAP)).apply()
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) { }
+    }
+
+    private fun toggleStockityNavigation() {
+        if (currentPage != 1) return
+        stockityNavVisible = !stockityNavVisible
+        bottomNavigation?.visibility = if (stockityNavVisible) View.VISIBLE else View.GONE
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        saveStockityWebViewState()
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onPause() {
+        saveStockityWebViewState()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        stockityWebView?.apply { stopLoading(); removeAllViews(); destroy() }
+        stockityWebView = null
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -862,4 +990,8 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    companion object {
+        private const val STOCKITY_START_URL = "https://stockity-mr.com/auth?invite_code=8a7c5dcebfbb153fe2789f292b8dccd1#SignUp"
+    }
 }
