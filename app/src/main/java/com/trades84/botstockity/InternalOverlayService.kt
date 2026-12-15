@@ -442,23 +442,15 @@ class InternalOverlayService : Service() {
                     .also { marketFilterViews["candle"] = it }
                 setOnClickListener {
                     val analysis = lastAnalysis
-                    val currentBuy = currentTimerSeconds(buyTimerBase)
-                    val currentExpiry = currentTimerSeconds(expiryTimerBase)
                     val currentPeriod = activeCandlePeriodSeconds()
                     val currentAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), currentPeriod)
-                    val currentStockityAge = currentBuy?.let { Math.floorMod(currentPeriod - 30 - it, currentPeriod) }
+                    val phoneRemaining = phoneCycleRemainingSeconds(currentPeriod)
                     val message = buildString {
                         append("Filter Sideways: ").append(if (isSidewaysFilterEnabled()) "ON" else "OFF")
                         append("\nStatus: ").append(analysis?.filterReason ?: marketStatusLabel())
-                        append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
-                        append("\nKedaluwarsa: ").append(currentExpiry?.let { formatTimer(it) } ?: "timer tidak terbaca")
-                        append("\nSelisih timer: ").append(
-                            if (currentBuy != null && currentExpiry != null) "${kotlin.math.abs(currentBuy - currentExpiry)} detik" else "tidak terbaca"
-                        )
-                        append("\nUmur (jam HP): ").append("${currentAge} detik")
-                        append("\nUmur (timer Stockity, pembanding): ").append(currentStockityAge?.let { "$it detik" } ?: "timer tidak terbaca")
-                        append("\nSelisih umur: ").append(currentStockityAge?.let { "${kotlin.math.abs(currentAge - it)} detik" } ?: "tidak terbaca")
-                        append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "timer tidak terbaca")
+                        append("\nSisa candle (jam HP): ").append(formatTimer(phoneRemaining))
+                        append("\nUmur candle (jam HP): ").append("${currentAge} detik")
+                        append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "belum dipindai")
                         append("\nKeputusan candle: ").append(analysis?.temporaryDecision ?: "Belum dipindai")
                         if (analysis != null) {
                             append("\nATR: ").append("%.3f".format(Locale.US, analysis.atr))
@@ -1288,40 +1280,16 @@ class InternalOverlayService : Service() {
             }
             return
         }
-        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
-        val accessibilityBuy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
-        val accessibilityExpiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
-        val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
-        val useM5 = prefs.getBoolean("enabled_m5", false)
-        val useM1 = prefs.getBoolean("enabled", false)
-        val period = if (useM5) 300 else 60
-        val usePhoneCycle = useM5 || useM1
-        val buy = if (usePhoneCycle) phoneCycleRemainingSeconds(period) else accessibilityBuy
+        // Market Filter menggunakan jam HP sebagai satu-satunya sumber timer live.
+        // Tidak membaca atau fallback ke timer teks Stockity.
+        val period = activeCandlePeriodSeconds()
+        val buy = phoneCycleRemainingSeconds(period)
         val nowElapsed = SystemClock.elapsedRealtime()
-        val pendingExpiryLabel = when {
-            pendingSignal != "BUY" && pendingSignal != "SELL" -> null
-            pendingEntryStartAt > nowElapsed -> "menunggu entry"
-            pendingExpiryAt > nowElapsed -> formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())
-            else -> "00:00"
-        }
-        val expiry = if (pendingExpiryLabel != null) null else if (usePhoneCycle) {
-            // Tampilan timer umum tetap mengikuti siklus perangkat.
-            val elapsedInCycle = period - phoneCycleRemainingSeconds(period)
-            (60 - elapsedInCycle).coerceAtLeast(0)
-        } else accessibilityExpiry
-        fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val livePeriodSeconds = activeCandlePeriodSeconds()
-        // M5 live age must follow the actual five-minute wall-clock boundary.
-        // Keep the existing M1 timer-based display path unchanged.
-        val age = if (livePeriodSeconds == 300) {
-            CandleAgeClock.ageSeconds(System.currentTimeMillis(), livePeriodSeconds)
-        } else {
-            accessibilityBuy?.let { Math.floorMod(livePeriodSeconds - 30 - it, livePeriodSeconds) }
-        }
+        val age = CandleAgeClock.ageSeconds(System.currentTimeMillis(), period)
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
-        timingTextView?.text = if (pendingExpiryLabel != null) "${clock(buy)} / $pendingExpiryLabel" else if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+        timingTextView?.text = formatTimer(buy)
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
@@ -1844,8 +1812,8 @@ class InternalOverlayService : Service() {
             if (index <= 0) null else line.substring(0, index).trim() to line.substring(index + 1).trim()
         }.toList()
         val groups = listOf(
-            "STATUS FILTER" to listOf("Filter Sideways", "Status", "Waktu beli", "Kedaluwarsa", "Selisih timer"),
-            "SINKRONISASI CANDLE" to listOf("Umur (jam HP)", "Umur (timer Stockity, pembanding)", "Selisih umur", "Umur candle saat SCAN", "Keputusan candle"),
+            "STATUS FILTER" to listOf("Filter Sideways", "Status", "Sisa candle (jam HP)", "Umur candle (jam HP)"),
+            "SINKRONISASI CANDLE" to listOf("Umur candle saat SCAN", "Keputusan candle"),
             "INDIKATOR SIDEWAYS & VOLATILITAS" to listOf("ATR", "Median ATR", "Kemiringan EMA/ATR", "Ambang sideways EMA/ATR", "ADX", "Ambang ADX sideways")
         )
         val content = LinearLayout(this).apply {
@@ -2108,12 +2076,12 @@ class InternalOverlayService : Service() {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
         updateFactorTile("Price Action", result); updateFactorTile("Support / Resistance", result)
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
-        val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
+        val liveAge = if (marketActive) CandleAgeClock.ageSeconds(System.currentTimeMillis(), activeCandlePeriodSeconds()) else null
         marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
     }
 
     private fun candleStatusText(result: MarketAnalysisResult?, liveAge: Int?, active: Boolean): String {
-        val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk" } ?: "live timer tidak terbaca"
+        val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk (jam HP)" } ?: "live —"
         val scanDecision = result?.temporaryDecision ?: "menunggu SCAN"
         return "$live • SCAN: $scanDecision"
     }
