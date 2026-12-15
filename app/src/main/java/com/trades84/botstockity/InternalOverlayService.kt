@@ -857,6 +857,9 @@ class InternalOverlayService : Service() {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
                 setPadding(dp(5), 0, 0, 0)
+                contentDescription = if (text == "OFF")
+                    "AUTO SCAN OFF; tombol SCAN manual tetap dapat digunakan"
+                else "Countdown AUTO SCAN"
             }
             infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
             root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(18)))
