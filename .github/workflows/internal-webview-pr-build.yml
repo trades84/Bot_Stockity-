@@ -43,37 +43,37 @@ jobs:
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.452"
-          APP_VERSION_CODE: "452"
+          APP_VERSION: "0.1.453"
+          APP_VERSION_CODE: "453"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
-          APP_VERSION: "0.1.452"
-          APP_VERSION_CODE: "452"
+          APP_VERSION: "0.1.453"
+          APP_VERSION_CODE: "453"
           STORE_FILE: ${{ runner.temp }}/release-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.452-release.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.453-release.apk
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.452-release.apk
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.453-release.apk
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.452-release
-          path: Bot-Stockity-0.1.452-release.apk
+          name: Bot-Stockity-0.1.453-release
+          path: Bot-Stockity-0.1.453-release.apk
           if-no-files-found: error
       - name: Publish official GitHub Release for updater
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.452
+          tag_name: v0.1.453
           target_commitish: fix-internal-market-freshness-ocr
-          name: Bot Stockity v0.1.452
+          name: Bot Stockity v0.1.453
           body: |
             Pembaruan mode INTERNAL:
             - Menyatukan status data market valid dan waktu pembacaan terakhir.
@@ -83,6 +83,7 @@ jobs:
             - Menyembunyikan diagnostik teknis DOM/OCR dari kartu MARKET; diagnostik internal tetap tersedia.
             - Timer live Market Filter memakai jam HP M1/M5; timer teks Stockity tidak dipakai sebagai pembanding.
             - Kartu BELI/EXP: BELI countdown menuju candle; EXP langsung berjalan 60 detik sejak sinyal valid.
+            - Tombol panel internal langsung membuka tab Stockity Browser dan menampilkan overlay dalam mode mini.
             - Tidak mengubah mode eksternal, formula, bobot, atau keputusan sinyal.
-          files: Bot-Stockity-0.1.452-release.apk
+          files: Bot-Stockity-0.1.453-release.apk
           make_latest: true
