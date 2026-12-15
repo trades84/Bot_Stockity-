@@ -588,11 +588,10 @@ class MainActivity : Activity() {
             addView(browserHost, FrameLayout.LayoutParams(-1, -1))
             browserHost.visibility = View.GONE
         }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val root = FrameLayout(this).apply {
             setBackgroundColor(bg)
         }
-        root.addView(contentContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(contentContainer, FrameLayout.LayoutParams(-1, -1))
         val bottomNav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -626,6 +625,9 @@ class MainActivity : Activity() {
                     if (selected) cyan else Color.rgb(154, 170, 189)
                 )
             }
+            val contentParams = contentContainer.layoutParams as FrameLayout.LayoutParams
+            contentParams.bottomMargin = if (inStockity) 0 else dp(70)
+            contentContainer.layoutParams = contentParams
             if (!inStockity) scroll.scrollTo(0, 0)
         }
         navIcons = navLabels.indices.map { index ->
@@ -658,7 +660,7 @@ class MainActivity : Activity() {
         }
         navItems.forEach { bottomNav.addView(it) }
         bottomNavigation = bottomNav
-        root.addView(bottomNav, LinearLayout.LayoutParams(-1, dp(70)))
+        root.addView(bottomNav, FrameLayout.LayoutParams(-1, dp(70), Gravity.BOTTOM))
         showPage(0)
         setContentView(root)
         val splash = LinearLayout(this).apply {
