@@ -1131,12 +1131,45 @@ class InternalOverlayService : Service() {
         val filterLine = debugLines.firstOrNull { it.startsWith("Filter tertahan kumulatif:") }.orEmpty()
         val factorLine = debugLines.firstOrNull { it.startsWith("Strength tepat 0 kumulatif:") }.orEmpty()
         val candleLine = debugLines.firstOrNull { it.startsWith("validasi candle:") }.orEmpty()
-        addDebugInfoCard(statusCard, "FILTER TERTAHAN • KUMULATIF",
-            filterLine.substringAfter(": ", "Belum tersedia"))
-        addDebugInfoCard(statusCard, "STRENGTH FAKTOR • KUMULATIF",
-            factorLine.substringAfter(": ", "Belum tersedia"))
-        addDebugInfoCard(statusCard, "VALIDASI CANDLE",
-            candleLine.substringAfter(": ", "Belum tersedia"))
+        fun addDebugGrid(title: String, values: List<String>, valueColor: Int = textPrimary) {
+            val section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(10), 0, 0)
+                addView(label(title, 10f, cyan, true))
+            }
+            values.filter { it.isNotBlank() }.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(6), 0, 0)
+                }
+                pair.forEachIndexed { index, value ->
+                    val tile = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(9), dp(8), dp(7), dp(8))
+                        background = GradientDrawable().apply {
+                            setColor(Color.rgb(29, 46, 68))
+                            cornerRadius = dp(8).toFloat()
+                        }
+                        addView(label(value.trim(), 10f, valueColor).apply {
+                            setLineSpacing(dp(2).toFloat(), 1f)
+                        })
+                    }
+                    row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index < pair.lastIndex) marginEnd = dp(6)
+                    })
+                }
+                if (pair.size == 1) row.addView(View(this).apply { visibility = View.INVISIBLE },
+                    LinearLayout.LayoutParams(0, dp(1), 1f).apply { marginStart = dp(6) })
+                section.addView(row)
+            }
+            statusCard.addView(section)
+        }
+        addDebugGrid("FILTER TERTAHAN • KUMULATIF",
+            filterLine.substringAfter(": ", "").split(", "))
+        addDebugGrid("STRENGTH FAKTOR • KUMULATIF",
+            factorLine.substringAfter(": ", "").replace(" | ", ", ").split(", "))
+        addDebugGrid("VALIDASI CANDLE",
+            candleLine.substringAfter(": ", "").split(", "))
         val capturePath = debugLines.firstOrNull { it.startsWith("File tangkapan:") }
             ?.substringAfter(": ").orEmpty().ifBlank { lastCaptureFile }
         val evidencePath = debugLines.firstOrNull { it.startsWith("File bukti:") }
@@ -2871,10 +2904,10 @@ class InternalOverlayService : Service() {
         if (result != null) {
             signalMetricRow(listOf(
                 Triple("SCORE", "%.4f".format(Locale.US, result.score), Color.WHITE),
-                Triple("BUY", "%.1f%%".format(Locale.US, result.buy), GREEN),
-                Triple("SELISIH", "%.1f%%".format(Locale.US, result.difference), CYAN)
+                Triple("BUY", "%.1f%%".format(Locale.US, result.buy), GREEN)
             ))
             signalMetricRow(listOf(
+                Triple("SELISIH", "%.1f%%".format(Locale.US, result.difference), CYAN),
                 Triple("SELL", "%.1f%%".format(Locale.US, result.sell), RED)
             ))
             val reason = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
