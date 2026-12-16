@@ -436,13 +436,11 @@ object CandleDetector {
         val dx = candidateCenterX - circleCenterX
         val top = min(candidateTopY, candidateBottomY)
         val bottom = max(candidateTopY, candidateBottomY)
-        val closestY = when {
-            bottom < circleCenterY - radius -> bottom
-            top > circleCenterY + radius -> top
-            else -> circleCenterY
-        }
-        val dy = closestY - circleCenterY
-        return dx * dx + dy * dy <= radius * radius
+        // Reject only a compact candidate fully contained by the countdown ring.
+        // A real candle may touch/overlap the ring edge while its body and wick extend
+        // down into the chart; intersection alone must never discard that candle.
+        val farthestY = max(abs(top - circleCenterY), abs(bottom - circleCenterY))
+        return dx * dx + farthestY * farthestY <= radius * radius
     }
 
     internal data class WickBounds(val top: Int, val bottom: Int, val clippedTop: Boolean, val clippedBottom: Boolean)
