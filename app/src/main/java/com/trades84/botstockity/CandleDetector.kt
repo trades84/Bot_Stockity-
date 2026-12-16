@@ -314,8 +314,8 @@ object CandleDetector {
                 // INTERNAL: a candle touching the detector's chart-ROI boundary is not
                 // automatically clipped; the wick trace inspects the full bitmap. Only
                 // an actual bitmap-edge hit is a clipping condition. Keep default behavior.
-                clippedTop = if (internalFiltering) wickBounds.clippedTop else wickBounds.clippedTop || topRow == 0,
-                clippedBottom = if (internalFiltering) wickBounds.clippedBottom else wickBounds.clippedBottom || bottomRow == roiHeight - 1
+                clippedTop = isCandleClipped(wickBounds.clippedTop, topRow == 0, internalFiltering),
+                clippedBottom = isCandleClipped(wickBounds.clippedBottom, bottomRow == roiHeight - 1, internalFiltering)
             )
         }
         // All non-countdown candidates have already passed the strict timer-line gate above.
@@ -486,6 +486,9 @@ object CandleDetector {
         val lower = trace(bodyBottom + 1, 1)
         return WickBounds(upper.first, lower.first, upper.second, lower.second)
     }
+
+    internal fun isCandleClipped(bitmapEdgeHit: Boolean, chartRoiEdgeHit: Boolean, internalFiltering: Boolean): Boolean =
+        bitmapEdgeHit || (!internalFiltering && chartRoiEdgeHit)
 
     internal fun boundedWickRange(maxSideRange: Int, medianRange: Float): Int =
         min(maxSideRange.coerceAtLeast(0), max(1, (medianRange * 4f).roundToInt()))
