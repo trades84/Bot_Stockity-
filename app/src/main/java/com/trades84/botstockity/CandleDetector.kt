@@ -235,6 +235,11 @@ object CandleDetector {
 
         val periodSeconds = candlePeriodSeconds.coerceAtLeast(1)
         val age = phoneCandleAgeSeconds?.coerceIn(0, periodSeconds - 1)
+        val medianCandleRange = candidateGroups.map { group ->
+            val originalIndex = groups.indexOf(group)
+            groupTopBottom[originalIndex].let { it.second - it.first + 1 }
+        }.sorted().let { it[it.size / 2].toFloat() }
+        val timerMaskCenterX = rejectedTimerXs.minByOrNull { abs(it - (candidateGroups.last().last + candidateGroups.last().first) / 2f) }
         val candles = candidateGroups.mapIndexed { index, group ->
             var green = 0
             var red = 0
@@ -261,6 +266,15 @@ object CandleDetector {
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
+            val maxWickRange = boundedWickRange(roiHeight, medianCandleRange)
+            val wickBounds = if (internalFiltering) traceCandleWick(
+                pixels, width, height, (group.first + group.last) / 2f, top + bodyTop, top + bodyBottom,
+                if (isGreen) "hijau" else "merah", timerMaskCenterX,
+                rejectedTimerGroups.firstOrNull()?.let { (it.last - it.first + 1) / 2 } ?: 0,
+                maxWickRange
+            ) else WickBounds(top + topRow, top + bottomRow, false, false)
+            topRow = (wickBounds.top - top).coerceIn(0, roiHeight - 1)
+            bottomRow = (wickBounds.bottom - top).coerceIn(0, roiHeight - 1)
             // Sumbu Y terbalik: Y lebih kecil berarti harga lebih tinggi.
             // Hijau: close di atas open, jadi closeY lebih kecil dari openY.
             // Merah: close di bawah open, jadi closeY lebih besar dari openY.
@@ -314,7 +328,9 @@ object CandleDetector {
                 val rejectedInfo = timerCandidateDetails.joinToString(";").ifBlank { "tidak terdeteksi" }
                 append("Cincin x=${timerCircleX ?: "tidak ditemukan"} y=${circleDetection.centerY ?: "n/a"} r=${circleDetection.radius} skor ${circleDetection.bestScore}/32")
                 append(" • Timer $rejectedInfo")
-
+                liveCandles.lastOrNull()?.let { live ->
+                    append(" • Live tinggi=${live.bodyBottomY - live.topY + 1}px rendah=${live.bottomY - live.bodyTopY + 1}px sumbuPotong=${live.clippedTop || live.clippedBottom}")
+                }
             } else "",
             rejectedCandidates = filterAudit.rejected
         )
