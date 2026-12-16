@@ -8,6 +8,14 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/internal-webview-pr-build.yml"
+  push:
+    branches:
+      - "fix/v0464-internal-timer-only"
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/internal-webview-pr-build.yml"
 
 permissions:
   contents: read
