@@ -11,8 +11,8 @@ android {
         applicationId = "com.trades84.botstockity"
         minSdk = 26
         targetSdk = 33
-        versionCode = (System.getenv("APP_VERSION_CODE") ?: "473").toInt()
-        versionName = System.getenv("APP_VERSION") ?: "0.1.473"
+        versionCode = (System.getenv("APP_VERSION_CODE") ?: "474").toInt()
+        versionName = System.getenv("APP_VERSION") ?: "0.1.474"
     }
 
     signingConfigs {
