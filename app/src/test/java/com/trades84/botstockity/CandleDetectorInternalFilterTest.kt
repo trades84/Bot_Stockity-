@@ -67,7 +67,7 @@ class CandleDetectorInternalFilterTest {
     }
     @Test fun keepsDojiWithThinBodyAndLongWick() {
         val doji = candle(40, 42, 5, 96, 49, 49, bodyMarkerWidthPx = 3)
-        val result = CandleDetector.auditInternalCandidates(listOf(doji), 100, 42)
+        val result = CandleDetector.auditInternalCandidates(listOf(doji), 100, null)
         assertEquals(1, result.accepted.size)
         assertTrue(result.rejected.isEmpty())
     }
@@ -75,7 +75,7 @@ class CandleDetectorInternalFilterTest {
     @Test fun keepsSpinningTopAndVeryLongWick() {
         val spinningTop = candle(50, 53, 8, 94, 48, 52, bodyMarkerWidthPx = 4)
         val longWick = candle(60, 63, 1, 99, 47, 53, bodyMarkerWidthPx = 4)
-        val result = CandleDetector.auditInternalCandidates(listOf(spinningTop, longWick), 100, 51)
+        val result = CandleDetector.auditInternalCandidates(listOf(spinningTop, longWick), 100, null)
         assertEquals(2, result.accepted.size)
         assertTrue(result.rejected.isEmpty())
     }
@@ -83,7 +83,7 @@ class CandleDetectorInternalFilterTest {
     @Test fun latestRealCandleBesideTimerRemainsLive() {
         val latest = candle(96, 98, 20, 90, 48, 50, bodyMarkerWidthPx = 3)
         val timer = candle(99, 99, 5, 95, 5, 95, bodyMarkerWidthPx = 0)
-        val result = CandleDetector.auditInternalCandidates(listOf(latest, timer), 100, 99)
+        val result = CandleDetector.auditInternalCandidates(listOf(latest, timer), 100, 102)
         assertEquals(1, result.accepted.size)
         assertEquals(96, result.accepted.last().leftX)
         assertTrue(result.accepted.single().temporary)
