@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: internal-webview-pr-build-${{ github.ref }}
@@ -94,12 +94,29 @@ jobs:
               print("lib/assets file count:",len(rows))
           PY
           ls -lh Bot-Stockity-INTERNAL-0.1.463-release.apk APK-INVENTORY.txt
-      - name: Upload signed INTERNAL test APK and inventory
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-INTERNAL-v0.1.463-release
+          name: Bot-Stockity-v0.1.463-release
           path: |
             Bot-Stockity-INTERNAL-0.1.463-release.apk
             APK-INVENTORY.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish GitHub Release for app updater
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/internal-timer-line-candle-detection'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.463
+          name: Bot Stockity v0.1.463
+          target_commitish: fix/internal-timer-line-candle-detection
+          files: Bot-Stockity-INTERNAL-0.1.463-release.apk
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+          body: |
+            Pembaruan mode INTERNAL v0.1.463.
+            - Memulihkan paket OCR ML Kit dan memastikan APK Release bertanda tangan.
+            - Memperbarui validasi deteksi candle agar garis timer Stockity tidak dihitung sebagai candle.
+            - Tidak mengubah mode EKSTERNAL, formula, bobot faktor, atau keputusan BUY/SELL/WAIT.
