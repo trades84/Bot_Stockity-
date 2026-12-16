@@ -725,7 +725,7 @@ class InternalOverlayService : Service() {
                                 if (detection.candles.size < 25) {
                                     val count = Regex("Candle\\s+(\\d+)").find(detection.error.orEmpty())
                                         ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: detection.candles.size
-                                    val shortage = "Candle $count/25 (butuh 25), perkecil chart dengan tombol -"
+                                    val shortage = "Candle $count/25, perkecil chart (-)"
                                     listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").forEach { name ->
                                         factorValueViews[name]?.text = shortage
                                         factorLabelViews[name]?.text = shortage
