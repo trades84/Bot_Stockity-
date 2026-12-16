@@ -204,6 +204,7 @@ object CandleDetector {
             val (topRow, bottomRow) = groupTopBottom[index]
             val heightPx = bottomRow - topRow + 1
             val inCountdownMask = isInsideCountdownMask(center, top + topRow, top + bottomRow, timerCircleX, circleDetection.centerY, circleDetection.radius, 5)
+            val aboveChartTop = topRow < 0
             val timerHalfWidth = timerLineWidth / 2f
             val alignedWithTimer = timerLineX != null &&
                 abs(center - timerLineX) <= timerHalfWidth + 2f &&
@@ -465,7 +466,7 @@ object CandleDetector {
                 for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
                 if (hit) { lastHit = y; gap = 0; found = true } else {
                     gap++
-                    if (gap > 3) return (if (found) lastHit else startY + step) to found
+                    if (gap > 3) return (if (found) lastHit else startY - step) to found
                 }
                 y += step; distance++
             }
