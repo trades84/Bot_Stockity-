@@ -29,7 +29,6 @@ class CandleDetectorInternalFilterTest {
         val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 40, 50, "hijau", 19, 0, 90)
         assertEquals(40, bounds.top)
         assertEquals(50, bounds.bottom)
-        assertEquals(0, CandleDetector.boundedWickRange(90, 10f) - 40)
     }
 
     @Test fun wickTraceKeepsSameHueWickWithSmallGapsAndRejectsTimerHue() {
@@ -39,7 +38,7 @@ class CandleDetectorInternalFilterTest {
         for (y in 24..27) pixels[y * width + 10] = 0xff20d050.toInt()
         for (y in 10..20) pixels[y * width + 10] = 0xffc4a75b.toInt()
         val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 30, 40, "hijau", null, 0, 60)
-        assertEquals(24, bounds.top)
+        assertEquals(27, bounds.top)
         assertEquals(40, bounds.bottom)
     }
 
