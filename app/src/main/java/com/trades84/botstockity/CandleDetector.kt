@@ -29,12 +29,13 @@ data class CandleDetectionResult(
     val greenCount: Int, val redCount: Int, val lastAgeSeconds: Int?,
     val timerReadable: Boolean, val error: String?, val annotated: Bitmap?,
     val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi",
-    val originalChartTop: Int = chartTop, val originalChartBottom: Int = chartBottom, val boundsExpanded: Boolean = false
+    val originalChartTop: Int = chartTop, val originalChartBottom: Int = chartBottom, val boundsExpanded: Boolean = false,
+    val rejectedTimerSummary: String = "ditolak: 0"
 ) {
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
-        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age"
+        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age • $rejectedTimerSummary"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
@@ -131,7 +132,19 @@ object CandleDetector {
             "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
         if (groups.size < 25) return failure("Data candle kurang: terdeteksi ${groups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
 
-        val centers = groups.map { (it.first + it.last) / 2f }
+        val timerCircleX = if (internalFiltering) findCountdownCircleCenterX(pixels, width, height, right) else null
+        val rejectedTimerXs = mutableListOf<Int>()
+        val candidateGroups = if (internalFiltering) groups.filter { group ->
+            val center = (group.first + group.last) / 2f
+            val widthPx = group.last - group.first + 1
+            val nearCircle = timerCircleX != null && abs(center - timerCircleX) <= 2f
+            val lastCandleRight = groups.dropLast(1).lastOrNull()?.last ?: -1
+            val fallbackTimer = timerCircleX == null && widthPx in 1..3 && group.first > lastCandleRight &&
+                group.sumOf { greenColumns[it] + redColumns[it] } <= 3
+            if (nearCircle || fallbackTimer) { rejectedTimerXs.add(center.roundToInt()); false } else true
+        } else groups
+        if (candidateGroups.size < 25) return failure("Data candle kurang: terdeteksi ${candidateGroups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
+        val centers = candidateGroups.map { (it.first + it.last) / 2f }
         val spacing = centers.zipWithNext { a, b -> b - a }.sorted()
         val median = spacing[spacing.size / 2]
         val minSpacing = spacing.minOrNull() ?: 0f
@@ -150,7 +163,7 @@ object CandleDetector {
 
         val periodSeconds = candlePeriodSeconds.coerceAtLeast(1)
         val age = phoneCandleAgeSeconds?.coerceIn(0, periodSeconds - 1)
-        val candles = groups.mapIndexed { index, group ->
+        val candles = candidateGroups.mapIndexed { index, group ->
             var green = 0
             var red = 0
             var topRow = roiHeight
@@ -208,11 +221,37 @@ object CandleDetector {
             greenCount = liveCandles.count { it.direction == "hijau" },
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
-            annotated = drawEvidence(source, liveCandles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom)
+            annotated = drawEvidence(source, liveCandles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
+            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}"
         )
     }
 
 
+    // Temukan cincin countdown netral di area atas chart sebagai landmark X.
+    internal fun findCountdownCircleCenterX(pixels: IntArray, width: Int, height: Int, maxX: Int): Int? {
+        if (width < 100 || height < 100 || pixels.size < width * height) return null
+        val hsv = FloatArray(3)
+        var bestX: Int? = null
+        var bestScore = 0
+        val yStart = (height * 0.02f).toInt()
+        val yEnd = (height * 0.38f).toInt().coerceAtMost(height - 1)
+        for (radius in 12..48 step 2) {
+            val circumference = (2.0 * Math.PI * radius).toInt()
+            for (cy in yStart..yEnd step 3) for (cx in (width * 0.08f).toInt()..maxX.coerceAtMost(width - 1) step 2) {
+                if (cy - radius < 0 || cy + radius >= height) continue
+                var score = 0
+                for (sample in 0 until circumference step 3) {
+                    val angle = sample * 2.0 * Math.PI / circumference
+                    val px = (cx + radius * kotlin.math.cos(angle)).roundToInt()
+                    val py = (cy + radius * kotlin.math.sin(angle)).roundToInt()
+                    Color.colorToHSV(pixels[py * width + px], hsv)
+                    if (hsv[1] < 0.35f && hsv[2] > 0.35f) score++
+                }
+                if (score > bestScore) { bestScore = score; bestX = cx }
+            }
+        }
+        return bestX?.takeIf { bestScore >= 12 }
+    }
     // INTERNAL-only geometry guard. The default detector path never calls this function.
     internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int): List<DetectedCandle> {
         if (candidates.isEmpty() || chartHeight <= 0) return emptyList()
@@ -222,7 +261,8 @@ object CandleDetector {
             val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
             val bodyHeight = (candle.bodyBottomY - candle.bodyTopY + 1).coerceAtLeast(0)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
-            val timerStroke = width <= 2 && rangeHeight > chartHeight * 0.70f
+            val coverage = rangeHeight.toFloat() / chartHeight.coerceAtLeast(1)
+            val timerStroke = width <= 3 && coverage >= 0.50f
             val hasBody = bodyHeight >= max(2, (medianBody * 0.50f).roundToInt())
             val tooTall = rangeHeight > chartHeight * 0.60f || rangeHeight > medianBody * 4f
             !timerStroke && hasBody && !tooTall
