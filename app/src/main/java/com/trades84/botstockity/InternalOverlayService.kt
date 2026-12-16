@@ -467,14 +467,14 @@ class InternalOverlayService : Service() {
             val captureCard = card("HASIL TANGKAPAN").apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP
-                minimumHeight = dp(104)
+                minimumHeight = dp(136)
                 val captureContent = LinearLayout(this@InternalOverlayService).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        maxLines = 4
-                        minHeight = dp(58)
+                        maxLines = 6
+                        minHeight = dp(90)
                         includeFontPadding = false
                     }
                     addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
