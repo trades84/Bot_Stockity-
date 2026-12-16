@@ -308,6 +308,9 @@ object CandleDetector {
         return if (bestScore >= 8) bestX * scale else null
     }
 
+    // Synthetic bitmap row profile: a horizontal run of >=3 colored pixels marks a body.
+    internal fun hasHorizontalBodyMarker(rowCounts: IntArray): Boolean = rowCounts.any { it >= 3 }
+
     internal data class InternalFilterAudit(
         val accepted: List<DetectedCandle>,
         val rejected: List<DetectedCandle>,
