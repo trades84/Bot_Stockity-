@@ -43,21 +43,6 @@ data class CandleDetectionResult(
         "(${if (candles.isEmpty()) "0.0" else "%.1f".format(java.util.Locale.US, wickCount * 100.0 / candles.size)}%)"
 }
 
-/**
- * Geometric guard against non-candle chart overlays (notably Stockity's vertical timer).
- * Kept pure so the rejection rules can be unit-tested without image fixtures.
- */
-internal fun isValidCandleCandidateGeometry(
-    groupWidth: Int,
-    verticalSpan: Int,
-    roiHeight: Int,
-    bodyRows: Int
-): Boolean {
-    if (groupWidth < 3 || verticalSpan <= 0 || roiHeight <= 0 || bodyRows < 2) return false
-    val tallThinLine = groupWidth <= 6 && verticalSpan >= (roiHeight * 0.55f).roundToInt()
-    return !tallThinLine
-}
-
 object CandleDetector {
     fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60, phoneCandleAgeSeconds: Int? = null): CandleDetectionResult {
         val width = source.width
@@ -125,45 +110,15 @@ object CandleDetector {
             // Label harga di kanan dan tombol trade di bawah berada di luar area chart.
         }
 
-        val rawGroups = mutableListOf<IntRange>()
+        val groups = mutableListOf<IntRange>()
         var cx = 0
         while (cx < roiWidth) {
             if (greenColumns[cx] + redColumns[cx] == 0) { cx++; continue }
             val start = cx
             while (cx + 1 < roiWidth && greenColumns[cx + 1] + redColumns[cx + 1] > 0) cx++
-            rawGroups.add(start..cx)
+            groups.add(start..cx)
             cx++
         }
-
-        // Timer Stockity dapat berupa garis vertikal merah/hijau yang ikut lolos
-        // klasifikasi warna. Candle asli harus memiliki body dengan dukungan
-        // beberapa kolom; garis timer yang tipis dan memanjang bukan candle.
-        val groups = rawGroups.filter { group ->
-            val groupWidth = group.last - group.first + 1
-            if (groupWidth < 3) return@filter false
-
-            val rowCounts = IntArray(roiHeight)
-            for (column in group) {
-                for (row in 0 until roiHeight) {
-                    rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
-                }
-            }
-            val topRow = rowCounts.indexOfFirst { it > 0 }
-            val bottomRow = rowCounts.indexOfLast { it > 0 }
-            if (topRow < 0 || bottomRow < topRow) return@filter false
-
-            val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
-            val bodyRows = rowCounts.count { it >= bodyThreshold }
-            val verticalSpan = bottomRow - topRow + 1
-            val tallThinLine = groupWidth <= 6 &&
-                verticalSpan >= (roiHeight * 0.55f).roundToInt()
-
-            isValidCandleCandidateGeometry(groupWidth, verticalSpan, roiHeight, bodyRows) &&
-                !tallThinLine
-        }
-        val rejectedGroups = rawGroups.size - groups.size
-        android.util.Log.i("CandleDetector",
-            "CANDIDATE_FILTER | raw=${rawGroups.size}, valid=${groups.size}, rejected=$rejectedGroups (thin/timer/no-body)")
         // Node aksesibilitas dan screenshot dapat memakai origin/inset layar berbeda.
         // Jika ROI node menghasilkan kurang dari minimum, ulangi sekali memakai fallback
         // proporsional pada bitmap penuh agar salah skala node tidak mengosongkan deteksi.
