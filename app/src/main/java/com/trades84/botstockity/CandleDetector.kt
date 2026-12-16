@@ -38,7 +38,7 @@ data class CandleDetectionResult(
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
-        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age • $rejectedTimerSummary${if (internalDiagnostics.isNotBlank()) " • $internalDiagnostics" else ""}"
+        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age\\n$rejectedTimerSummary\\nLegenda: X = kandidat ditolak (garis timer)"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
@@ -224,7 +224,20 @@ object CandleDetector {
                 clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
             )
         }
-        val filterAudit = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
+        val filterAuditBase = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
+        val timerRejected = rejectedTimerGroups.map { group ->
+            val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
+            val topRow = rows.minOrNull() ?: 0
+            val bottomRow = rows.maxOrNull() ?: topRow
+            val green = group.sumOf { greenColumns[it] }; val red = group.sumOf { redColumns[it] }
+            DetectedCandle((group.first + group.last) / 2f, group.first, group.last, if (green >= red) "hijau" else "merah",
+                top + topRow, top + bottomRow, top + topRow, top + topRow, top + topRow, top + bottomRow,
+                0f, false, false, bodyMarkerWidthPx = 0)
+        }
+        val filterAudit = if (internalFiltering && timerRejected.isNotEmpty()) InternalFilterAudit(
+            filterAuditBase.accepted, filterAuditBase.rejected + timerRejected,
+            filterAuditBase.reasonCounts + ("TIMER" to ((filterAuditBase.reasonCounts["TIMER"] ?: 0) + timerRejected.size))
+        ) else filterAuditBase
         val acceptedCandles = filterAudit.accepted
         val liveCandles = acceptedCandles.mapIndexed { index, candle -> candle.copy(temporary = index == acceptedCandles.lastIndex) }
         val wickCount = liveCandles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
@@ -235,14 +248,13 @@ object CandleDetector {
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList()), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
-            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}",
+            rejectedTimerSummary = "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})",
             internalDiagnostics = if (internalFiltering) buildString {
                 append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")
                 append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")
                 append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")
                 append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")
-                append(" • gugur=${filterAudit.rejected.size} ")
-                append(filterAudit.reasonCounts.entries.joinToString(",") { "${it.key}:${it.value}" })
+                append(" • ditolak=${filterAudit.rejected.size} (timer=${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya=${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})")
             } else "",
             rejectedCandidates = filterAudit.rejected
         )
