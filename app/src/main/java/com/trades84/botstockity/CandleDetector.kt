@@ -253,7 +253,7 @@ object CandleDetector {
         return bestX?.takeIf { bestScore >= 12 }
     }
     // INTERNAL-only geometry guard. The default detector path never calls this function.
-    internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int): List<DetectedCandle> {
+    internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): List<DetectedCandle> {
         if (candidates.isEmpty() || chartHeight <= 0) return emptyList()
         val bodyHeights = candidates.map { (abs(it.bodyBottomY - it.bodyTopY) + 1).toFloat() }.sorted()
         val medianBody = bodyHeights[bodyHeights.size / 2].coerceAtLeast(1f)
@@ -262,7 +262,8 @@ object CandleDetector {
             val bodyHeight = (candle.bodyBottomY - candle.bodyTopY + 1).coerceAtLeast(0)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
             val coverage = rangeHeight.toFloat() / chartHeight.coerceAtLeast(1)
-            val timerStroke = width <= 3 && coverage >= 0.50f
+            val nearCountdown = countdownCenterX != null && abs(candle.centerX - countdownCenterX) <= 2f
+            val timerStroke = nearCountdown || (width <= 3 && coverage >= 0.50f)
             val hasBody = bodyHeight >= max(2, (medianBody * 0.50f).roundToInt())
             val tooTall = rangeHeight > chartHeight * 0.60f || rangeHeight > medianBody * 4f
             !timerStroke && hasBody && !tooTall
