@@ -191,14 +191,12 @@ object CandleDetector {
             val hasBodyMarker = isHorizontalBodyShape(bodyWidths[index], bodyRowCounts[index], roiHeight)
             val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
             val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
-            val tallThinRightOfAnchor = rightOfPriceAnchor && widthPx in 1..3 && verticalCoverage > 0.50f && priceLineBodyWidths[index] < 4
-            // Restore v0.1.468 landmark rule; combine it with the thin/tall stroke rule.
-            val legacyTimerStroke = nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f && !hasBodyMarker)
-            val timerStroke = legacyTimerStroke || tallThinRightOfAnchor
-            if (timerStroke) {
+            val reason = internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
+                nearCountdown, rightOfPriceAnchor, priceLineBodyWidths[index])
+            if (reason != null) {
                 rejectedTimerXs.add(center.roundToInt())
                 rejectedTimerGroups.add(group)
-                timerRejectionReasons.add(when { nearCountdown -> "LINGKARAN"; tallThinRightOfAnchor -> "KANAN_HARGA"; else -> "TIPIS_TINGGI" })
+                timerRejectionReasons.add(reason)
                 false
             } else true
         } else groups
@@ -353,6 +351,16 @@ object CandleDetector {
     // Row counts are measured across the candle body, not vertically along the wick.
     internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
 
+    internal fun internalTimerRejectionReason(
+        widthPx: Int, heightPx: Int, chartHeight: Int, maxBodyRun: Int, bodyRows: Int,
+        nearCountdown: Boolean, rightOfPriceAnchor: Boolean, priceLineBodyRun: Int
+    ): String? {
+        if (nearCountdown) return "LINGKARAN"
+        val tallThin = widthPx in 1..3 && chartHeight > 0 && heightPx.toFloat() / chartHeight >= 0.50f
+        if (rightOfPriceAnchor && tallThin && priceLineBodyRun < 4) return "KANAN_HARGA"
+        if (tallThin && !isHorizontalBodyShape(maxBodyRun, bodyRows, chartHeight)) return "TIPIS_TINGGI"
+        return null
+    }
     internal fun isHorizontalBodyShape(maxRun: Int, rowsWithBody: Int, chartHeight: Int): Boolean =
         maxRun >= 3 && rowsWithBody in 1..max(3, (chartHeight * 0.30f).roundToInt())
 
