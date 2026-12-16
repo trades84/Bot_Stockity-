@@ -30,12 +30,12 @@ data class CandleDetectionResult(
     val timerReadable: Boolean, val error: String?, val annotated: Bitmap?,
     val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi",
     val originalChartTop: Int = chartTop, val originalChartBottom: Int = chartBottom, val boundsExpanded: Boolean = false,
-    val rejectedTimerSummary: String = "ditolak: 0"
+    val rejectedTimerSummary: String = "ditolak: 0",\n    val internalDiagnostics: String = "",\n    val rejectedCandidates: List<DetectedCandle> = emptyList()
 ) {
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
-        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age • $rejectedTimerSummary"
+        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age • $rejectedTimerSummary${if (internalDiagnostics.isNotBlank()) " • $internalDiagnostics" else ""}"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
@@ -221,8 +221,8 @@ object CandleDetector {
             greenCount = liveCandles.count { it.direction == "hijau" },
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
-            annotated = drawEvidence(source, liveCandles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
-            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}"
+            annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList()), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
+            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}",\n            internalDiagnostics = if (internalFiltering) buildString {\n                append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")\n                append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")\n                append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")\n                append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")\n                append(" • gugur=${filterAudit.rejected.size} ")\n                append(filterAudit.reasonCounts.entries.joinToString(",") { "${it.key}:${it.value}" })\n            } else "",\n            rejectedCandidates = filterAudit.rejected
         )
     }
 
@@ -273,12 +273,21 @@ object CandleDetector {
         return if (bestScore >= 8) bestX * scale else null
     }
 
-    // INTERNAL-only geometry guard. The default detector path never calls this function.
-    internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): List<DetectedCandle> {
-        if (candidates.isEmpty() || chartHeight <= 0) return emptyList()
+    internal data class InternalFilterAudit(
+        val accepted: List<DetectedCandle>,
+        val rejected: List<DetectedCandle>,
+        val reasonCounts: Map<String, Int>
+    )
+
+    // Keep the v0.1.466 acceptance rules intact while exposing the exact rejection cause.
+    internal fun auditInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): InternalFilterAudit {
+        if (candidates.isEmpty() || chartHeight <= 0) return InternalFilterAudit(emptyList(), emptyList(), emptyMap())
         val bodyHeights = candidates.map { (abs(it.bodyBottomY - it.bodyTopY) + 1).toFloat() }.sorted()
         val medianBody = bodyHeights[bodyHeights.size / 2].coerceAtLeast(1f)
-        val accepted = candidates.filter { candle ->
+        val accepted = mutableListOf<DetectedCandle>()
+        val rejected = mutableListOf<DetectedCandle>()
+        val reasons = linkedMapOf<String, Int>()
+        candidates.forEach { candle ->
             val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
             val bodyHeight = (candle.bodyBottomY - candle.bodyTopY + 1).coerceAtLeast(0)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
@@ -287,12 +296,50 @@ object CandleDetector {
             val timerStroke = nearCountdown || (width <= 3 && coverage >= 0.50f)
             val hasBody = bodyHeight >= max(2, (medianBody * 0.50f).roundToInt())
             val tooTall = rangeHeight > chartHeight * 0.60f || rangeHeight > medianBody * 4f
-            !timerStroke && hasBody && !tooTall
+            val reason = when {
+                timerStroke -> "TIMER"
+                tooTall -> "TINGGI"
+                !hasBody -> "BADAN"
+                else -> null
+            }
+            if (reason == null) accepted.add(candle) else {
+                rejected.add(candle)
+                reasons[reason] = (reasons[reason] ?: 0) + 1
+            }
         }
-        return accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) }
+        return InternalFilterAudit(
+            accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) },
+            rejected, reasons
+        )
     }
 
-    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float): Bitmap {
+    internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): List<DetectedCandle> =
+        auditInternalCandidates(candidates, chartHeight, countdownCenterX).accepted
+
+    // Periodicity of the raw colored-column signal, independent of detected candle centers.
+    internal fun estimateColumnPeriod(green: IntArray, red: IntArray): Float {
+        if (green.isEmpty() || green.size != red.size) return 0f
+        val active = BooleanArray(green.size) { green[it] + red[it] > 0 }
+        var bestLag = 0
+        var bestScore = 0f
+        val minLag = 4
+        val maxLag = min(80, active.size / 3)
+        for (lag in minLag..maxLag) {
+            var same = 0
+            var compared = 0
+            for (i in 0 until active.size - lag) {
+                if (active[i] || active[i + lag]) {
+                    compared++
+                    if (active[i] && active[i + lag]) same++
+                }
+            }
+            val score = if (compared == 0) 0f else same.toFloat() / compared
+            if (score > bestScore) { bestScore = score; bestLag = lag }
+        }
+        return if (bestScore >= 0.18f) bestLag.toFloat() else 0f
+    }
+
+    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float, rejected: List<DetectedCandle> = emptyList()): Bitmap {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
         val wickOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.BLACK }
@@ -300,7 +347,7 @@ object CandleDetector {
         val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f }
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = Color.WHITE; setShadowLayer(2f, 0f, 0f, Color.BLACK) }
-        var previousLabelY = -100f
+        val rejectedBox = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.MAGENTA }\n        val rejectedLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.MAGENTA; setShadowLayer(2f, 0f, 0f, Color.BLACK) }\n        rejected.forEachIndexed { index, candle ->\n            canvas.drawRect((candle.leftX - 3).coerceAtLeast(0).toFloat(), (candle.topY - 2).coerceAtLeast(0).toFloat(), (candle.rightX + 3).coerceAtMost(source.width - 1).toFloat(), (candle.bottomY + 2).coerceAtMost(source.height - 1).toFloat(), rejectedBox)\n            canvas.drawText("X${index + 1}", candle.centerX + 3f, (candle.topY - 3).coerceAtLeast(9).toFloat(), rejectedLabel)\n        }\n        var previousLabelY = -100f
         val sparse = medianSpacing < 10f
         candles.forEachIndexed { index, candle ->
             val showNumber = !sparse || (index + 1) % 5 == 0 || candle.temporary
