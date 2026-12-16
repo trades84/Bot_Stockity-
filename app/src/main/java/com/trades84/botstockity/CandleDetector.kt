@@ -139,20 +139,52 @@ object CandleDetector {
         val timerCircleX = if (internalFiltering) findCountdownCircleCenterX(pixels, width, height, right) else null
         val rejectedTimerXs = mutableListOf<Int>()
         val rejectedTimerGroups = mutableListOf<IntRange>()
+        val timerRejectionReasons = mutableListOf<String>()
         fun groupRowCounts(group: IntRange): IntArray {
             val rowCounts = IntArray(roiHeight)
             for (column in group) for (row in 0 until roiHeight) rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
             return rowCounts
         }
-        val candidateGroups = if (internalFiltering) groups.filter { group ->
+        fun groupBodyMarkerWidth(group: IntRange): Int {
+            var best = 0
+            for (row in 0 until roiHeight) {
+                var run = 0
+                for (column in group) {
+                    if (greenByColumn[column][row] + redByColumn[column][row] > 0) { run++; best = max(best, run) } else run = 0
+                }
+            }
+            return best
+        }
+        val priceLineY = if (internalFiltering) findPriceLineY(pixels, width, right, top, bottom) else null
+        val groupTopBottom = groups.map { group ->
+            val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
+            (rows.minOrNull() ?: 0) to (rows.maxOrNull() ?: 0)
+        }
+        val bodyWidths = groups.map { groupBodyMarkerWidth(it) }
+        val priceAnchorIndex = if (internalFiltering && priceLineY != null) groups.indices.filter { i ->
+            val (t, b) = groupTopBottom[i]
+            priceLineY in (top + t)..(top + b) && bodyWidths[i] >= 3 && (groups[i].last - groups[i].first + 1) >= 4
+        }.maxOrNull() else null
+        val candidateGroups = if (internalFiltering) groups.filterIndexed { index, group ->
             val center = (group.first + group.last) / 2f
             val widthPx = group.last - group.first + 1
-            val rowCounts = groupRowCounts(group)
-            val hasBodyMarker = hasHorizontalBodyMarker(rowCounts)
-            val verticalCoverage = rowCounts.count { it > 0 }.toFloat() / roiHeight.coerceAtLeast(1)
-            val timerStroke = widthPx in 1..3 && !hasBodyMarker &&
-                ((timerCircleX != null && abs(center - timerCircleX) <= 3f) || verticalCoverage > 0.50f)
-            if (timerStroke) { rejectedTimerXs.add(center.roundToInt()); rejectedTimerGroups.add(group); false } else true
+            val (topRow, bottomRow) = groupTopBottom[index]
+            val heightPx = bottomRow - topRow + 1
+            val verticalCoverage = heightPx.toFloat() / roiHeight.coerceAtLeast(1)
+            val hasBodyMarker = bodyWidths[index] >= 3
+            val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
+            val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
+            val tallThinRightOfAnchor = rightOfPriceAnchor && widthPx in 1..3 && verticalCoverage > 0.50f &&
+                (priceLineY !in (top + topRow)..(top + bottomRow) || !hasBodyMarker)
+            // Restore v0.1.468 landmark rule; combine it with the thin/tall stroke rule.
+            val legacyTimerStroke = nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f && !hasBodyMarker)
+            val timerStroke = legacyTimerStroke || tallThinRightOfAnchor
+            if (timerStroke) {
+                rejectedTimerXs.add(center.roundToInt())
+                rejectedTimerGroups.add(group)
+                timerRejectionReasons.add(when { nearCountdown -> "LINGKARAN"; tallThinRightOfAnchor -> "KANAN_HARGA"; else -> "TIPIS_TINGGI" })
+                false
+            } else true
         } else groups
         if (candidateGroups.size < 25) return failure("Candle kurang (${candidateGroups.size}), perkecil chart dengan tombol -")
         val centers = candidateGroups.map { (it.first + it.last) / 2f }
@@ -196,7 +228,7 @@ object CandleDetector {
             val groupWidth = group.last - group.first + 1
             // Wick 1–2 kolom tidak boleh ikut dianggap body; body perlu dukungan lintas kolom.
             val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
-            val bodyMarkerWidthPx = rowCounts.maxOrNull() ?: 0
+            val bodyMarkerWidthPx = bodyWidths[index]
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
@@ -227,13 +259,12 @@ object CandleDetector {
         }
         val filterAuditBase = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
         val timerRejected = rejectedTimerGroups.map { group ->
-            val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
-            val topRow = rows.minOrNull() ?: 0
-            val bottomRow = rows.maxOrNull() ?: topRow
+            val index = groups.indexOf(group)
+            val (topRow, bottomRow) = groupTopBottom[index]
             val green = group.sumOf { greenColumns[it] }; val red = group.sumOf { redColumns[it] }
             DetectedCandle((group.first + group.last) / 2f, group.first, group.last, if (green >= red) "hijau" else "merah",
                 top + topRow, top + bottomRow, top + topRow, top + topRow, top + topRow, top + bottomRow,
-                0f, false, false, bodyMarkerWidthPx = 0)
+                0f, false, false, bodyMarkerWidthPx = bodyWidths[index])
         }
         val filterAudit = if (internalFiltering && timerRejected.isNotEmpty()) InternalFilterAudit(
             filterAuditBase.accepted, filterAuditBase.rejected + timerRejected,
@@ -255,6 +286,10 @@ object CandleDetector {
                 append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")
                 append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")
                 append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")
+                append(" • lingkaran x=${timerCircleX ?: "tidak ditemukan"}")
+                append(" • garis timer x=${rejectedTimerXs.joinToString(",").ifBlank { "tidak terdeteksi" }}")
+                append(" • tinggi/lebar=${rejectedTimerGroups.mapIndexed { i, g -> val idx = groups.indexOf(g); "${groupTopBottom[idx].second - groupTopBottom[idx].first + 1}/${g.last - g.first + 1}px (${timerRejectionReasons.getOrNull(i) ?: "TIMER"})" }.joinToString(";").ifBlank { "n/a" }}")
+                append(" • garis harga y=${priceLineY ?: "tidak ditemukan"}; anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
                 append(" • ditolak=${filterAudit.rejected.size} (timer=${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya=${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})")
             } else "",
             rejectedCandidates = filterAudit.rejected
@@ -308,8 +343,26 @@ object CandleDetector {
         return if (bestScore >= 8) bestX * scale else null
     }
 
-    // Synthetic bitmap row profile: a horizontal run of >=3 colored pixels marks a body.
-    internal fun hasHorizontalBodyMarker(rowCounts: IntArray): Boolean = rowCounts.any { it >= 3 }
+    // Row counts are measured across the candle body, not vertically along the wick.
+    internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
+
+    // Detect the bright current-price horizontal line in the chart pane, excluding the price tag at right.
+    internal fun findPriceLineY(pixels: IntArray, width: Int, maxX: Int, top: Int, bottom: Int): Int? {
+        if (width <= 0 || pixels.size < width * (bottom + 1) || maxX < 20 || bottom <= top) return null
+        val scanEndX = (maxX * 0.68f).roundToInt().coerceIn(1, maxX - 1)
+        var bestY = -1; var bestCount = 0
+        for (y in top..bottom) {
+            var count = 0
+            for (x in 0..scanEndX) {
+                val color = pixels[y * width + x]
+                val high = maxOf(Color.red(color), Color.green(color), Color.blue(color))
+                val low = minOf(Color.red(color), Color.green(color), Color.blue(color))
+                if (high >= 145 && high - low <= 55) count++
+            }
+            if (count > bestCount) { bestCount = count; bestY = y }
+        }
+        return if (bestCount >= max(5, scanEndX / 30)) bestY else null
+    }
 
     internal data class InternalFilterAudit(
         val accepted: List<DetectedCandle>,
