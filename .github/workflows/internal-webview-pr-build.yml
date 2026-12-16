@@ -105,7 +105,7 @@ jobs:
           retention-days: 14
 
       - name: Publish GitHub Release for app updater
-        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/internal-timer-line-candle-detection'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/fix/internal-timer-line-candle-detection')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.463
