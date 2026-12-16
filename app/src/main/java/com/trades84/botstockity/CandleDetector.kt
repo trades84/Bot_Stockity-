@@ -247,7 +247,7 @@ object CandleDetector {
             greenCount = liveCandles.count { it.direction == "hijau" },
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
-            annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList()), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
+            annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList(), internalFiltering), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
             rejectedTimerSummary = "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})",
             internalDiagnostics = if (internalFiltering) buildString {
                 append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")
@@ -360,7 +360,7 @@ object CandleDetector {
         return if (bestScore >= 0.18f) bestLag.toFloat() else 0f
     }
 
-    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float, rejected: List<DetectedCandle> = emptyList()): Bitmap {
+    private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float, rejected: List<DetectedCandle> = emptyList(), numberAllCandles: Boolean = false): Bitmap {
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
         val wickOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.BLACK }
@@ -377,7 +377,7 @@ object CandleDetector {
         var previousLabelY = -100f
         val sparse = medianSpacing < 10f
         candles.forEachIndexed { index, candle ->
-            val showNumber = !sparse || (index + 1) % 5 == 0 || candle.temporary
+            val showNumber = numberAllCandles || !sparse || (index + 1) % 5 == 0 || candle.temporary
             val color = if (candle.temporary) Color.YELLOW else if (candle.direction == "hijau") Color.rgb(30, 235, 90) else Color.rgb(255, 65, 65)
             val x1 = (candle.leftX - 2).coerceAtLeast(0).toFloat()
             val x2 = (candle.rightX + 2).coerceAtMost(source.width - 1).toFloat()
