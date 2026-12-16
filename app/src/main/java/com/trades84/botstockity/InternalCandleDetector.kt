@@ -138,15 +138,27 @@ object InternalCandleDetector {
         // di kedua sisi. Area countdown dan teks vertikal berada di sekitar
         // garis yang sama sehingga tidak dapat menjadi kandidat candle.
         timerCenters.forEach { center ->
+            // Garis timer dan teks vertikal di sisinya dikeluarkan sepanjang chart.
             for (x in (center - 8).coerceAtLeast(0)..(center + 8).coerceAtMost(roiWidth - 1)) {
                 timerMask[x] = true
             }
+            // Lingkaran countdown berada di atas garis: hapus hanya area atas
+            // di sekitar garis, bukan candle yang berada di bawahnya.
+            val overlayRows = (roiHeight * 0.18f).roundToInt().coerceAtMost(roiHeight)
             for (x in (center - 28).coerceAtLeast(0)..(center + 28).coerceAtMost(roiWidth - 1)) {
-                for (row in 0 until (roiHeight * 0.18f).roundToInt().coerceAtMost(roiHeight)) {
-                    val pixel = pixels[(top + row) * width + x]
-                    val nearCenter = abs(x - center) <= 28
-                    if (nearCenter && row < roiHeight * 0.18f) timerMask[x] = true
+                for (row in 0 until overlayRows) {
+                    greenByColumn[x][row] = 0
+                    redByColumn[x][row] = 0
                 }
+            }
+        }
+        // Hitung ulang jumlah warna per kolom setelah area countdown dibuang.
+        for (x in 0 until roiWidth) {
+            greenColumns[x] = 0
+            redColumns[x] = 0
+            for (row in 0 until roiHeight) {
+                greenColumns[x] += greenByColumn[x][row]
+                redColumns[x] += redByColumn[x][row]
             }
         }
 
