@@ -641,7 +641,7 @@ class InternalOverlayService : Service() {
                                 val factorCandles = lastFactorCandleIndices.map { detection.candles[it] }
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
-                                detectionValidation = detection.validationLog()
+                                detectionValidation = detection.validationLog() + "\\n" + InternalCandleDetector.diagnosticsSummary()
                                 val factorStartedAt = SystemClock.elapsedRealtime()
                                 val candleAgePrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
                                 val scanTimeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
