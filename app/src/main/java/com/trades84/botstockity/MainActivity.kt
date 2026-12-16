@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (currentPage != 1) return
             stockityWebView?.let { stockityWebViewReader.read(it) }
-            stockityReaderHandler.postDelayed(this, 2000L)
+            stockityReaderHandler.postDelayed(this, 1000L)
         }
     }
 
@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         autoSection.addView(autoControls)
         settingsSections.add(autoSection)
 
-        val capturePrefs = getSharedPreferences("capture_settings", MODE_PRIVATE)
+        val capturePrefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
         val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
         lateinit var captureSaveToggle: Button
         fun refreshCaptureSaveToggle() {
@@ -534,7 +534,14 @@ class MainActivity : Activity() {
         })
         panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG INTERNAL") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
-                startService(Intent(this@MainActivity, InternalOverlayService::class.java))
+                // Masuk ke tab Stockity Browser internal terlebih dahulu.
+                // WebView persisten akan dipakai pembaca DOM/OCR yang sama.
+                getSharedPreferences(InternalOverlayService.PREFS_HOST, MODE_PRIVATE)
+                    .edit().putBoolean(InternalOverlayService.KEY_PANEL_ENABLED, true).apply()
+                bottomNavigation?.getChildAt(1)?.performClick()
+                startService(Intent(this@MainActivity, InternalOverlayService::class.java)
+                    .putExtra("open_stockity_internal", true)
+                    .putExtra("start_mini_panel", true))
             } else {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + packageName)))
@@ -621,6 +628,7 @@ class MainActivity : Activity() {
         fun showPage(index: Int) {
             currentPage = index
             val inStockity = index == 1
+            updateInternalPanelHostVisibility(inStockity)
             scroll.visibility = if (inStockity) View.GONE else View.VISIBLE
             browserHost.visibility = if (inStockity) View.VISIBLE else View.GONE
             if (inStockity) {
@@ -745,13 +753,24 @@ class MainActivity : Activity() {
         webView.settings.displayZoomControls = false
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        WebView.setWebContentsDebuggingEnabled((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                stockityReaderHandler.removeCallbacks(stockityReadLoop)
+                super.onPageStarted(view, url, favicon)
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
                 getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
+                if (currentPage == 1) {
+                    stockityReaderHandler.removeCallbacks(stockityReadLoop)
+                    stockityReaderHandler.post(stockityReadLoop)
+                }
             }
         }
-        stockityWebViewReader.attach(webView)
         webView.webChromeClient = WebChromeClient()
         val saved = getSharedPreferences("stockity_browser", MODE_PRIVATE).getString("web_state", null)
         var restored = false
@@ -804,13 +823,32 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun updateInternalPanelHostVisibility(visible: Boolean) {
+        if (!InternalOverlayService.isRunning) return
+        startService(Intent(this, InternalOverlayService::class.java)
+            .setAction(InternalOverlayService.ACTION_SET_HOST_VISIBLE)
+            .putExtra(InternalOverlayService.EXTRA_HOST_VISIBLE, visible))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        stockityWebView?.let { webView ->
+            InternalWebViewCapture.attach(this, webView, bottomNavigation)
+        }
+        updateInternalPanelHostVisibility(currentPage == 1)
+    }
+
     override fun onPause() {
+        updateInternalPanelHostVisibility(false)
+        InternalWebViewCapture.detach(this)
         saveStockityWebViewState()
         super.onPause()
     }
 
     override fun onDestroy() {
         stockityReaderHandler.removeCallbacks(stockityReadLoop)
+        InternalWebViewCapture.detach(this)
+        stockityWebViewReader.close()
         stockityWebView?.apply { stopLoading(); removeAllViews(); destroy() }
         stockityWebView = null
         super.onDestroy()

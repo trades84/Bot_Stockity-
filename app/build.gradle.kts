@@ -11,7 +11,7 @@ android {
         applicationId = "com.trades84.botstockity"
         minSdk = 26
         targetSdk = 33
-        versionCode = (System.getenv("APP_VERSION_CODE") ?: "1").toInt()
+        versionCode = (System.getenv("APP_VERSION_CODE") ?: "444").toInt()
         versionName = System.getenv("APP_VERSION") ?: "0.1"
     }
 
@@ -45,6 +45,7 @@ android {
 
 
 dependencies {
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     testImplementation("junit:junit:4.13.2")
 }
 

@@ -48,11 +48,9 @@ import java.io.File
 class InternalOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var panel: View? = null
-    private var expanded = true
+    private var expanded = false
     private var market = "Belum terbaca"
     private var payout = "--"
-    private var buyTime = "tidak terbaca"
-    private var expiryTime = "tidak terbaca"
     private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
@@ -65,6 +63,17 @@ class InternalOverlayService : Service() {
     private var timingTextView: TextView? = null
     private var captureStatusView: TextView? = null
     private var captureThumbnail: ImageView? = null
+    private var readerDiagnosticTextView: TextView? = null
+    private var readerSource = "menunggu"
+    private var readerPreview = "Belum ada teks yang terbaca"
+    private var readerRawText = "—"
+    private var readerCleanText = "—"
+    private var readerDomDiagnosis = "DOM belum diperiksa"
+    private var readerConsecutiveFailures = 0
+    private var chartLeftRatio = -1f
+    private var chartTopRatio = -1f
+    private var chartRightRatio = -1f
+    private var chartBottomRatio = -1f
     private var captureResultText = "Belum ada tangkapan"
     private var detectionFile = "—"
     private var captureBitmap: Bitmap? = null
@@ -145,9 +154,6 @@ class InternalOverlayService : Service() {
     private var nodeChartBottomScreen = -1
     private var nodeScreenWidth = 0
     private var nodeScreenHeight = 0
-    private var buyTimerBase: Int? = null
-    private var expiryTimerBase: Int? = null
-    private var timerBaseAt = 0L
     private var scanBuyTime = "tidak terbaca"
     private var scanExpiryTime = "tidak terbaca"
     private var scanStartedAtIso = "tidak terbaca"
@@ -160,7 +166,6 @@ class InternalOverlayService : Service() {
     private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
     private var lastTemporaryAgeAtScan: Int? = null
     private var lastPhoneClockAtScanMillis: Long? = null
-    private var lastStockityTimerAgeAtScan: Int? = null
     private var lastScanCandlePeriodSeconds: Int = 60
     private var lastTimerReadableAtScan = false
     private var lastBuyTimerArgument = "tidak terbaca"
@@ -199,8 +204,16 @@ class InternalOverlayService : Service() {
                 InternalMarketActions.ACTION_MARKET -> {
                     val nextMarket = intent.getStringExtra("market") ?: "Belum terbaca"
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
-                    val nextBuyTime = intent.getStringExtra("buy_time") ?: "tidak terbaca"
-                    val nextExpiryTime = intent.getStringExtra("expiry_time") ?: "tidak terbaca"
+                    readerSource = intent.getStringExtra("reader_source") ?: "DOM"
+                    readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
+                    readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100).ifBlank { nextMarket + " " + nextPayout }
+                    readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerConsecutiveFailures = intent.getIntExtra("reader_failures", 0)
+                    chartLeftRatio = intent.getFloatExtra("chart_left_ratio", chartLeftRatio)
+                    chartTopRatio = intent.getFloatExtra("chart_top_ratio", chartTopRatio)
+                    chartRightRatio = intent.getFloatExtra("chart_right_ratio", chartRightRatio)
+                    chartBottomRatio = intent.getFloatExtra("chart_bottom_ratio", chartBottomRatio)
                     latestPriceText = intent.getStringExtra("price_text").orEmpty()
                     latestPriceReason = intent.getStringExtra("price_reason") ?: "harga sumbu kanan tidak ditemukan"
                     latestPriceReadAt = intent.getLongExtra("price_read_at", SystemClock.elapsedRealtime())
@@ -208,36 +221,55 @@ class InternalOverlayService : Service() {
                     nodeChartBottomScreen = intent.getIntExtra("chart_bottom_screen", -1)
                     nodeScreenWidth = intent.getIntExtra("screen_width", 0)
                     nodeScreenHeight = intent.getIntExtra("screen_height", 0)
-                    if (market == nextMarket && payout == nextPayout && buyTime == nextBuyTime && expiryTime == nextExpiryTime && status == "Market terbaca") {
+                    if (market == nextMarket && payout == nextPayout && status == "Market terbaca") {
                         lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                         marketActive = true
+                        status = "Market terbaca"
+                        refreshReaderDiagnostic()
+                        if (expanded) refreshExpandedPanel() else refreshCompactBar()
                         return
                     }
                     market = nextMarket
                     payout = nextPayout
-                    buyTime = nextBuyTime
-                    expiryTime = nextExpiryTime
                     lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                     marketActive = true
-                    buyTimerBase = parseTimerSeconds(buyTime)
-                    expiryTimerBase = parseTimerSeconds(expiryTime)
-                    timerBaseAt = SystemClock.elapsedRealtime()
+                    refreshReaderDiagnostic()
                     status = "Market terbaca"
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
                 InternalMarketActions.ACTION_STATUS -> {
-                    val nextStatus = intent.getStringExtra("status") ?: "Status tidak diketahui"
-                    if (hasFreshMarketRead()) return
-                    status = nextStatus
-                    marketActive = false
+                    val nextStatus = intent.getStringExtra("status") ?: "Pembacaan belum berhasil"
+                    readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
+                    readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
+                    readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100)
+                    readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerConsecutiveFailures = intent.getIntExtra("reader_failures", readerConsecutiveFailures)
+                    refreshReaderDiagnostic()
+                    // Gagal hanya memperbarui diagnostik. Data market terakhir tetap dipakai
+                    // sampai umur melewati batas segar atau tiga percobaan gagal beruntun.
+                    marketActive = hasFreshMarketRead()
+                    if (!marketActive && readerConsecutiveFailures >= 3) status = nextStatus
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
             }
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SET_HOST_VISIBLE) {
+            panel?.visibility = if (intent.getBooleanExtra(EXTRA_HOST_VISIBLE, false)) View.VISIBLE else View.GONE
+            return START_STICKY
+        }
+        if (intent?.getBooleanExtra("start_mini_panel", false) == true && expanded) {
+            expanded = false
+            render()
+        }
+        return START_STICKY
+    }
+
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         loadCumulativeStats()
@@ -271,6 +303,7 @@ class InternalOverlayService : Service() {
         timingTextView = null
         captureStatusView = null
         captureThumbnail = null
+        readerDiagnosticTextView = null
         marketFilterViews.clear()
         factorValueViews.clear()
         factorLabelViews.clear()
@@ -305,6 +338,7 @@ class InternalOverlayService : Service() {
             if (expanded) minimizePanel() else expandPanel()
         }, LinearLayout.LayoutParams(if (expanded) dp(40) else dp(54), dp(32)).apply { marginStart = dp(5) })
         if (expanded) header.addView(headerControl("×", "Tutup panel") {
+            getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putBoolean(KEY_PANEL_ENABLED, false).apply()
             stopSelf()
         }, LinearLayout.LayoutParams(dp(34), dp(28)).apply { marginStart = dp(4) })
         if (expanded) root.addView(header)
@@ -344,6 +378,8 @@ class InternalOverlayService : Service() {
                 }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                // Diagnostik DOM/OCR tetap dipelihara untuk log/debug, tetapi tidak ditampilkan di kartu MARKET.
+                readerDiagnosticTextView = null
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
                 val payoutPanel = LinearLayout(this@InternalOverlayService).apply {
                     orientation = LinearLayout.VERTICAL
@@ -379,7 +415,7 @@ class InternalOverlayService : Service() {
                 fun cell(label: String, value: String, color: Int = Color.WHITE) = miniValueCard(label, value, color, compact)
                 val top = horizontalRow()
                 top.addView(cell("SIGNAL", "WAIT"), weightedCell()); top.addView(cell("SCORE", "--"), weightedCell())
-                val time = cell("BELI / EXP", if (marketActive) "$buyTime / $expiryTime" else "-- / --")
+                val time = cell("BELI / EXP", if (marketActive) "${formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds()))} / --:--" else "-- / --")
                 timingTextView = (time as LinearLayout).getChildAt(1) as TextView
                 top.addView(time, weightedCell()); addView(top, LinearLayout.LayoutParams(-1, 0, 1f))
                 val bottom = horizontalRow()
@@ -397,8 +433,6 @@ class InternalOverlayService : Service() {
                 }
             }
             addWeightedCard(body, factorCard, 3.0f, gap)
-            val buySeconds = parseTimerSeconds(buyTime)
-            val expirySeconds = parseTimerSeconds(expiryTime)
             val liveAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), activeCandlePeriodSeconds())
             val marketFilter = card("MARKET FILTER").apply {
                 addFactor(this, "Status", compactFilterStatus(lastAnalysis, marketStatusLabel()))
@@ -407,23 +441,15 @@ class InternalOverlayService : Service() {
                     .also { marketFilterViews["candle"] = it }
                 setOnClickListener {
                     val analysis = lastAnalysis
-                    val currentBuy = currentTimerSeconds(buyTimerBase)
-                    val currentExpiry = currentTimerSeconds(expiryTimerBase)
                     val currentPeriod = activeCandlePeriodSeconds()
                     val currentAge = CandleAgeClock.ageSeconds(System.currentTimeMillis(), currentPeriod)
-                    val currentStockityAge = currentBuy?.let { Math.floorMod(currentPeriod - 30 - it, currentPeriod) }
+                    val phoneRemaining = phoneCycleRemainingSeconds(currentPeriod)
                     val message = buildString {
                         append("Filter Sideways: ").append(if (isSidewaysFilterEnabled()) "ON" else "OFF")
                         append("\nStatus: ").append(analysis?.filterReason ?: marketStatusLabel())
-                        append("\nWaktu beli: ").append(currentBuy?.let { formatTimer(it) } ?: "timer tidak terbaca")
-                        append("\nKedaluwarsa: ").append(currentExpiry?.let { formatTimer(it) } ?: "timer tidak terbaca")
-                        append("\nSelisih timer: ").append(
-                            if (currentBuy != null && currentExpiry != null) "${kotlin.math.abs(currentBuy - currentExpiry)} detik" else "tidak terbaca"
-                        )
-                        append("\nUmur (jam HP): ").append("${currentAge} detik")
-                        append("\nUmur (timer Stockity, pembanding): ").append(currentStockityAge?.let { "$it detik" } ?: "timer tidak terbaca")
-                        append("\nSelisih umur: ").append(currentStockityAge?.let { "${kotlin.math.abs(currentAge - it)} detik" } ?: "tidak terbaca")
-                        append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "timer tidak terbaca")
+                        append("\nSisa candle (jam HP): ").append(formatTimer(phoneRemaining))
+                        append("\nUmur candle (jam HP): ").append("${currentAge} detik")
+                        append("\nUmur candle saat SCAN: ").append(analysis?.candleAgeSeconds?.let { "${it} detik" } ?: "belum dipindai")
                         append("\nKeputusan candle: ").append(analysis?.temporaryDecision ?: "Belum dipindai")
                         if (analysis != null) {
                             append("\nATR: ").append("%.3f".format(Locale.US, analysis.atr))
@@ -539,12 +565,11 @@ class InternalOverlayService : Service() {
                     val scanStartedAt = SystemClock.elapsedRealtime()
                     lastScanDisplayState.clear()
                     lastScanStartedElapsed = scanStartedAt
-                    scanBuyTime = currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
-                    scanExpiryTime = currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca"
+                    scanBuyTime = formatTimer(phoneCycleRemainingSeconds(lastScanCandlePeriodSeconds))
+                    scanExpiryTime = "01:00"
                     lastScanCandlePeriodSeconds = activeCandlePeriodSeconds()
                     lastPhoneClockAtScanMillis = System.currentTimeMillis()
                     lastTemporaryAgeAtScan = CandleAgeClock.ageSeconds(lastPhoneClockAtScanMillis!!, lastScanCandlePeriodSeconds)
-                    lastStockityTimerAgeAtScan = parseTimerSeconds(scanBuyTime)?.let { Math.floorMod(lastScanCandlePeriodSeconds - 30 - it, lastScanCandlePeriodSeconds) }
                     scanStartedAtIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(lastPhoneClockAtScanMillis!!))
                     lastScanId = scanStartedAtIso.replace(Regex("[^0-9]"), "") + "-" + SystemClock.elapsedRealtime()
                     val priceFresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
@@ -558,34 +583,25 @@ class InternalOverlayService : Service() {
                     }
                     stopScanButtonPulse()
                     isEnabled = false; scanInProgress = true; label.text = "MEMINDAI..."; progress.visibility = View.VISIBLE
-                    val target = panel; val service = InternalScreenshotAccessibilityService.instance; val params = target?.layoutParams as? WindowManager.LayoutParams
-                    if (target == null || service == null || params == null) {
-                        captureResultText = "GAGAL: panel/layanan screenshot tidak tersedia"; captureBitmap = null
+                    val target = panel
+                    if (target == null) {
+                        captureResultText = "GAGAL: panel internal tidak tersedia"; captureBitmap = null
                         recordRejectedScan(captureResultText)
                         bindCaptureResult(); Log.i("BotStockityCapture", captureResultText)
                         finishScanUi(this, label, progress, captureResultText); return@setOnClickListener
                     }
-                    val useWindowCapture = Build.VERSION.SDK_INT >= 34
+                    // PixelCopy menangkap Window Activity yang memuat WebView, bukan display penuh.
+                    // Window overlay panel mini berada terpisah sehingga tidak masuk ke bitmap.
+                    val useWindowCapture = true
                     val hiddenAt = SystemClock.elapsedRealtime()
-                    val originalVisibility = target.visibility
-                    var hiddenMsAtReattach = -1L
-                    var screenshotCallMs = 0L
+                    var hiddenMsAtReattach = 0L
+                    var capturedWebViewHeight = 0
                     val completed = AtomicBoolean(false)
-                    val panelRestored = AtomicBoolean(false)
+                    val panelRestored = AtomicBoolean(true)
                     lateinit var timeout: Runnable
                     lateinit var processingTimeout: Runnable
                     fun restorePanel() {
-                        if (!useWindowCapture && panelRestored.compareAndSet(false, true)) {
-                            try {
-                                // Keep the overlay window attached. Only hide its drawing surface
-                                // for the Android 11–13 display screenshot, then restore visibility.
-                                target.visibility = originalVisibility
-                                hiddenMsAtReattach = SystemClock.elapsedRealtime() - hiddenAt
-                            } catch (e: Exception) {
-                                panelRestored.set(false)
-                                Log.e("BotStockityCapture", "Gagal menampilkan kembali panel", e)
-                            }
-                        }
+                        // Tidak perlu menyembunyikan panel: PixelCopy mengambil Window Activity WebView saja.
                     }
                     fun finishCapture(bitmap: Bitmap?, failure: String?, captureMs: Long) {
                         if (!completed.compareAndSet(false, true)) {
@@ -622,11 +638,24 @@ class InternalOverlayService : Service() {
 
                                 // Tahap 4 hanya mendeteksi bentuk/warna candle dari bitmap hasil SCAN.
                                 val detectionStartedAt = SystemClock.elapsedRealtime()
-                                val nodeBoundsValid = nodeChartTopScreen >= 0 && nodeChartBottomScreen > nodeChartTopScreen && nodeScreenHeight > 0
-                                val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
-                                    if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan)
+                                // Canvas chart WebView dilaporkan sebagai rasio viewport oleh DOM reader.
+                                // Jika tersedia, potong area grafik dari bitmap WebView; fallback tetap
+                                // memakai kalibrasi proporsional CandleDetector yang sudah ada.
+                                val chartCrop = cropInternalChart(original, capturedWebViewHeight)
+                                val detectionSource = chartCrop ?: original
+                                val detection = if (chartCrop != null) {
+                                    CandleDetector.detect(
+                                        detectionSource, scanBuyTime, 0,
+                                        detectionSource.height - 1, "proporsi",
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                    )
+                                } else {
+                                    CandleDetector.detect(
+                                        original, scanBuyTime, null, null, "proporsi",
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                    )
+                                }
+                                chartCrop?.takeUnless { it.isRecycled }?.recycle()
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
                                 lastBoundaryOriginalTop = detection.originalChartTop
@@ -768,44 +797,32 @@ class InternalOverlayService : Service() {
                         Log.i("BotStockityScanTiming", lastScanDebug)
                     }
                     timeout = Runnable {
-                        finishCapture(null, "tidak ada respons dari API screenshot dalam 2 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                        finishCapture(null, "PixelCopy tidak memberi hasil dalam 8 detik", SystemClock.elapsedRealtime() - scanStartedAt)
                     }
                     processingTimeout = Runnable {
-                        finishCapture(null, "API screenshot merespons, tetapi pemrosesan gambar tidak selesai dalam 8 detik", SystemClock.elapsedRealtime() - scanStartedAt)
+                        finishCapture(null, "Pemrosesan bitmap internal melewati batas waktu", SystemClock.elapsedRealtime() - scanStartedAt)
                     }
-                    handler.postDelayed(timeout, 2000L)
+                    handler.postDelayed(timeout, 8000L)
                     try {
-                        val startScreenshot = {
-                            try {
-                                service.captureDisplay(targetPackage = packageName, onScreenshotReady = { apiMs ->
-                                    handler.post {
-                                        // Screenshot display sudah diambil; tampilkan panel lagi
-                                        // sebelum proses penyalinan bitmap berjalan di background.
-                                        handler.removeCallbacks(timeout)
-                                        screenshotCallMs = apiMs
-                                        restorePanel()
-                                        if (!completed.get()) handler.postDelayed(processingTimeout, 8000L)
-                                    }
-                                }) { bitmap, failure, captureCallMs ->
-                                    handler.post { finishCapture(bitmap, failure, captureCallMs) }
-                                }
-                            } catch (e: Exception) {
-                                handler.post {
-                                    finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                        InternalWebViewCapture.request { frame, failure ->
+                            handler.post {
+                                if (frame != null) {
+                                    capturedWebViewHeight = frame.webViewHeight
+                                    handler.removeCallbacks(timeout)
+                                    handler.postDelayed(processingTimeout, 12000L)
+                                    finishCapture(frame.bitmap, null, frame.elapsedMs)
+                                } else {
+                                    finishCapture(
+                                        null,
+                                        failure ?: "PixelCopy WebView gagal",
+                                        SystemClock.elapsedRealtime() - scanStartedAt
+                                    )
                                 }
                             }
                         }
-                        if (!useWindowCapture) {
-                            // Sembunyikan isi panel saja, bukan melepas window dari WindowManager.
-                            // Beri satu jeda frame agar Android 11 sempat menggambar chart tanpa overlay.
-                            target.visibility = View.INVISIBLE
-                            handler.postDelayed({ if (!completed.get()) startScreenshot() }, 90L)
-                        } else {
-                            startScreenshot()
-                        }
                     } catch (e: Exception) {
                         handler.post {
-                            finishCapture(null, "pemanggilan API screenshot gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
+                            finishCapture(null, "pemanggilan PixelCopy gagal: ${e.message ?: e.javaClass.simpleName}", SystemClock.elapsedRealtime() - scanStartedAt)
                         }
                     }
                 }
@@ -835,12 +852,15 @@ class InternalOverlayService : Service() {
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
             infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(18), 1f))
-            compactCountdownTextView = text(compactCountdownLabel().let { if (it == "AUTO SCAN OFF") "OFF" else it.substringAfter("•").trim() }, 10, CYAN).apply {
+            compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
                 setPadding(dp(5), 0, 0, 0)
+                contentDescription = if (text == "OFF")
+                    "AUTO SCAN OFF; tombol SCAN manual tetap dapat digunakan"
+                else "Countdown AUTO SCAN"
             }
             infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
             root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(18)))
@@ -1049,13 +1069,113 @@ class InternalOverlayService : Service() {
 
         val statusCard = card()
         addHeading(statusCard, "STATUS SCAN", "Ringkasan aktivitas terakhir")
-        val scanText = label(lastScanDebug.ifBlank { "SCAN belum dijalankan" }, 12f, textPrimary)
-        scanText.setPadding(0, dp(10), 0, dp(5))
-        scanText.setLineSpacing(dp(3).toFloat(), 1f)
-        statusCard.addView(scanText)
-        val fileText = label("Lokasi file terakhir\n$lastCaptureFile", 11f, textMuted)
-        fileText.setPadding(0, dp(7), 0, 0)
-        statusCard.addView(fileText)
+
+        fun addDebugMetricRow(parent: LinearLayout, metrics: List<Triple<String, String, Int>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, 0)
+            }
+            metrics.forEachIndexed { index, metric ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(9), dp(9), dp(7), dp(9))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(29, 46, 68))
+                        cornerRadius = dp(9).toFloat()
+                    }
+                    addView(label(metric.second, 16f, metric.third, true))
+                    addView(label(metric.first, 9f, textMuted, true).apply {
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < metrics.lastIndex) marginEnd = dp(6)
+                })
+            }
+            parent.addView(row)
+        }
+        fun addDebugInfoCard(parent: LinearLayout, heading: String, value: String, valueColor: Int = textPrimary) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(29, 46, 68))
+                    cornerRadius = dp(9).toFloat()
+                }
+                addView(label(heading, 9f, cyan, true))
+                addView(label(value.ifBlank { "Belum tersedia" }, 10f, valueColor).apply {
+                    setPadding(0, dp(5), 0, 0)
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                })
+            }
+            parent.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+
+        val debugLines = lastScanDebug.lineSequence().toList()
+        val timingLine = debugLines.firstOrNull { it.startsWith("Tahap:") }.orEmpty()
+        fun timingValue(key: String): String {
+            val match = Regex("$key=([^•]+)").find(timingLine)
+            return match?.groupValues?.getOrNull(1)?.trim()?.removeSuffix(" ms")?.plus(" ms") ?: "—"
+        }
+        val totalLine = debugLines.firstOrNull { it.startsWith("Total SCAN") }.orEmpty()
+        val totalValue = totalLine.substringAfter(": ", "—").trim()
+        addDebugMetricRow(statusCard, listOf(
+            Triple("TANGKAP API", timingValue("tangkap API"), cyan),
+            Triple("DETEKSI", timingValue("deteksi"), cyan)
+        ))
+        addDebugMetricRow(statusCard, listOf(
+            Triple("HITUNG FAKTOR", timingValue("hitung faktor"), green),
+            Triple("TAMPIL UI", timingValue("tampil UI"), green),
+            Triple("TOTAL SCAN", totalValue, amber)
+        ))
+        val filterLine = debugLines.firstOrNull { it.startsWith("Filter tertahan kumulatif:") }.orEmpty()
+        val factorLine = debugLines.firstOrNull { it.startsWith("Strength tepat 0 kumulatif:") }.orEmpty()
+        val candleLine = debugLines.firstOrNull { it.startsWith("validasi candle:") }.orEmpty()
+        fun addDebugGrid(title: String, values: List<String>, valueColor: Int = textPrimary) {
+            val section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(10), 0, 0)
+                addView(label(title, 10f, cyan, true))
+            }
+            values.filter { it.isNotBlank() }.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(6), 0, 0)
+                }
+                pair.forEachIndexed { index, value ->
+                    val tile = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(9), dp(8), dp(7), dp(8))
+                        background = GradientDrawable().apply {
+                            setColor(Color.rgb(29, 46, 68))
+                            cornerRadius = dp(8).toFloat()
+                        }
+                        addView(label(value.trim(), 10f, valueColor).apply {
+                            setLineSpacing(dp(2).toFloat(), 1f)
+                        })
+                    }
+                    row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                        if (index < pair.lastIndex) marginEnd = dp(6)
+                    })
+                }
+                if (pair.size == 1) row.addView(View(this).apply { visibility = View.INVISIBLE },
+                    LinearLayout.LayoutParams(0, dp(1), 1f).apply { marginStart = dp(6) })
+                section.addView(row)
+            }
+            statusCard.addView(section)
+        }
+        addDebugGrid("FILTER TERTAHAN • KUMULATIF",
+            filterLine.substringAfter(": ", "").split(", "))
+        addDebugGrid("STRENGTH FAKTOR • KUMULATIF",
+            factorLine.substringAfter(": ", "").replace(" | ", ", ").split(", "))
+        addDebugGrid("VALIDASI CANDLE",
+            candleLine.substringAfter(": ", "").split(", "))
+        val capturePath = debugLines.firstOrNull { it.startsWith("File tangkapan:") }
+            ?.substringAfter(": ").orEmpty().ifBlank { lastCaptureFile }
+        val evidencePath = debugLines.firstOrNull { it.startsWith("File bukti:") }
+            ?.substringAfter(": ").orEmpty()
+        addDebugInfoCard(statusCard, "FILE TANGKAPAN", capturePath, textMuted)
+        addDebugInfoCard(statusCard, "FILE BUKTI DETEKSI", evidencePath, textMuted)
         scrollContent.addView(statusCard)
 
         val deviceCard = card()
@@ -1240,7 +1360,7 @@ class InternalOverlayService : Service() {
         } else {
             showExpiredMarketFilterState()
         }
-        timingTextView?.text = if (marketActive) "$buyTime / $expiryTime" else "-- / --"
+        timingTextView?.text = if (marketActive) "${formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds()))} / ${if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--"}" else "-- / --"
         refreshMarketFilterTimers()
     }
 
@@ -1258,43 +1378,22 @@ class InternalOverlayService : Service() {
             }
             return
         }
-        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
-        val accessibilityBuy = buyTimerBase?.minus(elapsed)?.coerceAtLeast(0)
-        val accessibilityExpiry = expiryTimerBase?.minus(elapsed)?.coerceAtLeast(0)
-        val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
-        val useM5 = prefs.getBoolean("enabled_m5", false)
-        val useM1 = prefs.getBoolean("enabled", false)
-        val period = if (useM5) 300 else 60
-        val usePhoneCycle = useM5 || useM1
-        val buy = if (usePhoneCycle) phoneCycleRemainingSeconds(period) else accessibilityBuy
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val pendingExpiryLabel = when {
-            pendingSignal != "BUY" && pendingSignal != "SELL" -> null
-            pendingEntryStartAt > nowElapsed -> "menunggu entry"
-            pendingExpiryAt > nowElapsed -> formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())
-            else -> "00:00"
-        }
-        val expiry = if (pendingExpiryLabel != null) null else if (usePhoneCycle) {
-            // Tampilan timer umum tetap mengikuti siklus perangkat.
-            val elapsedInCycle = period - phoneCycleRemainingSeconds(period)
-            (60 - elapsedInCycle).coerceAtLeast(0)
-        } else accessibilityExpiry
-        fun clock(seconds: Int?) = seconds?.let { "%02d:%02d".format(it / 60, it % 60) } ?: "—"
-        val livePeriodSeconds = activeCandlePeriodSeconds()
-        // M5 live age must follow the actual five-minute wall-clock boundary.
-        // Keep the existing M1 timer-based display path unchanged.
-        val age = if (livePeriodSeconds == 300) {
-            CandleAgeClock.ageSeconds(System.currentTimeMillis(), livePeriodSeconds)
-        } else {
-            accessibilityBuy?.let { Math.floorMod(livePeriodSeconds - 30 - it, livePeriodSeconds) }
-        }
+        // Market Filter menggunakan jam HP sebagai satu-satunya sumber timer live.
+        // Tidak membaca atau fallback ke timer teks Stockity.
+        val period = activeCandlePeriodSeconds()
+        val buy = phoneCycleRemainingSeconds(period)
+        val age = CandleAgeClock.ageSeconds(System.currentTimeMillis(), period)
         if (!scanExpired) {
             marketFilterViews["candle"]?.text = candleStatusText(lastAnalysis, age, true)
         }
-        timingTextView?.text = if (pendingExpiryLabel != null) "${clock(buy)} / $pendingExpiryLabel" else if (buy != null && expiry != null) "${clock(buy)} / ${clock(expiry)}" else "-- / --"
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val expRemaining = if (pendingSignal == "BUY" || pendingSignal == "SELL") {
+            ((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt().coerceIn(0, 60)
+        } else null
+        timingTextView?.text = "${formatTimer(buy)} / ${expRemaining?.let { formatTimer(it) } ?: "--:--"}"
     }
 
-    private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 3000L
+    private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
 
     private fun marketStatusLabel(): String = when {
         hasFreshMarketRead() -> "Market terbaca"
@@ -1305,9 +1404,19 @@ class InternalOverlayService : Service() {
 
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
-        if (marketActive != fresh) { marketActive = fresh; if (expanded) refreshExpandedPanel() else refreshCompactBar() }
-        if (isLastScanDisplayExpired()) showExpiredMarketFilterState()
-        else marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, marketStatusLabel())
+        if (marketActive != fresh) {
+            marketActive = fresh
+            if (expanded) refreshExpandedPanel() else refreshCompactBar()
+        }
+        // Badge panel dan Market Filter selalu membaca label dari satu state freshness.
+        val label = marketStatusLabel()
+        statusTextView?.text = label
+        statusTextView?.setTextColor(if (fresh) GREEN else MUTED)
+        statusTextView?.background = GradientDrawable().apply {
+            setColor(if (fresh) Color.argb(30, 72, 205, 135) else Color.argb(24, 145, 160, 180))
+            cornerRadius = dp(20).toFloat()
+        }
+        marketFilterViews["status"]?.text = compactFilterStatus(lastAnalysis, label)
     }
 
     private fun validateCaptureBitmap(bitmap: Bitmap): String? {
@@ -1408,15 +1517,60 @@ class InternalOverlayService : Service() {
 
     private fun showDetectionDialog() {
         val bitmap = detectionBitmap?.takeUnless { it.isRecycled } ?: return
+        val prefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
         val image = ImageView(this).apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+        content.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val saveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
+            }
+        }
+        val saveLabel = TextView(this).apply {
+            text = "SIMPAN"
+            textSize = 13f
+            letterSpacing = 0.06f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(CYAN)
+            contentDescription = "Pengaturan simpan tangkapan asli dan hasil deteksi"
+        }
+        val saveToggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean("save_capture_images", false)
+            contentDescription = "Simpan tangkapan asli dan hasil deteksi ke galeri"
+            if (Build.VERSION.SDK_INT >= 21) {
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                trackTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            }
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("save_capture_images", checked).apply()
+                android.widget.Toast.makeText(
+                    this@InternalOverlayService,
+                    if (checked) "Simpan aktif untuk SCAN berikutnya" else "Simpan nonaktif",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        saveRow.addView(saveLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        saveRow.addView(saveToggle, LinearLayout.LayoutParams(-2, -2))
+        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(10)
+        })
         val dialog = AlertDialog.Builder(this)
             .setTitle("Bukti deteksi candle")
-            .setView(image)
+            .setView(content)
             .setPositiveButton("Tutup", null)
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
@@ -1425,6 +1579,41 @@ class InternalOverlayService : Service() {
             (resources.displayMetrics.widthPixels * 0.94f).toInt(),
             (resources.displayMetrics.heightPixels * 0.82f).toInt()
         )
+    }
+
+    private fun readerDiagnosticLabel(): String {
+        val source = readerSource.uppercase(Locale.US)
+        val age = if (lastMarketReadAt > 0L) ((SystemClock.elapsedRealtime() - lastMarketReadAt).coerceAtLeast(0L) / 1000L).toString() + " dtk" else "—"
+        val raw = readerRawText.replace(Regex("\\s+"), " ").take(100)
+        val clean = readerCleanText.replace(Regex("\\s+"), " ").take(100)
+        val preview = readerPreview.replace(Regex("\\s+"), " ").take(100)
+        return "Sumber sukses: $source • Umur: $age • Gagal: $readerConsecutiveFailures\nMentah: ${raw.ifBlank { preview }}\nBersih: ${clean.ifBlank { "—" }}\nDOM: $readerDomDiagnosis"
+    }
+
+    private fun refreshReaderDiagnostic() {
+        readerDiagnosticTextView?.text = readerDiagnosticLabel()
+        readerDiagnosticTextView?.setTextColor(
+            if (readerSource.equals("DOM", true) || readerSource.equals("OCR", true)) GREEN else MUTED
+        )
+    }
+
+    private fun cropInternalChart(source: Bitmap, fullWebViewHeight: Int): Bitmap? {
+        if (fullWebViewHeight <= 0 ||
+            chartLeftRatio !in 0f..1f || chartTopRatio !in 0f..1f ||
+            chartRightRatio !in 0f..1f || chartBottomRatio !in 0f..1f ||
+            chartRightRatio <= chartLeftRatio || chartBottomRatio <= chartTopRatio) return null
+
+        val left = (chartLeftRatio * source.width).toInt().coerceIn(0, source.width - 1)
+        val right = (chartRightRatio * source.width).toInt().coerceIn(left + 1, source.width)
+        val top = (chartTopRatio * fullWebViewHeight).toInt().coerceIn(0, source.height - 1)
+        val bottom = (chartBottomRatio * fullWebViewHeight).toInt().coerceIn(top + 1, source.height)
+        if (right - left < 200 || bottom - top < 300) return null
+
+        return try {
+            Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun bindCaptureResult() {
@@ -1488,37 +1677,29 @@ class InternalOverlayService : Service() {
         val now = SystemClock.elapsedRealtime()
         val minimumGap = if (m5) 290000L else 55000L
         if (now - lastAutoScanAttemptAt < minimumGap) return
-        val expiryRemaining = currentTimerSeconds(expiryTimerBase)
-        if (expiryRemaining == null || expiryRemaining <= 0) {
-            Log.w("BotStockityAutoScan", "Auto Scan dilewati: timer expiry Stockity tidak terbaca/valid")
-            lastAutoScanAttemptAt = now
-            return
-        }
         val button = scanButtonView
         if (button == null || !button.isEnabled) {
             Log.w("BotStockityAutoScan", "Auto Scan belum siap: aksi SCAN belum tersedia")
             return
         }
         lastAutoScanAttemptAt = now
-        Log.i("BotStockityAutoScan", "Pemicu Auto Scan ${if (m5) "M5" else "M1"} dari jam HP; countdown siklus ${formatTimer(remaining)}; expiry Stockity ${formatTimer(expiryRemaining)}")
+        Log.i("BotStockityAutoScan", "Pemicu Auto Scan ${if (m5) "M5" else "M1"} dari jam HP; countdown siklus ${formatTimer(remaining)}")
         button.performClick()
     }
 
     private fun compactCountdownLabel(): String {
         val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
-        val mode = when {
-            prefs.getBoolean("enabled_m5", false) -> "M5"
-            prefs.getBoolean("enabled", false) -> "M1"
-            else -> "OFF"
-        }
-        if (mode == "OFF") return "AUTO SCAN OFF"
-        if (!marketActive || !hasFreshMarketRead()) return "$mode • menunggu market aktif"
-        val remaining = phoneCycleRemainingSeconds(if (mode == "M5") 300 else 60)
+        // Countdown adalah jam candle internal, bukan status Auto Scan.
+        // Saat Auto Scan M5 aktif gunakan siklus M5; selain itu default M1,
+        // termasuk ketika Auto Scan OFF.
+        val timeframe = if (prefs.getBoolean("enabled_m5", false)) "M5" else "M1"
+        val periodSeconds = if (timeframe == "M5") 300 else 60
+        val remaining = phoneCycleRemainingSeconds(periodSeconds)
         return formatTimer(remaining)
     }
     private fun refreshCompactBar() {
         val countdown = compactCountdownLabel()
-        compactCountdownTextView?.text = if (countdown == "AUTO SCAN OFF") "OFF" else countdown.substringAfter("•").trim()
+        compactCountdownTextView?.text = countdown
         lastRenderedCountdown = countdown
         compactInfoTextView?.apply {
             text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
@@ -1740,8 +1921,8 @@ class InternalOverlayService : Service() {
             if (index <= 0) null else line.substring(0, index).trim() to line.substring(index + 1).trim()
         }.toList()
         val groups = listOf(
-            "STATUS FILTER" to listOf("Filter Sideways", "Status", "Waktu beli", "Kedaluwarsa", "Selisih timer"),
-            "SINKRONISASI CANDLE" to listOf("Umur (jam HP)", "Umur (timer Stockity, pembanding)", "Selisih umur", "Umur candle saat SCAN", "Keputusan candle"),
+            "STATUS FILTER" to listOf("Filter Sideways", "Status", "Sisa candle (jam HP)", "Umur candle (jam HP)"),
+            "SINKRONISASI CANDLE" to listOf("Umur candle saat SCAN", "Keputusan candle"),
             "INDIKATOR SIDEWAYS & VOLATILITAS" to listOf("ATR", "Median ATR", "Kemiringan EMA/ATR", "Ambang sideways EMA/ATR", "ADX", "Ambang ADX sideways")
         )
         val content = LinearLayout(this).apply {
@@ -2004,20 +2185,14 @@ class InternalOverlayService : Service() {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
         updateFactorTile("Price Action", result); updateFactorTile("Support / Resistance", result)
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
-        val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
+        val liveAge = if (marketActive) CandleAgeClock.ageSeconds(System.currentTimeMillis(), activeCandlePeriodSeconds()) else null
         marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
     }
 
     private fun candleStatusText(result: MarketAnalysisResult?, liveAge: Int?, active: Boolean): String {
-        val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk" } ?: "live timer tidak terbaca"
+        val live = if (!active) "live —" else liveAge?.let { "live ${it} dtk (jam HP)" } ?: "live —"
         val scanDecision = result?.temporaryDecision ?: "menunggu SCAN"
         return "$live • SCAN: $scanDecision"
-    }
-
-    private fun currentTimerSeconds(base: Int?): Int? {
-        if (base == null) return null
-        val elapsed = ((SystemClock.elapsedRealtime() - timerBaseAt) / 1000L).toInt().coerceAtLeast(0)
-        return (base - elapsed).coerceAtLeast(0)
     }
 
     private fun activeCandlePeriodSeconds(): Int =
@@ -2060,7 +2235,7 @@ class InternalOverlayService : Service() {
             put("right", (lastBitmapWidth * 0.77f).toInt())
             put("coordinateSpace", "bitmap_px")
             put("fallbackReason", if (lastChartBoundsSource == "node") JSONObject.NULL else "Node timer/sumbu X tidak ditemukan lengkap; gunakan proporsi layar 21.5%-71.5%")
-            put("nodeAccessMissing", JSONArray().apply { if (nodeChartTopScreen < 0) put("timer chart (Waktu untuk membeli / Hingga kedaluwarsa) atau landmark atas"); if (nodeChartBottomScreen < 0) put("label waktu sumbu X (format mm:ss) atau landmark bawah"); if (nodeScreenWidth <= 0) put("screen_width"); if (nodeScreenHeight <= 0) put("screen_height") })
+            put("nodeAccessMissing", JSONArray().apply { if (nodeChartTopScreen < 0) put("landmark batas atas chart"); if (nodeChartBottomScreen < 0) put("label waktu sumbu X (format mm:ss) atau landmark bawah"); if (nodeScreenWidth <= 0) put("screen_width"); if (nodeScreenHeight <= 0) put("screen_height") })
             put("screenWidth", nodeScreenWidth)
             put("screenHeight", nodeScreenHeight)
         })
@@ -2068,8 +2243,8 @@ class InternalOverlayService : Service() {
         root.put("scanAt", scanStartedAtIso)
         root.put("scanBuyTime", scanBuyTime)
         root.put("scanExpiryTime", scanExpiryTime)
-        root.put("saveBuyTime", currentTimerSeconds(buyTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
-        root.put("saveExpiryTime", currentTimerSeconds(expiryTimerBase)?.let { formatTimer(it) } ?: "tidak terbaca")
+        root.put("saveBuyTime", formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds())))
+        root.put("saveExpiryTime", if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--")
         root.put("umurCandleSementaraSaatScan", lastTemporaryAgeAtScan ?: JSONObject.NULL)
         root.put("keputusanCandleSementara", lastAnalysis?.temporaryDecision ?: "tidak diketahui")
         val temporaryIncluded = lastAnalysis?.temporaryDecision?.contains("ikut") == true
@@ -2089,10 +2264,8 @@ class InternalOverlayService : Service() {
             put("expirySecondsAtScan", parseTimerSeconds(scanExpiryTime) ?: JSONObject.NULL)
             put("temporaryAgeSeconds", lastAnalysis?.candleAgeSeconds ?: JSONObject.NULL)
             put("phoneClockAgeSeconds", lastTemporaryAgeAtScan ?: JSONObject.NULL)
-            put("stockityTimerAgeComparisonSeconds", lastStockityTimerAgeAtScan ?: JSONObject.NULL)
             put("phoneClockAtScanEpochMillis", lastPhoneClockAtScanMillis ?: JSONObject.NULL)
             put("phoneClockSource", "System.currentTimeMillis; Android device clock; network time synchronization expected")
-            put("stockityTimerAgeDifferenceSeconds", if (lastTemporaryAgeAtScan != null && lastStockityTimerAgeAtScan != null) kotlin.math.abs(lastTemporaryAgeAtScan!! - lastStockityTimerAgeAtScan!!) else JSONObject.NULL)
             val validityPrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
             val timeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
             put("temporaryAgeLimitSeconds", validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59))
@@ -2103,7 +2276,7 @@ class InternalOverlayService : Service() {
             put("candlePeriodSeconds", lastScanCandlePeriodSeconds)
             put("timeframeAtScan", if (lastScanCandlePeriodSeconds == 300) "M5" else "M1")
             put("temporaryAgeFormula", "M1: second_HP; M5: (minute_HP mod 5) * 60 + second_HP")
-            put("temporaryAgeComparisonFormula", "(candlePeriodSeconds - 30 - buyTimerSeconds) mod candlePeriodSeconds; diagnostic only")
+            put("temporaryAgeComparisonFormula", "phone clock: M1 second; M5 (minute mod 5) * 60 + second")
             put("temporaryThresholdSeconds", if (validityPrefs.getBoolean("candle_age_enabled_$timeframeKey", true)) validityPrefs.getInt("candle_age_seconds_$timeframeKey", 45).coerceIn(1, if (lastScanCandlePeriodSeconds == 300) 299 else 59) else 0)
             put("temporaryAgeClockBasis", "phone_local_clock")
         })
@@ -2216,17 +2389,14 @@ class InternalOverlayService : Service() {
         val factors = factorValueViews.keys.associateWith { name ->
             FactorDisplaySnapshot(factorValueViews[name]?.text?.toString().orEmpty(), factorLabelViews[name]?.text?.toString().orEmpty(), factorDetails[name].orEmpty())
         }
-        val expiryAt = if (result.signal == "BUY" || result.signal == "SELL") {
-            val validityPrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
-            val timeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
-            val cutoffEnabled = validityPrefs.getBoolean("expiry_enabled_$timeframeKey", true)
-            val cutoffSeconds = validityPrefs.getInt("expiry_seconds_$timeframeKey", 10).coerceIn(1, 59)
-            if (cutoffEnabled && pendingExpiryAt > 0L) pendingExpiryAt - cutoffSeconds * 1000L
-            else pendingExpiryAt
+        // Bekukan sinyal dan seluruh faktor sampai batas EXP yang sebenarnya.
+        // Jangan gunakan cutoff tampilan lebih awal; siklus Auto Scan menunggu EXP selesai.
+        val expiryAt = if ((result.signal == "BUY" || result.signal == "SELL") && pendingExpiryAt > 0L) {
+            pendingExpiryAt
         } else {
-            parseTimerSeconds(scanExpiryTime)?.let { lastScanStartedElapsed + it * 1000L } ?: 0L
+            lastScanStartedElapsed + 60_000L
         }
-        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, currentTimerSeconds(buyTimerBase)?.let(::formatTimer) ?: "tidak terbaca", currentTimerSeconds(expiryTimerBase)?.let(::formatTimer) ?: "tidak terbaca"))
+        lastScanDisplayState.save(LastScanDisplaySnapshot(result.signal, "%.3f".format(Locale.US, result.score), "%.1f%%".format(Locale.US, result.buy), "%.1f%%".format(Locale.US, result.difference), "%.1f%%".format(Locale.US, result.sell), result.waitReason, factors, marketFilterViews["status"]?.text?.toString() ?: compactFilterStatus(lastAnalysis, marketStatusLabel()), marketFilterViews["candle"]?.text?.toString() ?: candleStatusText(lastAnalysis, null, marketActive), captureResultText, lastScanStartedElapsed, expiryAt, scanBuyTime, scanExpiryTime, formatTimer(phoneCycleRemainingSeconds(activeCandlePeriodSeconds())), if (pendingExpiryAt > SystemClock.elapsedRealtime()) formatTimer(((pendingExpiryAt - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt().coerceIn(0, 60)) else "--:--"))
         Log.i("BotStockityResultState", "saved scanId=$lastScanId expiryAt=$expiryAt factors=${factors.size}")
     }
 
@@ -2445,8 +2615,8 @@ class InternalOverlayService : Service() {
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
                 val period = lastScanCandlePeriodSeconds
                 val phoneAge = lastTemporaryAgeAtScan?.toString() ?: ""
-                val stockityAge = lastStockityTimerAgeAtScan?.toString() ?: ""
-                val ageDifference = if (phoneAge.isNotBlank() && stockityAge.isNotBlank()) kotlin.math.abs(phoneAge.toInt() - stockityAge.toInt()).toString() else ""
+                val stockityAge = "" // Kolom lama dipertahankan untuk kompatibilitas CSV; tidak ada timer Stockity.
+                val ageDifference = ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
                 val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
@@ -2458,7 +2628,6 @@ class InternalOverlayService : Service() {
 
     private fun recordRejectedScan(reason: String) {
         lastTemporaryAgeAtScan = null
-        lastStockityTimerAgeAtScan = null
         lastPhoneClockAtScanMillis = null
         val logMarket = if (marketActive) market else "tidak aktif"
         val logPayout = if (marketActive) payout else "tidak terbaca"
@@ -2504,13 +2673,14 @@ class InternalOverlayService : Service() {
             .putInt("market:$market:WAIT", prefs.getInt("market:$market:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
             .apply()
         if (result.signal == "BUY" || result.signal == "SELL") {
+            archiveExpiredSignalBeforeReplacement()
             pendingSignal = result.signal
             pendingScanId = lastScanId
             pendingMarket = market
             pendingPayout = payout
             pendingEntryPrice = lastScanPrice
-            // EXP dimulai pada pembukaan candle entry berikutnya, bukan saat SCAN/sinyal muncul.
-            // M1/M5 mengikuti batas siklus jam perangkat; durasi EXP tetap 1 menit.
+            // BELI menghitung mundur ke batas awal candle M1/M5 dari jam HP.
+            // EXP langsung dimulai saat sinyal BUY/SELL valid diperoleh dan selalu 60 detik.
             val prefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
             val periodSeconds = if (prefs.getBoolean("enabled_m5", false)) 300 else 60
             val nowWall = System.currentTimeMillis()
@@ -2518,9 +2688,9 @@ class InternalOverlayService : Service() {
             val remainder = Math.floorMod(nowWall / 1000L, periodSeconds.toLong()).toInt()
             val secondsToEntry = if (remainder == 0) 0 else periodSeconds - remainder
             pendingEntryStartAt = nowElapsed + secondsToEntry * 1000L
-            pendingExpiryAt = pendingEntryStartAt + 60_000L
+            pendingExpiryAt = nowElapsed + 60_000L
             pendingEntryStartWallAt = nowWall + secondsToEntry * 1000L
-            pendingExpiryWallAt = pendingEntryStartWallAt + 60_000L
+            pendingExpiryWallAt = nowWall + 60_000L
             pendingManualReady = false
             pendingOutcomeRecorded = false
             persistPendingSignal()
@@ -2573,9 +2743,11 @@ class InternalOverlayService : Service() {
     private fun clearPendingSignal() {
         pendingOutcomePrefs.edit().clear().commit()
         pendingScanId = ""
+        pendingSignal = null
         pendingMarket = ""
         pendingPayout = ""
         pendingEntryPrice = null
+        pendingManualReady = false
         pendingEntryStartAt = 0L
         pendingExpiryAt = 0L
         pendingEntryStartWallAt = 0L
@@ -2586,9 +2758,29 @@ class InternalOverlayService : Service() {
 
     private fun isAnalysisLocked(): Boolean {
         if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
-        // Jangan izinkan SCAN baru menimpa sinyal yang hasilnya belum tercatat.
-        // Setelah EXP, pengguna harus menyelesaikan hasil manual bila harga expiry tidak valid.
-        return true
+        // Kunci hasil hanya selama EXP 60 detik. Setelah EXP, Auto Scan boleh
+        // berjalan lagi sesuai detik pemicu yang dipilih pengguna.
+        return pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt
+    }
+
+    private fun archiveExpiredSignalBeforeReplacement() {
+        val signal = pendingSignal ?: return
+        if ((signal != "BUY" && signal != "SELL") ||
+            pendingExpiryAt <= 0L ||
+            SystemClock.elapsedRealtime() < pendingExpiryAt ||
+            pendingOutcomeRecorded) return
+
+        // Pertahankan jejak sinyal lama di CSV jika harga expiry tidak tersedia
+        // dan pengguna belum mencatat hasil manual sebelum siklus scan berikutnya.
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
+        appendSignalCsv(listOf(
+            "OUTCOME", pendingScanId, SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
+            version, pendingMarket, pendingPayout, "", "", "", "", "", "", "", signal,
+            "EXP selesai; hasil belum dikonfirmasi sebelum SCAN ulang", "", "",
+            pendingEntryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "auto_rescan_after_expiry", ""
+        ))
+        clearPendingSignal()
+        Log.i("BotStockityOutcome", "Sinyal $signal diarsipkan sebagai BELUM_DIKONFIRMASI sebelum scan ulang.")
     }
 
     private fun checkPendingSignalExpiry() {
@@ -2664,21 +2856,83 @@ class InternalOverlayService : Service() {
         }
         val statusCard = panel()
         statusCard.addView(heading("STATUS HASIL SCAN"))
-        val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
-            val scoreText = "%.4f".format(Locale.US, result.score)
-            val buyText = "%.1f".format(Locale.US, result.buy)
-            val differenceText = "%.1f".format(Locale.US, result.difference)
-            val sellText = "%.1f".format(Locale.US, result.sell)
-            val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-            "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+        fun signalMetricRow(items: List<Triple<String, String, Int>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, 0)
+            }
+            items.forEachIndexed { index, item ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(10), dp(7), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(30, 49, 70))
+                        cornerRadius = dp(10).toFloat()
+                    }
+                    addView(text(item.second, 18, item.third).apply {
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    })
+                    addView(text(item.first, 9, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < items.lastIndex) marginEnd = dp(6)
+                })
+            }
+            statusCard.addView(row)
         }
-        statusCard.addView(text(signalSummary, 12, Color.WHITE).apply {
-            setPadding(0, dp(9), 0, 0)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        })
+        val signalName = result?.signal ?: "WAIT"
+        val signalColor = when (signalName.uppercase(Locale.US)) {
+            "BUY" -> GREEN
+            "SELL" -> RED
+            else -> Color.rgb(255, 199, 92)
+        }
+        val signalBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(29, 46, 68))
+                cornerRadius = dp(10).toFloat()
+            }
+            addView(text("SIGNAL", 10, MUTED).apply { letterSpacing = 0.08f },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(signalName, 17, signalColor).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            })
+        }
+        statusCard.addView(signalBadge, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        if (result != null) {
+            signalMetricRow(listOf(
+                Triple("SCORE", "%.4f".format(Locale.US, result.score), Color.WHITE),
+                Triple("BUY", "%.1f%%".format(Locale.US, result.buy), GREEN)
+            ))
+            signalMetricRow(listOf(
+                Triple("SELISIH", "%.1f%%".format(Locale.US, result.difference), CYAN),
+                Triple("SELL", "%.1f%%".format(Locale.US, result.sell), RED)
+            ))
+            val reason = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            val reasonCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(17, 29, 45))
+                    cornerRadius = dp(9).toFloat()
+                }
+                addView(text("ALASAN KEPUTUSAN", 9, CYAN).apply {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(text(reason, 11, Color.WHITE).apply {
+                    setPadding(0, dp(5), 0, 0)
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                })
+            }
+            statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        } else {
+            statusCard.addView(text("Belum ada hasil SCAN.", 11, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        }
         if (lastOutcomeDisplay.isNotBlank()) {
-            statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
-                setPadding(0, dp(8), 0, 0)
+            statusCard.addView(text("HASIL TERAKHIR  •  $lastOutcomeDisplay", 10, GREEN).apply {
+                setPadding(0, dp(9), 0, 0)
             })
         }
         content.addView(statusCard)
@@ -2782,6 +3036,130 @@ class InternalOverlayService : Service() {
             content.addView(pendingCard)
         }
 
+        val autoScanCard = panel()
+        autoScanCard.addView(heading("AUTO SCAN"))
+        autoScanCard.addView(text(
+            "Pilih satu timeframe. Countdown tetap mengikuti jam HP; Auto Scan hanya mengatur pemicu SCAN otomatis.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val autoScanPrefs = getSharedPreferences("internal_panel_auto_scan_settings", MODE_PRIVATE)
+        val autoScanStatus = text("", 12, CYAN).apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        // Detik pemicu disimpan terpisah untuk M1 dan M5.
+        // Nilainya adalah sisa detik menuju batas candle menurut jam HP.
+        fun autoScanSecondSettingRow(timeframe: String, preferenceKey: String): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(7))
+            }
+            row.addView(text("$timeframe • Mulai saat sisa", 11, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            val secondInput = android.widget.EditText(this).apply {
+                setText(autoScanPrefs.getInt(preferenceKey, 40).coerceIn(1, 59).toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(13, 25, 40))
+                    cornerRadius = dp(8).toFloat()
+                    setStroke(dp(1), Color.rgb(54, 91, 119))
+                }
+            }
+            row.addView(secondInput, LinearLayout.LayoutParams(dp(58), dp(40)))
+            row.addView(text("detik", 10, MUTED).apply {
+                setPadding(dp(6), 0, dp(6), 0)
+            })
+            val saveButton = Button(this).apply {
+                text = "SIMPAN"
+                textSize = 10f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(8, 126, 151))
+                    cornerRadius = dp(8).toFloat()
+                }
+                setOnClickListener {
+                    val seconds = secondInput.text?.toString()?.toIntOrNull()
+                    if (seconds == null || seconds !in 1..59) {
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            "Masukkan detik 1 sampai 59.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        autoScanPrefs.edit().putInt(preferenceKey, seconds).apply()
+                        lastAutoScanAttemptAt = 0L
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            row.addView(saveButton, LinearLayout.LayoutParams(dp(82), dp(40)))
+            return row
+        }
+        autoScanCard.addView(autoScanSecondSettingRow("M1", "scan_second"))
+        autoScanCard.addView(autoScanSecondSettingRow("M5", "scan_second_m5"))
+
+        val autoScanButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun refreshAutoScanControls() {
+            val m1Enabled = autoScanPrefs.getBoolean("enabled", false)
+            val m5Enabled = autoScanPrefs.getBoolean("enabled_m5", false)
+            autoScanStatus.text = when {
+                m1Enabled -> "Status: AUTO SCAN M1 AKTIF"
+                m5Enabled -> "Status: AUTO SCAN M5 AKTIF"
+                else -> "Status: AUTO SCAN NONAKTIF"
+            }
+            autoScanButtons.removeAllViews()
+            listOf("M1", "M5").forEach { timeframe ->
+                val isM1 = timeframe == "M1"
+                val enabled = if (isM1) m1Enabled else m5Enabled
+                val button = Button(this@InternalOverlayService).apply {
+                    text = "AUTO SCAN $timeframe: " + if (enabled) "ON" else "OFF"
+                    textSize = 11f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(if (enabled) Color.rgb(8, 126, 151) else Color.rgb(35, 51, 70))
+                        cornerRadius = dp(9).toFloat()
+                        setStroke(dp(1), if (enabled) CYAN else Color.rgb(65, 83, 103))
+                    }
+                    setOnClickListener {
+                        val turnOn = !(if (isM1) autoScanPrefs.getBoolean("enabled", false) else autoScanPrefs.getBoolean("enabled_m5", false))
+                        autoScanPrefs.edit()
+                            .putBoolean("enabled", if (isM1) turnOn else false)
+                            .putBoolean("enabled_m5", if (isM1) false else turnOn)
+                            .apply()
+                        lastAutoScanAttemptAt = 0L
+                        refreshAutoScanControls()
+                        refreshCompactBar()
+                        android.widget.Toast.makeText(
+                            this@InternalOverlayService,
+                            if (turnOn) "Auto Scan $timeframe diaktifkan." else "Auto Scan $timeframe dimatikan.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                autoScanButtons.addView(button, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    if (isM1) marginEnd = dp(6) else marginStart = dp(6)
+                })
+            }
+        }
+        autoScanCard.addView(autoScanStatus)
+        autoScanCard.addView(autoScanButtons, LinearLayout.LayoutParams(-1, -2))
+        refreshAutoScanControls()
+        content.addView(autoScanCard)
+
         val statsButton = Button(this).apply {
             text = "STATISTIK SINYAL"
             textSize = 12f
@@ -2794,12 +3172,22 @@ class InternalOverlayService : Service() {
             setOnClickListener { showSignalStatsDialog() }
         }
         content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
+        // Konten dibuat scroll agar kartu status, EXP, dan Auto Scan tetap rapi
+        // pada layar pendek; tombol Tutup tetap berada di footer dialog.
+        val signalScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(signalScroll)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun exportSignalCsvToDownloads(): String {
@@ -2880,6 +3268,58 @@ class InternalOverlayService : Service() {
         }
     }
 
+    private fun readCsvOutcomeCounts(): Pair<Int, Int> {
+        return try {
+            val file = signalLogFile()
+            if (!file.exists() || file.length() == 0L) return 0 to 0
+            val source = file.readText(Charsets.UTF_8)
+            val rows = mutableListOf<List<String>>()
+            val row = mutableListOf<String>()
+            val field = StringBuilder()
+            var quoted = false
+            var i = 0
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    ch == '"' && quoted && i + 1 < source.length && source[i + 1] == '"' -> {
+                        field.append('"'); i++
+                    }
+                    ch == '"' -> quoted = !quoted
+                    ch == ',' && !quoted -> { row.add(field.toString()); field.setLength(0) }
+                    (ch == '\n' || ch == '\r') && !quoted -> {
+                        if (ch == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++
+                        row.add(field.toString()); field.setLength(0)
+                        if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+                        row.clear()
+                    }
+                    else -> field.append(ch)
+                }
+                i++
+            }
+            if (field.isNotEmpty() || row.isNotEmpty()) {
+                row.add(field.toString())
+                if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+            }
+            val header = rows.firstOrNull()?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun value(record: List<String>, key: String) =
+                header[key]?.let { record.getOrNull(it).orEmpty().trim() }.orEmpty()
+            var wins = 0
+            var losses = 0
+            rows.drop(1).forEach { record ->
+                if (value(record, "eventType").equals("OUTCOME", true)) {
+                    when (value(record, "outcome").uppercase(Locale.US)) {
+                        "MENANG", "WIN" -> wins++
+                        "KALAH", "LOSS" -> losses++
+                    }
+                }
+            }
+            wins to losses
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca hasil WIN/LOSS dari CSV", e)
+            0 to 0
+        }
+    }
+
     private fun showSignalStatsDialog() {
         val prefs = getSharedPreferences("internal_panel_stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.sorted().orEmpty()
@@ -2948,6 +3388,58 @@ class InternalOverlayService : Service() {
         countTile("WAIT", globalWait, Color.rgb(190, 204, 220))
         totals.addView(countRow)
         root.addView(totals)
+
+        // Ringkasan hasil global: sinyal valid BUY/SELL, hasil WIN/LOSS, dan win rate.
+        val csvOutcomes = readCsvOutcomeCounts()
+        val storedWins = markets.sumOf { prefs.getInt("market:$it:win", 0) }
+        val storedLosses = markets.sumOf { prefs.getInt("market:$it:loss", 0) }
+        val totalWins = maxOf(csvOutcomes.first, storedWins)
+        val totalLosses = maxOf(csvOutcomes.second, storedLosses)
+        val totalValidSignals = globalBuy + globalSell
+        val completedOutcomes = totalWins + totalLosses
+        val overallWinRate = if (completedOutcomes > 0) totalWins * 100.0 / completedOutcomes else null
+        val resultCard = statCard()
+        resultCard.addView(title("RINGKASAN HASIL SINYAL"))
+        val resultRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        fun resultTile(label: String, value: String, color: Int, row: LinearLayout) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(9), dp(5), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(30, 49, 70))
+                    cornerRadius = dp(10).toFloat()
+                }
+                addView(TextView(this@InternalOverlayService).apply {
+                    text = value
+                    textSize = 22f
+                    setTextColor(color)
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(TextView(this@InternalOverlayService).apply {
+                    text = label
+                    textSize = 10f
+                    setTextColor(Color.rgb(160, 178, 198))
+                })
+            }
+            row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        }
+        val firstResultRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        resultTile("Total sinyal valid", totalValidSignals.toString(), Color.WHITE, firstResultRow)
+        resultTile("WIN", totalWins.toString(), GREEN, firstResultRow)
+        resultRows.addView(firstResultRow)
+        val secondResultRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        resultTile("LOSS", totalLosses.toString(), RED, secondResultRow)
+        resultTile("WIN RATE", overallWinRate?.let { "%.1f%%".format(Locale.US, it) } ?: "—",
+            GREEN, secondResultRow)
+        resultRows.addView(secondResultRow)
+        resultCard.addView(resultRows)
+        root.addView(resultCard)
 
         markets.forEach { name ->
             val wins = prefs.getInt("market:$name:win", 0)
@@ -3235,6 +3727,7 @@ class InternalOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
@@ -3248,6 +3741,13 @@ class InternalOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_SET_HOST_VISIBLE = "com.trades84.botstockity.INTERNAL_PANEL_HOST_VISIBILITY"
+        const val EXTRA_HOST_VISIBLE = "host_visible"
+        const val PREFS_HOST = "internal_panel_host_state"
+        const val KEY_PANEL_ENABLED = "panel_enabled"
+        @Volatile var isRunning: Boolean = false
+            private set
+
         private val CYAN = Color.rgb(35, 205, 220)
         private val MUTED = Color.rgb(155, 170, 190)
         private val CARD = Color.rgb(22, 34, 52)
