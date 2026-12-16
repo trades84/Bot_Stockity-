@@ -22,14 +22,16 @@ class CandleDetectorInternalFilterTest {
         assertFalse(CandleDetector.isInsideCountdownMask(100f, 40, 48, null, null, 0, 5))
     }
 
-    @Test fun wickTraceNeverJumpsNinePixelsToTimerColumn() {
-        val width = 40; val height = 100
-        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
-        for (y in 40..50) pixels[y * width + 10] = 0xff00ff00.toInt()
-        for (y in 5..39) pixels[y * width + 19] = 0xffc4a75b.toInt()
-        val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 40, 50, "hijau", 19, 0, 90)
-        assertEquals(40, bounds.top)
-        assertEquals(50, bounds.bottom)
+    @Test fun wickTraceNeverJumpsFourToFifteenPixelsToTimerColumn() {
+        for (distance in 4..15) {
+            val width = 40; val height = 100
+            val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+            for (y in 40..50) pixels[y * width + 10] = 0xff00ff00.toInt()
+            for (y in 5..39) pixels[y * width + 10 + distance] = 0xff00ff00.toInt()
+            val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 40, 50, "hijau", 10 + distance, 0, 90)
+            assertEquals("distance=$distance", 40, bounds.top)
+            assertEquals("distance=$distance", 50, bounds.bottom)
+        }
     }
 
     @Test fun wickTraceKeepsSameHueWickWithSmallGapsAndRejectsTimerHue() {
