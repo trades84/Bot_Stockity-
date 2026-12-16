@@ -189,10 +189,9 @@ object CandleDetector {
             val heightPx = bottomRow - topRow + 1
             val verticalCoverage = heightPx.toFloat() / roiHeight.coerceAtLeast(1)
             val hasBodyMarker = isHorizontalBodyShape(bodyWidths[index], bodyRowCounts[index], roiHeight)
-            val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
             val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
             val reason = internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
-                nearCountdown, rightOfPriceAnchor, priceLineBodyWidths[index])
+                center, timerCircleX, rightOfPriceAnchor, priceLineBodyWidths[index])
             if (reason != null) {
                 rejectedTimerXs.add(center.roundToInt())
                 rejectedTimerGroups.add(group)
@@ -351,8 +350,9 @@ object CandleDetector {
 
     internal fun internalTimerRejectionReason(
         widthPx: Int, heightPx: Int, chartHeight: Int, maxBodyRun: Int, bodyRows: Int,
-        nearCountdown: Boolean, rightOfPriceAnchor: Boolean, priceLineBodyRun: Int
+        candidateCenterX: Float, countdownCenterX: Int?, rightOfPriceAnchor: Boolean, priceLineBodyRun: Int
     ): String? {
+        val nearCountdown = countdownCenterX != null && abs(candidateCenterX - countdownCenterX) <= 3f
         if (nearCountdown) return "LINGKARAN"
         val tallThin = widthPx in 1..3 && chartHeight > 0 && heightPx.toFloat() / chartHeight >= 0.50f
         if (rightOfPriceAnchor && tallThin && priceLineBodyRun < 4) return "KANAN_HARGA"
