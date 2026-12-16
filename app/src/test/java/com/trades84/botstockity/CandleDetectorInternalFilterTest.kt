@@ -14,6 +14,19 @@ class CandleDetectorInternalFilterTest {
         bodyMarkerWidthPx = bodyMarkerWidthPx
     )
 
+    @Test fun syntheticBitmapRowsRecognizeHorizontalBodiesNotVerticalWickHeight() {
+        // Each value is the number of adjacent colored pixels in one synthetic bitmap row.
+        val dojiRows = intArrayOf(0, 0, 3, 0, 0)
+        val spinningTopRows = intArrayOf(1, 1, 4, 1, 1)
+        val thinBodyRows = intArrayOf(0, 3, 0, 0, 0)
+        val longWickRows = IntArray(80) { 1 }
+        val timerRows = IntArray(80) { 2 }
+        assertTrue(CandleDetector.hasHorizontalBodyMarker(dojiRows))
+        assertTrue(CandleDetector.hasHorizontalBodyMarker(spinningTopRows))
+        assertTrue(CandleDetector.hasHorizontalBodyMarker(thinBodyRows))
+        assertFalse(CandleDetector.hasHorizontalBodyMarker(longWickRows))
+        assertFalse(CandleDetector.hasHorizontalBodyMarker(timerRows))
+    }
     @Test fun keepsDojiWithThinBodyAndLongWick() {
         val doji = candle(40, 42, 5, 96, 49, 49, bodyMarkerWidthPx = 3)
         val result = CandleDetector.auditInternalCandidates(listOf(doji), 100, 42)
