@@ -30,7 +30,9 @@ data class CandleDetectionResult(
     val timerReadable: Boolean, val error: String?, val annotated: Bitmap?,
     val chartTop: Int = 0, val chartBottom: Int = 0, val chartBoundsSource: String = "proporsi",
     val originalChartTop: Int = chartTop, val originalChartBottom: Int = chartBottom, val boundsExpanded: Boolean = false,
-    val rejectedTimerSummary: String = "ditolak: 0",\n    val internalDiagnostics: String = "",\n    val rejectedCandidates: List<DetectedCandle> = emptyList()
+    val rejectedTimerSummary: String = "ditolak: 0",
+    val internalDiagnostics: String = "",
+    val rejectedCandidates: List<DetectedCandle> = emptyList()
 ) {
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
@@ -222,7 +224,16 @@ object CandleDetector {
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList()), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
-            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}",\n            internalDiagnostics = if (internalFiltering) buildString {\n                append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")\n                append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")\n                append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")\n                append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")\n                append(" • gugur=${filterAudit.rejected.size} ")\n                append(filterAudit.reasonCounts.entries.joinToString(",") { "${it.key}:${it.value}" })\n            } else "",\n            rejectedCandidates = filterAudit.rejected
+            rejectedTimerSummary = if (rejectedTimerXs.isEmpty()) "ditolak: 0" else "ditolak: garis timer x=${rejectedTimerXs.joinToString(",")}, lingkaran x=${timerCircleX ?: "tidak terdeteksi"}",
+            internalDiagnostics = if (internalFiltering) buildString {
+                append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")
+                append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")
+                append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")
+                append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")
+                append(" • gugur=${filterAudit.rejected.size} ")
+                append(filterAudit.reasonCounts.entries.joinToString(",") { "${it.key}:${it.value}" })
+            } else "",
+            rejectedCandidates = filterAudit.rejected
         )
     }
 
@@ -347,7 +358,13 @@ object CandleDetector {
         val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.8f }
         val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.WHITE }
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f; color = Color.WHITE; setShadowLayer(2f, 0f, 0f, Color.BLACK) }
-        val rejectedBox = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.MAGENTA }\n        val rejectedLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.MAGENTA; setShadowLayer(2f, 0f, 0f, Color.BLACK) }\n        rejected.forEachIndexed { index, candle ->\n            canvas.drawRect((candle.leftX - 3).coerceAtLeast(0).toFloat(), (candle.topY - 2).coerceAtLeast(0).toFloat(), (candle.rightX + 3).coerceAtMost(source.width - 1).toFloat(), (candle.bottomY + 2).coerceAtMost(source.height - 1).toFloat(), rejectedBox)\n            canvas.drawText("X${index + 1}", candle.centerX + 3f, (candle.topY - 3).coerceAtLeast(9).toFloat(), rejectedLabel)\n        }\n        var previousLabelY = -100f
+        val rejectedBox = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.2f; color = Color.MAGENTA }
+        val rejectedLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 9f; color = Color.MAGENTA; setShadowLayer(2f, 0f, 0f, Color.BLACK) }
+        rejected.forEachIndexed { index, candle ->
+            canvas.drawRect((candle.leftX - 3).coerceAtLeast(0).toFloat(), (candle.topY - 2).coerceAtLeast(0).toFloat(), (candle.rightX + 3).coerceAtMost(source.width - 1).toFloat(), (candle.bottomY + 2).coerceAtMost(source.height - 1).toFloat(), rejectedBox)
+            canvas.drawText("X${index + 1}", candle.centerX + 3f, (candle.topY - 3).coerceAtLeast(9).toFloat(), rejectedLabel)
+        }
+        var previousLabelY = -100f
         val sparse = medianSpacing < 10f
         candles.forEachIndexed { index, candle ->
             val showNumber = !sparse || (index + 1) % 5 == 0 || candle.temporary
