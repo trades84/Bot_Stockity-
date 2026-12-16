@@ -51,8 +51,8 @@ object MarketAnalysis {
             includeTemporary -> "sementara ikut (${age} dtk)"
             else -> "sementara dibuang (${age} dtk < ${config.temporaryMinAgeSeconds})"
         }
-        if (usable.size < 25) return MarketAnalysisResult(null, null, false,
-            "Candle ${usable.size}/25 (butuh 25)", usable.size, decision, age, 0.0, 0.0, null)
+        if (usable.size < 25) return MarketAnalysisResult(null, null, false, "Data candle kurang",
+            usable.size, decision, age, 0.0, 0.0, null)
 
         val bars = usable.map { c ->
             // Sumbu Y terbalik: topY lebih kecil = harga lebih tinggi, sehingga high = -topY.
