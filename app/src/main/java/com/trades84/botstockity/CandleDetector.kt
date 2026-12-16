@@ -394,22 +394,23 @@ object CandleDetector {
     internal fun isHorizontalBodyShape(maxRun: Int, rowsWithBody: Int, chartHeight: Int): Boolean =
         maxRun >= 3 && rowsWithBody in 1..max(3, (chartHeight * 0.30f).roundToInt())
 
-    // Detect the bright current-price horizontal line in the chart pane, excluding the price tag at right.
+    // Detect the white current-price label band at the right edge of the chart pane.
     internal fun findPriceLineY(pixels: IntArray, width: Int, maxX: Int, top: Int, bottom: Int): Int? {
         if (width <= 0 || pixels.size < width * (bottom + 1) || maxX < 20 || bottom <= top) return null
-        val scanEndX = (maxX * 0.68f).roundToInt().coerceIn(1, maxX - 1)
+        val scanStartX = (maxX * 0.65f).roundToInt().coerceIn(0, maxX - 1)
+        val scanEndX = (maxX - 1).coerceAtLeast(scanStartX + 1)
         var bestY = -1; var bestCount = 0
         for (y in top..bottom) {
             var count = 0
-            for (x in 0..scanEndX) {
+            for (x in scanStartX..scanEndX) {
                 val color = pixels[y * width + x]
-                val high = maxOf(Color.red(color), Color.green(color), Color.blue(color))
-                val low = minOf(Color.red(color), Color.green(color), Color.blue(color))
-                if (high >= 145 && high - low <= 55) count++
+                val red = (color ushr 16) and 0xff; val green = (color ushr 8) and 0xff; val blue = color and 0xff
+                val high = maxOf(red, green, blue); val low = minOf(red, green, blue)
+                if (high >= 180 && high - low <= 45) count++
             }
             if (count > bestCount) { bestCount = count; bestY = y }
         }
-        return if (bestCount >= max(5, scanEndX / 30)) bestY else null
+        return if (bestCount >= max(5, (scanEndX - scanStartX) / 5)) bestY else null
     }
 
     internal data class InternalFilterAudit(
