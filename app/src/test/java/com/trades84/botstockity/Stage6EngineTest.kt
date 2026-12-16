@@ -37,7 +37,7 @@ class Stage6EngineTest {
         val unreadable = Stage6Engine.evaluate(alignedBuy, true, null)
         assertEquals("Waktu beli tidak terbaca", unreadable.waitReason)
         val short = Stage6Engine.evaluate(alignedBuy, true, 9)
-        assertEquals("Waktu beli tersisa kurang dari 10 detik", short.waitReason)
+        assertEquals("Sisa waktu beli < 10 dtk (minimum 10 dtk)", short.waitReason)
         val boundary = Stage6Engine.evaluate(alignedBuy, true, 9)
         assertEquals("WAIT", boundary.signal)
         val atMinimum = Stage6Engine.evaluate(alignedBuy, true, 10)
