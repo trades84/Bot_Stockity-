@@ -208,7 +208,10 @@ object CandleDetector {
             val (topRow, bottomRow) = groupTopBottom[index]
             val heightPx = bottomRow - topRow + 1
             val inCountdownMask = isInsideCountdownMask(center, top + topRow, top + bottomRow, timerCircleX, circleDetection.centerY, circleDetection.radius, 5)
-            val aboveChartTop = topRow < 0
+            // ROI may expand upward to include colored countdown digits. Reject only
+            // candidates fully above the original chart boundary, not real candles that
+            // merely touch the chart's top edge.
+            val aboveChartTop = top + bottomRow < originalTop
             val timerHalfWidth = timerLineWidth / 2f
             val alignedWithTimer = isConfirmedTimerStrokeCandidate(center, widthPx, timerLineX, timerLineWidth)
             val reason = when {
@@ -285,7 +288,8 @@ object CandleDetector {
                 pixels, width, height, (group.first + group.last) / 2f, top + bodyTop, top + bodyBottom,
                 if (isGreen) "hijau" else "merah", timerMaskCenterX,
                 timerMaskHalfWidth,
-                maxWickRange
+                maxWickRange,
+                circleDetection.centerX, circleDetection.centerY, circleDetection.radius, 5
             ) else WickBounds(top + topRow, top + bottomRow, false, false)
             topRow = (wickBounds.top - top).coerceIn(0, roiHeight - 1)
             bottomRow = (wickBounds.bottom - top).coerceIn(0, roiHeight - 1)
@@ -446,13 +450,23 @@ object CandleDetector {
     // Trace only the candle's own x column (±1 px), preserving its hue family and allowing gaps up to 3 px.
     internal fun traceCandleWick(
         pixels: IntArray, width: Int, height: Int, centerX: Float, bodyTop: Int, bodyBottom: Int,
-        direction: String, timerCenterX: Int?, timerHalfWidth: Int, maxRange: Int
+        direction: String, timerCenterX: Int?, timerHalfWidth: Int, maxRange: Int,
+        countdownCenterX: Int? = null, countdownCenterY: Int? = null,
+        countdownRadius: Int = 0, countdownMargin: Int = 5
     ): WickBounds {
         if (width <= 0 || height <= 0 || pixels.size < width * height) return WickBounds(bodyTop, bodyBottom, false, false)
         val cx = centerX.roundToInt()
         fun candleColor(x: Int, y: Int): Boolean {
             if (x !in 0 until width || y !in 0 until height) return false
             if (timerCenterX != null && abs(x - timerCenterX) <= timerHalfWidth + 2) return false
+            // Mask only pixels inside the measured countdown ring, not the whole
+            // candle column; this prevents a live wick from visually entering the timer.
+            if (countdownCenterX != null && countdownCenterY != null && countdownRadius > 0) {
+                val radius = countdownRadius + countdownMargin
+                val dx = x - countdownCenterX
+                val dy = y - countdownCenterY
+                if (dx * dx + dy * dy <= radius * radius) return false
+            }
             val color = pixels[y * width + x]
             val red = (color ushr 16) and 0xff
             val green = (color ushr 8) and 0xff
