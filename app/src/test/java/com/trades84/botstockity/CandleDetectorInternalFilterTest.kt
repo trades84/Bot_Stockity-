@@ -6,82 +6,76 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandleDetectorInternalFilterTest {
-    private fun candle(
-        left: Int,
-        right: Int,
-        top: Int,
-        bottom: Int,
-        bodyTop: Int,
-        bodyBottom: Int,
-        temporary: Boolean = false
-    ) = DetectedCandle(
-        centerX = (left + right) / 2f,
-        leftX = left,
-        rightX = right,
-        direction = "hijau",
-        topY = top,
-        bottomY = bottom,
-        bodyTopY = bodyTop,
-        bodyBottomY = bodyBottom,
-        openY = bodyBottom,
-        closeY = bodyTop,
-        confidence = 0.9f,
-        clipped = false,
-        temporary = temporary
+    private fun candle(left: Int, right: Int, top: Int, bottom: Int, bodyTop: Int, bodyBottom: Int,
+        bodyMarkerWidthPx: Int = (right - left + 1), temporary: Boolean = false) = DetectedCandle(
+        centerX = (left + right) / 2f, leftX = left, rightX = right, direction = "hijau",
+        topY = top, bottomY = bottom, bodyTopY = bodyTop, bodyBottomY = bodyBottom,
+        openY = bodyBottom, closeY = bodyTop, confidence = 0.9f, clipped = false, temporary = temporary,
+        bodyMarkerWidthPx = bodyMarkerWidthPx
     )
 
-    @Test fun keepsValidCandleAndMarksOriginalLastAsLive() {
+    @Test fun keepsDojiWithThinBodyAndLongWick() {
+        val doji = candle(40, 42, 5, 96, 49, 49, bodyMarkerWidthPx = 3)
+        val result = CandleDetector.auditInternalCandidates(listOf(doji), 100, 42)
+        assertEquals(1, result.accepted.size)
+        assertTrue(result.rejected.isEmpty())
+    }
+
+    @Test fun keepsSpinningTopAndVeryLongWick() {
+        val spinningTop = candle(50, 53, 8, 94, 48, 52, bodyMarkerWidthPx = 4)
+        val longWick = candle(60, 63, 1, 99, 47, 53, bodyMarkerWidthPx = 4)
+        val result = CandleDetector.auditInternalCandidates(listOf(spinningTop, longWick), 100, 51)
+        assertEquals(2, result.accepted.size)
+        assertTrue(result.rejected.isEmpty())
+    }
+
+    @Test fun latestRealCandleBesideTimerRemainsLive() {
+        val latest = candle(96, 98, 20, 90, 48, 50, bodyMarkerWidthPx = 3)
+        val timer = candle(99, 99, 5, 95, 5, 95, bodyMarkerWidthPx = 0)
+        val result = CandleDetector.auditInternalCandidates(listOf(latest, timer), 100, 99)
+        assertEquals(1, result.accepted.size)
+        assertEquals(96, result.accepted.last().leftX)
+        assertTrue(result.accepted.single().temporary)
+        assertEquals(1, result.rejected.size)
+        assertEquals(1, result.reasonCounts["TIMER"])
+    }
+
+    @Test fun rejectsOnlyThinBodylessCountdownStrokeWithinThreePixels() {
+        for (offset in -3..3) {
+            val timerX = 100 + offset
+            val timer = candle(timerX, timerX, 4, 96, 4, 96, bodyMarkerWidthPx = 0)
+            val result = CandleDetector.auditInternalCandidates(listOf(timer), 100, 100)
+            assertEquals("timer offset=$offset", 0, result.accepted.size)
+            assertEquals("timer offset=$offset", 1, result.reasonCounts["TIMER"])
+        }
+    }
+
+    @Test fun rejectsThinFullHeightTimerEvenWithoutCountdownLandmark() {
+        val timer = candle(140, 141, 10, 90, 10, 90, bodyMarkerWidthPx = 0)
+        val result = CandleDetector.auditInternalCandidates(listOf(timer), 100, null)
+        assertTrue(result.accepted.isEmpty())
+        assertEquals(1, result.reasonCounts["TIMER"])
+    }
+
+    @Test fun keepsShortThinWickWithoutBodyMarkerWhenNotTimerAndNotTall() {
+        val wick = candle(140, 141, 30, 55, 30, 55, bodyMarkerWidthPx = 0)
+        val result = CandleDetector.auditInternalCandidates(listOf(wick), 100, null)
+        assertEquals(1, result.accepted.size)
+        assertTrue(result.rejected.isEmpty())
+    }
+
+    @Test fun acceptedCandlesAreRenumberedAndLastIsLive() {
         val input = listOf(
-            candle(10, 13, 30, 42, 34, 38),
-            candle(20, 23, 32, 44, 36, 40),
-            candle(30, 33, 31, 43, 35, 39)
+            candle(10, 13, 30, 42, 34, 38, 4),
+            candle(20, 23, 32, 44, 36, 40, 4),
+            candle(30, 33, 31, 43, 35, 39, 4),
+            candle(40, 40, 5, 95, 5, 95, 0)
         )
-        val result = CandleDetector.filterInternalCandidates(input, 100)
-        assertEquals(3, result.size)
-        assertFalse(result[0].temporary)
-        assertFalse(result[1].temporary)
-        assertTrue(result[2].temporary)
-    }
-
-    @Test fun rejectsNarrowTimerLineSpanningChart() {
-        val valid = listOf(
-            candle(10, 13, 30, 42, 34, 38),
-            candle(20, 23, 32, 44, 36, 40),
-            candle(30, 33, 31, 43, 35, 39)
-        )
-        val timer = candle(40, 40, 5, 90, 5, 90)
-        val result = CandleDetector.filterInternalCandidates(valid + timer, 100)
-        assertEquals(3, result.size)
-    }
-
-    @Test fun rejectsCandidateWithoutBodySupport() {
-        val valid = listOf(
-            candle(10, 13, 30, 42, 34, 38),
-            candle(20, 23, 32, 44, 36, 40),
-            candle(30, 33, 31, 43, 35, 39)
-        )
-        val noBody = candle(40, 43, 32, 44, 32, 32)
-        assertEquals(3, CandleDetector.filterInternalCandidates(valid + noBody, 100).size)
-    }
-
-    @Test fun rejectsCandidateAboveSixtyPercentChartHeight() {
-        val valid = listOf(
-            candle(10, 13, 30, 42, 34, 38),
-            candle(20, 23, 32, 44, 36, 40),
-            candle(30, 33, 31, 43, 35, 39)
-        )
-        val tall = candle(40, 43, 10, 80, 40, 45)
-        assertEquals(3, CandleDetector.filterInternalCandidates(valid + tall, 100).size)
-    }
-
-    @Test fun rejectsCandidateOverFourTimesMedianRange() {
-        val valid = listOf(
-            candle(10, 13, 30, 42, 34, 38),
-            candle(20, 23, 32, 44, 36, 40),
-            candle(30, 33, 31, 43, 35, 39)
-        )
-        val outlier = candle(40, 43, 20, 50, 22, 48)
-        assertEquals(3, CandleDetector.filterInternalCandidates(valid + outlier, 200).size)
+        val result = CandleDetector.auditInternalCandidates(input, 100, 40)
+        assertEquals(3, result.accepted.size)
+        assertFalse(result.accepted[0].temporary)
+        assertFalse(result.accepted[1].temporary)
+        assertTrue(result.accepted[2].temporary)
     }
 
     @Test fun emptyInputAndInvalidChartAreSafe() {
