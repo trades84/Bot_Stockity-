@@ -14,6 +14,12 @@ class CandleDetectorInternalFilterTest {
         bodyMarkerWidthPx = bodyMarkerWidthPx
     )
 
+    @Test fun syntheticPriceTagFindsHorizontalCurrentPriceRowAtRightEdge() {
+        val width = 100; val height = 80
+        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+        for (y in 38..40) for (x in 65..99) pixels[y * width + x] = 0xffffffff.toInt()
+        assertTrue(CandleDetector.findPriceLineY(pixels, width, 77, 10, 70) in 38..40)
+    }
     @Test fun syntheticVerticalTimerStrokeIsNotMisclassifiedAsHorizontalBody() {
         val dojiBody = intArrayOf(0, 0, 3, 0, 0)
         val timerStrokeRows = IntArray(80) { 3 }
