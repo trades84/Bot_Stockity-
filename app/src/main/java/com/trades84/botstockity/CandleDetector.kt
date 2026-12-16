@@ -422,16 +422,17 @@ object CandleDetector {
     ): WickBounds {
         if (width <= 0 || height <= 0 || pixels.size < width * height) return WickBounds(bodyTop, bodyBottom, false, false)
         val cx = centerX.roundToInt()
+        val hsv = FloatArray(3)
         fun candleColor(x: Int, y: Int): Boolean {
             if (x !in 0 until width || y !in 0 until height) return false
             if (timerCenterX != null && abs(x - timerCenterX) <= timerHalfWidth + 2) return false
             val color = pixels[y * width + x]
-            val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
+            Color.colorToHSV(color, hsv)
             if (hsv[1] < 0.12f || hsv[2] < 0.16f) return false
             return if (direction == "hijau") hsv[0] in 75f..165f else hsv[0] <= 22f || hsv[0] >= 338f
         }
         fun trace(startY: Int, step: Int): Pair<Int, Boolean> {
-            var y = startY; var lastHit = startY + step; var gap = 0; var distance = 0; var found = false
+            var y = startY; var lastHit = startY - step; var gap = 0; var distance = 0; var found = false
             while (y in 0 until height && distance < maxRange) {
                 var hit = false
                 for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
