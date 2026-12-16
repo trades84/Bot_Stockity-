@@ -239,7 +239,10 @@ object CandleDetector {
             val originalIndex = groups.indexOf(group)
             groupTopBottom[originalIndex].let { it.second - it.first + 1 }
         }.sorted().let { it[it.size / 2].toFloat() }
-        val timerMaskCenterX = rejectedTimerXs.minByOrNull { abs(it - (candidateGroups.last().last + candidateGroups.last().first) / 2f) }
+        val liveCenterX = (candidateGroups.last().last + candidateGroups.last().first) / 2f
+        val timerMaskIndex = rejectedTimerXs.indices.minByOrNull { abs(rejectedTimerXs[it] - liveCenterX) }
+        val timerMaskCenterX = timerMaskIndex?.let { rejectedTimerXs[it] }
+        val timerMaskHalfWidth = timerMaskIndex?.let { (rejectedTimerGroups[it].last - rejectedTimerGroups[it].first + 1) / 2 } ?: 0
         val candles = candidateGroups.mapIndexed { index, group ->
             var green = 0
             var red = 0
@@ -270,7 +273,7 @@ object CandleDetector {
             val wickBounds = if (internalFiltering) traceCandleWick(
                 pixels, width, height, (group.first + group.last) / 2f, top + bodyTop, top + bodyBottom,
                 if (isGreen) "hijau" else "merah", timerMaskCenterX,
-                rejectedTimerGroups.firstOrNull()?.let { (it.last - it.first + 1) / 2 } ?: 0,
+                timerMaskHalfWidth,
                 maxWickRange
             ) else WickBounds(top + topRow, top + bottomRow, false, false)
             topRow = (wickBounds.top - top).coerceIn(0, roiHeight - 1)
@@ -297,7 +300,7 @@ object CandleDetector {
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
                 clipped = group.first == left, temporary = index == candidateGroups.lastIndex,
                 bodyMarkerWidthPx = bodyMarkerWidthPx,
-                clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
+                clippedTop = wickBounds.clippedTop || topRow == 0, clippedBottom = wickBounds.clippedBottom || bottomRow == roiHeight - 1
             )
         }
         val filterAuditBase = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
@@ -329,7 +332,7 @@ object CandleDetector {
                 append("Cincin x=${timerCircleX ?: "tidak ditemukan"} y=${circleDetection.centerY ?: "n/a"} r=${circleDetection.radius} skor ${circleDetection.bestScore}/32")
                 append(" • Timer $rejectedInfo")
                 liveCandles.lastOrNull()?.let { live ->
-                    append(" • Live tinggi=${live.bodyBottomY - live.topY + 1}px rendah=${live.bottomY - live.bodyTopY + 1}px sumbuPotong=${live.clippedTop || live.clippedBottom}")
+                    append(" • Live tinggi=${live.topY - live.bodyTopY}px rendah=${live.bottomY - live.bodyBottomY}px sumbuPotong=${live.clippedTop || live.clippedBottom}")
                 }
             } else "",
             rejectedCandidates = filterAudit.rejected
