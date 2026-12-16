@@ -167,4 +167,17 @@ class CandleDetectorInternalFilterTest {
         assertEquals(null, circle.centerY)
         assertEquals(0, circle.bestScore)
     }
+
+    @Test fun missingWickTraceReturnsBodyEdgesWithoutNegativeExtent() {
+        val width = 24; val height = 80
+        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+        for (y in 40..50) pixels[y * width + 10] = 0xff00ff00.toInt()
+        val bounds = CandleDetector.traceCandleWick(
+            pixels, width, height, 10f, 40, 50, "hijau", null, 0, 60
+        )
+        assertEquals(40, bounds.top)
+        assertEquals(50, bounds.bottom)
+        assertFalse(bounds.clippedTop)
+        assertFalse(bounds.clippedBottom)
+    }
 }
