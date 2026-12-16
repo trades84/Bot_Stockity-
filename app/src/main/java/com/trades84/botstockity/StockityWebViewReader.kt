@@ -27,9 +27,37 @@ class StockityWebViewReader(private val context: Context) {
         val script = """
             (function() {
               try {
+                // Hide only the referral notice shown on Stockity's registration page.
+                var referralPhrase = 'Anda mendaftar melalui tautan rujukan';
+                var learnMorePhrase = 'Pelajari lebih lanjut';
+                if (document.body && document.body.innerText &&
+                    document.body.innerText.indexOf(referralPhrase) !== -1) {
+                  var nodes = document.querySelectorAll('body *');
+                  for (var i = 0; i < nodes.length; i++) {
+                    var node = nodes[i];
+                    var nodeText = (node.innerText || '').trim();
+                    if (!nodeText || nodeText.length > 320 ||
+                        nodeText.indexOf(referralPhrase) === -1) continue;
+
+                    var target = node;
+                    for (var depth = 0; depth < 6 && target && target !== document.body; depth++) {
+                      var targetText = (target.innerText || '').trim();
+                      if (targetText.indexOf(referralPhrase) !== -1 &&
+                          targetText.indexOf(learnMorePhrase) !== -1 &&
+                          targetText.length <= 320) {
+                        target.style.setProperty('display', 'none', 'important');
+                        target.setAttribute('aria-hidden', 'true');
+                        target.setAttribute('data-botstockity-referral-hidden', 'true');
+                        break;
+                      }
+                      target = target.parentElement;
+                    }
+                  }
+                }
+
                 var text = (document.body && document.body.innerText) ? document.body.innerText : '';
                 if (!text) return;
-                var lines = text.replace(/\r/g, '').split(/\n+/).map(function(x){return x.trim();}).filter(Boolean);
+                var lines = text.replace(/\\r/g, '').split(/\\n+/).map(function(x){return x.trim();}).filter(Boolean);
                 var payload = {
                   lines: lines,
                   url: String(location.href || ''),
