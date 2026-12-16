@@ -172,7 +172,8 @@ object CandleDetector {
         val groupTopBottom = groups.map { group ->
             val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
             (rows.minOrNull() ?: 0) to (rows.maxOrNull() ?: 0)
-        }        val timerLikeColumns = groups.indices.filter { i ->
+        }
+        val timerLikeColumns = groups.indices.filter { i ->
             val groupWidth = groups[i].last - groups[i].first + 1
             val groupHeight = groupTopBottom[i].second - groupTopBottom[i].first + 1
             groupWidth in 1..4 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f
