@@ -314,8 +314,12 @@ object CandleDetector {
                 // INTERNAL: a candle touching the detector's chart-ROI boundary is not
                 // automatically clipped; the wick trace inspects the full bitmap. Only
                 // an actual bitmap-edge hit is a clipping condition. Keep default behavior.
-                clippedTop = isCandleClipped(wickBounds.clippedTop, topRow == 0, internalFiltering),
-                clippedBottom = isCandleClipped(wickBounds.clippedBottom, bottomRow == roiHeight - 1, internalFiltering)
+                // Wick tracing can follow same-hue pixels beyond this candle and reach
+                // the bitmap edge. That is not proof that the candle itself is cropped.
+                // For INTERNAL, only the candle BODY touching the physical bitmap edge
+                // is grounds for clipping; chart-ROI edges and wick trace flags are not.
+                clippedTop = isCandleClipped(top + bodyTop <= 0, topRow == 0, internalFiltering),
+                clippedBottom = isCandleClipped(top + bodyBottom >= height - 1, bottomRow == roiHeight - 1, internalFiltering)
             )
         }
         // All non-countdown candidates have already passed the strict timer-line gate above.
