@@ -174,4 +174,28 @@ class CandleDetectorInternalFilterTest {
         assertTrue(CandleDetector.filterInternalCandidates(emptyList(), 100).isEmpty())
         assertTrue(CandleDetector.filterInternalCandidates(listOf(candle(1, 3, 2, 8, 3, 6)), 0).isEmpty())
     }
+
+    @Test fun tracesYellowGoldLiveWickWithoutFollowingUnrelatedTimerColumn() {
+        val width = 30; val height = 80
+        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+        for (y in 40..50) pixels[y * width + 10] = 0xff00ff00.toInt()
+        for (y in 32..39) pixels[y * width + 10] = 0xffc4a75b.toInt()
+        val bounds = CandleDetector.traceCandleWick(
+            pixels, width, height, 10f, 40, 50, "hijau", null, 0, 60
+        )
+        assertEquals("yellow/gold wick must remain attached to live candle", 32, bounds.top)
+        assertEquals(50, bounds.bottom)
+    }
+
+    @Test fun yellowLiveWickCannotBecomeCountdownCircleCandidate() {
+        val width = 220; val height = 240
+        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+        for (y in 35..150) pixels[y * width + 100] = 0xffc4a75b.toInt()
+        val circle = CandleDetector.findCountdownCircleDetectionNearColumns(
+            pixels, width, height, listOf(100)
+        )
+        assertEquals(null, circle.centerX)
+        assertEquals(null, circle.centerY)
+        assertEquals(0, circle.bestScore)
+    }
 }
