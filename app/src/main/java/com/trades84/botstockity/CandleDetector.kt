@@ -474,7 +474,9 @@ object CandleDetector {
                 }
                 y += step; distance++
             }
-            return (if (found) lastHit else startY - step) to (found && distance >= maxRange)
+            // Hitting the configured wick-search cap is not chart clipping.
+            // Mark clipped only when the trace actually runs into the bitmap edge.
+            return (if (found) lastHit else startY - step) to (found && y !in 0 until height)
         }
         val upper = trace(bodyTop - 1, -1)
         val lower = trace(bodyBottom + 1, 1)
