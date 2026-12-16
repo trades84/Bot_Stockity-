@@ -347,7 +347,7 @@ object CandleDetector {
         if (width < 100 || height < 100 || pixels.size < width * height) return CountdownCircleDetection(null, null, 0, 0)
         val scale = 4
         val sw = width / scale; val sh = height / scale
-        if (sw < 25 || sh < 25) return CountdownCircleDetection(null, 0)
+        if (sw < 25 || sh < 25) return CountdownCircleDetection(null, null, 0, 0)
         val small = IntArray(sw * sh)
         for (y in 0 until sh) { val srcRow = (y * scale) * width; val dstRow = y * sw; for (x in 0 until sw) small[dstRow + x] = pixels[srcRow + x * scale] }
         fun neutralBright(x: Int, y: Int): Boolean {
@@ -376,7 +376,7 @@ object CandleDetector {
     }
 
     internal fun findCountdownCircleDetectionNearColumns(pixels: IntArray, width: Int, height: Int, candidateXs: List<Int>): CountdownCircleDetection {
-        if (width < 100 || height < 100 || pixels.size < width * height || candidateXs.isEmpty()) return CountdownCircleDetection(null, 0)
+        if (width < 100 || height < 100 || pixels.size < width * height || candidateXs.isEmpty()) return CountdownCircleDetection(null, null, 0, 0)
         val angles = DoubleArray(32) { it * Math.PI / 16.0 }
         val minRadius = max(10, (width * 0.025f).roundToInt())
         val maxRadius = max(minRadius + 2, (width * 0.050f).roundToInt())
