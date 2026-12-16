@@ -652,7 +652,7 @@ class InternalOverlayService : Service() {
                                 } else {
                                     CandleDetector.detect(
                                         original, scanBuyTime, null, null, "proporsi",
-                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan, true
                                     )
                                 }
                                 chartCrop?.takeUnless { it.isRecycled }?.recycle()
