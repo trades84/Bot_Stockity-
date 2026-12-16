@@ -468,7 +468,7 @@ object CandleDetector {
                 }
                 y += step; distance++
             }
-            return (if (found) lastHit else startY + step) to (found && distance >= maxRange)
+            return (if (found) lastHit else startY - step) to (found && distance >= maxRange)
         }
         val upper = trace(bodyTop - 1, -1)
         val lower = trace(bodyBottom + 1, 1)
