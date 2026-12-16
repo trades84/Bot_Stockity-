@@ -625,7 +625,7 @@ class InternalOverlayService : Service() {
                                 val nodeBoundsValid = nodeChartTopScreen >= 0 && nodeChartBottomScreen > nodeChartTopScreen && nodeScreenHeight > 0
                                 val scaledTop = if (nodeBoundsValid) (nodeChartTopScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
                                 val scaledBottom = if (nodeBoundsValid) (nodeChartBottomScreen.toDouble() * original.height / nodeScreenHeight).toInt() else null
-                                val detection = CandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
+                                val detection = InternalCandleDetector.detect(original, scanBuyTime, scaledTop, scaledBottom,
                                     if (nodeBoundsValid) "node" else "proporsi", lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan)
                                 lastChartTop = detection.chartTop
                                 lastChartBottom = detection.chartBottom
