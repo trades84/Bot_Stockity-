@@ -44,7 +44,7 @@ data class CandleDetectionResult(
 }
 
 object CandleDetector {
-    fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60, phoneCandleAgeSeconds: Int? = null): CandleDetectionResult {
+    fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60, phoneCandleAgeSeconds: Int? = null, internalFiltering: Boolean = false): CandleDetectionResult {
         val width = source.width
         val height = source.height
         if (width < 200 || height < 300) return failure("Data candle kurang: gambar terlalu kecil")
@@ -125,7 +125,7 @@ object CandleDetector {
         if (groups.size < 25 && boundsSource == "node") {
             android.util.Log.w("CandleDetector",
                 "ROI node tidak cukup: groups=${groups.size}, top=${top}, bottom=${bottom}, bitmap=${width}x${height}; retry proporsi")
-            return detect(source, buyTimer, null, null, "proporsi", candlePeriodSeconds, phoneCandleAgeSeconds)
+            return detect(source, buyTimer, null, null, "proporsi", candlePeriodSeconds, phoneCandleAgeSeconds, internalFiltering)
         }
         android.util.Log.i("CandleDetector",
             "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
@@ -199,15 +199,35 @@ object CandleDetector {
                 clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
             )
         }
-        val wickCount = candles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
+        val acceptedCandles = if (internalFiltering) filterInternalCandidates(candles, roiHeight) else candles
+        val liveCandles = acceptedCandles.mapIndexed { index, candle -> candle.copy(temporary = index == acceptedCandles.lastIndex) }
+        val wickCount = liveCandles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
         return CandleDetectionResult(
-            candles = candles, medianSpacing = median, minSpacing = minSpacing, maxSpacing = maxSpacing,
-            hasOverlap = hasOverlap, wickCount = wickCount, leftClipped = candles.firstOrNull()?.clipped == true,
-            greenCount = candles.count { it.direction == "hijau" },
-            redCount = candles.count { it.direction == "merah" },
+            candles = liveCandles, medianSpacing = median, minSpacing = minSpacing, maxSpacing = maxSpacing,
+            hasOverlap = hasOverlap, wickCount = wickCount, leftClipped = liveCandles.firstOrNull()?.clipped == true,
+            greenCount = liveCandles.count { it.direction == "hijau" },
+            redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
-            annotated = drawEvidence(source, candles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom)
+            annotated = drawEvidence(source, liveCandles, median), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom)
         )
+    }
+
+
+    // INTERNAL-only geometry guard. The default detector path never calls this function.
+    internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int): List<DetectedCandle> {
+        if (candidates.isEmpty() || chartHeight <= 0) return emptyList()
+        val bodyHeights = candidates.map { (abs(it.bodyBottomY - it.bodyTopY) + 1).toFloat() }.sorted()
+        val medianBody = bodyHeights[bodyHeights.size / 2].coerceAtLeast(1f)
+        val accepted = candidates.filter { candle ->
+            val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
+            val bodyHeight = (candle.bodyBottomY - candle.bodyTopY + 1).coerceAtLeast(0)
+            val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
+            val timerStroke = width <= 2 && rangeHeight > chartHeight * 0.70f
+            val hasBody = bodyHeight >= max(2, (medianBody * 0.50f).roundToInt())
+            val tooTall = rangeHeight > chartHeight * 0.60f || rangeHeight > medianBody * 4f
+            !timerStroke && hasBody && !tooTall
+        }
+        return accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) }
     }
 
     private fun drawEvidence(source: Bitmap, candles: List<DetectedCandle>, medianSpacing: Float): Bitmap {
