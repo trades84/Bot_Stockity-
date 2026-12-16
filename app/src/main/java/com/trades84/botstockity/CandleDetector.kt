@@ -468,7 +468,9 @@ object CandleDetector {
                 for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
                 if (hit) { lastHit = y; gap = 0; found = true } else {
                     gap++
-                    if (gap > 3) return (if (found) lastHit else startY - step) to found
+                    // Allow a two-pixel antialias gap from the body, but do not bridge
+                    // a separate three-pixel gap into an unrelated timer stroke.
+                    if (gap > 2) return (if (found) lastHit else startY - step) to found
                 }
                 y += step; distance++
             }
