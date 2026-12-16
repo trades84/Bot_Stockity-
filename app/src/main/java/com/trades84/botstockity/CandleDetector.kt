@@ -343,7 +343,7 @@ object CandleDetector {
                 append("Cincin x=${timerCircleX ?: "tidak ditemukan"} y=${circleDetection.centerY ?: "n/a"} r=${circleDetection.radius} skor ${circleDetection.bestScore}/32")
                 append(" • Timer $rejectedInfo")
                 liveCandles.lastOrNull()?.let { live ->
-                    append(" • Live tinggi=${live.topY - live.bodyTopY}px rendah=${live.bottomY - live.bodyBottomY}px sumbuPotong=${live.clippedTop || live.clippedBottom}")
+                    append(" • Live tinggi=${(live.bodyTopY - live.topY).coerceAtLeast(0)}px rendah=${(live.bottomY - live.bodyBottomY).coerceAtLeast(0)}px sumbuPotong=${live.clippedTop || live.clippedBottom}")
                 }
             } else "",
             rejectedCandidates = filterAudit.rejected
