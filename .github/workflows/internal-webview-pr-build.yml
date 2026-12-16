@@ -1,0 +1,113 @@
+name: Internal WebView PR Build (Restore v0.1.460)
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "app/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/internal-webview-pr-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android-release:
+    runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Require release signing key
+        if: env.HAS_SIGNING_KEY != 'true'
+        run: |
+          echo "::error::Release keystore is not configured in repository Actions secrets. Refusing to produce a debug APK that cannot update the installed release app."
+          exit 1
+      - name: Decode release signing key
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+          test -s "$RUNNER_TEMP/release-key.jks"
+      - name: Run unit tests
+        env:
+          APP_VERSION: "0.1.464"
+          APP_VERSION_CODE: "464"
+        run: gradle testDebugUnitTest
+      - name: Build signed release APK
+        env:
+          APP_VERSION: "0.1.464"
+          APP_VERSION_CODE: "464"
+          STORE_FILE: ${{ runner.temp }}/release-key.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.464-release.apk
+      - name: Verify APK signature
+        run: |
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.464-release.apk
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bot-Stockity-0.1.464-release
+          path: Bot-Stockity-0.1.464-release.apk
+          if-no-files-found: error
+      - name: Download v0.1.460 baseline and compare APK package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o baseline.apk "https://github.com/trades84/Bot_Stockity-/releases/download/v0.1.460/Bot-Stockity-0.1.460-release.apk"
+          python3 - <<'PY'
+          import zipfile, hashlib
+          from pathlib import Path
+          def inventory(path):
+              with zipfile.ZipFile(path) as z:
+                  rows = sorted((i.file_size, i.filename) for i in z.infolist()
+                                if i.filename.startswith(("lib/", "assets/")))
+              return rows
+          base=Path("baseline.apk")
+          new=Path("Bot-Stockity-0.1.464-release.apk")
+          b=inventory(base); n=inventory(new)
+          def digest(rows):
+              return hashlib.sha256("\n".join(f"{size}\t{name}" for size,name in rows).encode()).hexdigest()
+          print(f"BASELINE_BYTES={base.stat().st_size}")
+          print(f"NEW_BYTES={new.stat().st_size}")
+          print(f"BASELINE_LIB_ASSETS_FILES={len(b)}")
+          print(f"NEW_LIB_ASSETS_FILES={len(n)}")
+          print(f"BASELINE_LIB_ASSETS_SHA256={digest(b)}")
+          print(f"NEW_LIB_ASSETS_SHA256={digest(n)}")
+          print("BASELINE_LARGEST_ENTRIES:")
+          for size,name in sorted(b, reverse=True)[:30]: print(size, name)
+          print("NEW_LARGEST_ENTRIES:")
+          for size,name in sorted(n, reverse=True)[:30]: print(size, name)
+          if abs(new.stat().st_size-base.stat().st_size)/base.stat().st_size > 0.20:
+              raise SystemExit("APK size differs from v0.1.460 by more than 20%; reject artifact.")
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs baseline.apk > baseline-certs.txt
+          "$APKSIGNER" verify --print-certs Bot-Stockity-0.1.464-release.apk > new-certs.txt
+          grep "Signer #1 certificate SHA-256 digest" baseline-certs.txt > baseline-cert-sha.txt
+          grep "Signer #1 certificate SHA-256 digest" new-certs.txt > new-cert-sha.txt
+          diff -u baseline-cert-sha.txt new-cert-sha.txt
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bot-Stockity-0.1.464-release
+          path: Bot-Stockity-0.1.464-release.apk
+          if-no-files-found: error
+          retention-days: 14
