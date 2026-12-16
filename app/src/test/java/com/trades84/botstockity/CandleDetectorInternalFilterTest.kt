@@ -14,6 +14,12 @@ class CandleDetectorInternalFilterTest {
         bodyMarkerWidthPx = bodyMarkerWidthPx
     )
 
+    @Test fun syntheticVerticalTimerStrokeIsNotMisclassifiedAsHorizontalBody() {
+        val dojiBody = intArrayOf(0, 0, 3, 0, 0)
+        val timerStrokeRows = IntArray(80) { 3 }
+        assertTrue(CandleDetector.isHorizontalBodyShape(3, dojiBody.count { it >= 3 }, 80))
+        assertFalse(CandleDetector.isHorizontalBodyShape(3, timerStrokeRows.count { it >= 3 }, 80))
+    }
     @Test fun syntheticBitmapRowsRecognizeHorizontalBodiesNotVerticalWickHeight() {
         // Each value is the number of adjacent colored pixels in one synthetic bitmap row.
         val dojiRows = intArrayOf(0, 0, 3, 0, 0)
