@@ -407,10 +407,15 @@ object CandleDetector {
         if (circleCenterX == null || circleCenterY == null || circleRadius <= 0) return false
         val radius = circleRadius + margin
         val dx = candidateCenterX - circleCenterX
-        val closestY = candidateTopY.coerceAtMost(candidateBottomY).coerceIn(circleCenterY - radius, circleCenterY + radius)
+        val top = min(candidateTopY, candidateBottomY)
+        val bottom = max(candidateTopY, candidateBottomY)
+        val closestY = when {
+            bottom < circleCenterY - radius -> bottom
+            top > circleCenterY + radius -> top
+            else -> circleCenterY
+        }
         val dy = closestY - circleCenterY
-        return dx * dx + dy * dy <= radius * radius ||
-            (abs(dx) <= radius && candidateTopY <= circleCenterY + radius && candidateBottomY >= circleCenterY - radius)
+        return dx * dx + dy * dy <= radius * radius
     }
 
     internal data class WickBounds(val top: Int, val bottom: Int, val clippedTop: Boolean, val clippedBottom: Boolean)
