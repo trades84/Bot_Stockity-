@@ -27,6 +27,38 @@ class CandleDetectorInternalFilterTest {
         assertFalse(CandleDetector.hasHorizontalBodyMarker(longWickRows))
         assertFalse(CandleDetector.hasHorizontalBodyMarker(timerRows))
     }
+    @Test fun restoresV0468CountdownCircleRuleRegardlessOfStrokeWidth() {
+        for (offset in -3..3) {
+            val reason = CandleDetector.internalTimerRejectionReason(4, 70, 100, 4, 60, true, false, 0)
+            assertEquals("circle offset=$offset", "LINGKARAN", reason)
+        }
+    }
+
+    @Test fun rejectsTallThinTimerWithoutCircleAtDifferentDistancesFromPriceAnchor() {
+        for (distance in 1..12) for (height in listOf(50, 60, 80, 100)) {
+            val reason = CandleDetector.internalTimerRejectionReason(1 + (distance % 3), height, 100, 3, height, false, true, 0)
+            assertEquals("distance=$distance height=$height", "KANAN_HARGA", reason)
+        }
+    }
+
+    @Test fun acceptsDojiAndSpinningTopEvenWhenTheirWicksAreLong() {
+        val doji = CandleDetector.internalTimerRejectionReason(3, 72, 100, 3, 1, false, false, 3)
+        val spinningTop = CandleDetector.internalTimerRejectionReason(5, 78, 100, 5, 7, false, false, 5)
+        assertEquals(null, doji)
+        assertEquals(null, spinningTop)
+    }
+
+    @Test fun acceptsRealCandleToLeftOfTimerAndRejectsOnlyCandidateRightOfPriceAnchor() {
+        val realLastCandle = CandleDetector.internalTimerRejectionReason(7, 74, 100, 6, 5, false, false, 6)
+        val timerToRight = CandleDetector.internalTimerRejectionReason(3, 74, 100, 3, 74, false, true, 0)
+        assertEquals(null, realLastCandle)
+        assertEquals("KANAN_HARGA", timerToRight)
+    }
+
+    @Test fun acceptsTallNarrowRealCandleWhenItsHorizontalBodyTouchesPriceLine() {
+        val realCandle = CandleDetector.internalTimerRejectionReason(3, 70, 100, 3, 2, false, true, 4)
+        assertEquals(null, realCandle)
+    }
     @Test fun keepsDojiWithThinBodyAndLongWick() {
         val doji = candle(40, 42, 5, 96, 49, 49, bodyMarkerWidthPx = 3)
         val result = CandleDetector.auditInternalCandidates(listOf(doji), 100, 42)
