@@ -386,8 +386,8 @@ object CandleDetector {
         val reasonCounts: Map<String, Int>
     )
 
-    // INTERNAL rejects only a thin, body-less timer stroke. Candle height and
-    // vertical body height are never rejection criteria (doji/long-wick candles stay).
+    // Secondary INTERNAL audit: use the vertical extent of the actual horizontal body marker,
+    // not candle body height relative to a median. Doji bodies remain valid.
     internal fun auditInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): InternalFilterAudit {
         if (candidates.isEmpty() || chartHeight <= 0) return InternalFilterAudit(emptyList(), emptyList(), emptyMap())
         val accepted = mutableListOf<DetectedCandle>()
@@ -395,15 +395,14 @@ object CandleDetector {
         val reasons = linkedMapOf<String, Int>()
         candidates.forEach { candle ->
             val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
+            val bodyHeight = (abs(candle.bodyBottomY - candle.bodyTopY) + 1).coerceAtLeast(1)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
-            val coverage = rangeHeight.toFloat() / chartHeight.coerceAtLeast(1)
-            val hasBodyMarker = candle.bodyMarkerWidthPx >= 3
-            val nearCountdown = countdownCenterX != null && abs(candle.centerX - countdownCenterX) <= 3f
-            val timerStroke = width in 1..3 && !hasBodyMarker && (nearCountdown || coverage > 0.50f)
-            if (timerStroke) {
+            val reason = internalTimerRejectionReason(width, rangeHeight, chartHeight, candle.bodyMarkerWidthPx,
+                bodyHeight, candle.centerX, countdownCenterX, false, 0)
+            if (reason == null) accepted.add(candle) else {
                 rejected.add(candle)
                 reasons["TIMER"] = (reasons["TIMER"] ?: 0) + 1
-            } else accepted.add(candle)
+            }
         }
         return InternalFilterAudit(accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) }, rejected, reasons)
     }
