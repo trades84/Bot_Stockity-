@@ -38,7 +38,8 @@ data class CandleDetectionResult(
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
-        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age\n$rejectedTimerSummary\nLegenda: X = kandidat ditolak (garis timer)"
+        val base = "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age"
+        return if (internalDiagnostics.isBlank()) "$base • $rejectedTimerSummary" else "$base\n$rejectedTimerSummary\nLegenda: X = kandidat ditolak (garis timer)"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
@@ -133,7 +134,7 @@ object CandleDetector {
         }
         android.util.Log.i("CandleDetector",
             "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
-        if (groups.size < 25) return failure("Candle kurang (${groups.size}), perkecil chart dengan tombol -")
+        if (groups.size < 25) return failure(if (internalFiltering) "Candle kurang (${groups.size}), perkecil chart dengan tombol -" else "Data candle kurang: terdeteksi ${groups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
 
         val timerCircleX = if (internalFiltering) findCountdownCircleCenterX(pixels, width, height, right) else null
         val rejectedTimerXs = mutableListOf<Int>()
@@ -248,7 +249,7 @@ object CandleDetector {
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList(), internalFiltering), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
-            rejectedTimerSummary = "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})",
+            rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
                 append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")
                 append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")
