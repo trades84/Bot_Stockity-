@@ -341,7 +341,7 @@ object CandleDetector {
 
     // Countdown ring finder returns its measured score so a miss is diagnosable.
     internal fun findCountdownCircleDetection(pixels: IntArray, width: Int, height: Int, maxX: Int): CountdownCircleDetection {
-        if (width < 100 || height < 100 || pixels.size < width * height) return CountdownCircleDetection(null, 0)
+        if (width < 100 || height < 100 || pixels.size < width * height) return CountdownCircleDetection(null, null, 0, 0)
         val scale = 4
         val sw = width / scale; val sh = height / scale
         if (sw < 25 || sh < 25) return CountdownCircleDetection(null, 0)
@@ -354,7 +354,7 @@ object CandleDetector {
             val low = minOf(Color.red(color), Color.green(color), Color.blue(color))
             return high >= 90 && high - low <= 95
         }
-        var bestX = -1; var bestScore = 0
+        var bestX = -1; var bestY = -1; var bestRadius = 0; var bestScore = 0
         val xStart = (width * 0.04f / scale).toInt()
         val xEnd = (maxX.coerceAtMost(width - 1) / scale).coerceAtMost(sw - 1)
         val yStart = (height * 0.02f / scale).toInt()
@@ -367,9 +367,9 @@ object CandleDetector {
                 val py = cy + (radius * kotlin.math.sin(angle)).roundToInt()
                 if (neutralBright(px, py)) score++
             }
-            if (score > bestScore) { bestScore = score; bestX = cx }
+            if (score > bestScore) { bestScore = score; bestX = cx; bestY = cy; bestRadius = radius }
         }
-        return CountdownCircleDetection(if (bestScore >= 9) bestX * scale else null, bestScore)
+        return CountdownCircleDetection(if (bestScore >= 9) bestX * scale else null, if (bestScore >= 9) bestY * scale else null, bestRadius * scale, bestScore)
     }
 
     internal fun findCountdownCircleDetectionNearColumns(pixels: IntArray, width: Int, height: Int, candidateXs: List<Int>): CountdownCircleDetection {
