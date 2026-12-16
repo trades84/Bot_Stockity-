@@ -306,7 +306,7 @@ object CandleDetector {
             rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
                 val rejectedInfo = timerCandidateDetails.joinToString(";").ifBlank { "tidak terdeteksi" }
-                append("Cincin x=${timerCircleX ?: "tidak ditemukan"} skor ${circleDetection.bestScore}/24")
+                append("Cincin x=${timerCircleX ?: "tidak ditemukan"} skor ${circleDetection.bestScore}/32")
                 append(" • Timer $rejectedInfo")
                 append(" • Harga y=${priceLineY ?: "tidak ditemukan"} anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
             } else "",
