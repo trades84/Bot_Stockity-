@@ -171,4 +171,16 @@ class CandleDetectorInternalFilterTest {
         assertFalse(bounds.clippedTop)
         assertFalse(bounds.clippedBottom)
     }
+
+    @Test fun wickSearchLimitDoesNotMarkCandleAsChartClipped() {
+        val width = 24; val height = 100
+        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
+        for (y in 30..50) pixels[y * width + 10] = 0xff00ff00.toInt()
+        val bounds = CandleDetector.traceCandleWick(
+            pixels, width, height, 10f, 40, 50, "hijau", null, 0, 5
+        )
+        assertEquals(35, bounds.top)
+        assertFalse("search cap is not bitmap clipping", bounds.clippedTop)
+        assertFalse(bounds.clippedBottom)
+    }
 }
