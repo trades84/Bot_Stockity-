@@ -146,13 +146,26 @@ object CandleDetector {
             for (column in group) for (row in 0 until roiHeight) rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
             return rowCounts
         }
-        fun groupBodyMarkerWidth(group: IntRange): Int {
-            var best = 0
+        fun groupBodyShape(group: IntRange): Pair<Int, Int> {
+            var bestRun = 0
+            var bodyRows = 0
             for (row in 0 until roiHeight) {
                 var run = 0
+                var rowBest = 0
                 for (column in group) {
-                    if (greenByColumn[column][row] + redByColumn[column][row] > 0) { run++; best = max(best, run) } else run = 0
+                    if (greenByColumn[column][row] + redByColumn[column][row] > 0) { run++; rowBest = max(rowBest, run) } else run = 0
                 }
+                bestRun = max(bestRun, rowBest)
+                if (rowBest >= 3) bodyRows++
+            }
+            return bestRun to bodyRows
+        }
+        fun groupHorizontalRunAtRow(group: IntRange, absoluteY: Int?): Int {
+            if (absoluteY == null || absoluteY !in top..bottom) return 0
+            val row = absoluteY - top
+            var best = 0; var run = 0
+            for (column in group) {
+                if (greenByColumn[column][row] + redByColumn[column][row] > 0) { run++; best = max(best, run) } else run = 0
             }
             return best
         }
@@ -161,10 +174,13 @@ object CandleDetector {
             val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
             (rows.minOrNull() ?: 0) to (rows.maxOrNull() ?: 0)
         }
-        val bodyWidths = groups.map { groupBodyMarkerWidth(it) }
+        val bodyShapes = groups.map { groupBodyShape(it) }
+        val bodyWidths = bodyShapes.map { it.first }
+        val bodyRowCounts = bodyShapes.map { it.second }
+        val priceLineBodyWidths = groups.map { groupHorizontalRunAtRow(it, priceLineY) }
         val priceAnchorIndex = if (internalFiltering && priceLineY != null) groups.indices.filter { i ->
             val (t, b) = groupTopBottom[i]
-            priceLineY in (top + t)..(top + b) && bodyWidths[i] >= 3 && (groups[i].last - groups[i].first + 1) >= 4
+            priceLineY in (top + t)..(top + b) && priceLineBodyWidths[i] >= 4 && (groups[i].last - groups[i].first + 1) >= 4
         }.maxOrNull() else null
         val candidateGroups = if (internalFiltering) groups.filterIndexed { index, group ->
             val center = (group.first + group.last) / 2f
@@ -172,11 +188,10 @@ object CandleDetector {
             val (topRow, bottomRow) = groupTopBottom[index]
             val heightPx = bottomRow - topRow + 1
             val verticalCoverage = heightPx.toFloat() / roiHeight.coerceAtLeast(1)
-            val hasBodyMarker = bodyWidths[index] >= 3
+            val hasBodyMarker = isHorizontalBodyShape(bodyWidths[index], bodyRowCounts[index], roiHeight)
             val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
             val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
-            val tallThinRightOfAnchor = rightOfPriceAnchor && widthPx in 1..3 && verticalCoverage > 0.50f &&
-                (priceLineY !in (top + topRow)..(top + bottomRow) || !hasBodyMarker)
+            val tallThinRightOfAnchor = rightOfPriceAnchor && widthPx in 1..3 && verticalCoverage > 0.50f && priceLineBodyWidths[index] < 4
             // Restore v0.1.468 landmark rule; combine it with the thin/tall stroke rule.
             val legacyTimerStroke = nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f && !hasBodyMarker)
             val timerStroke = legacyTimerStroke || tallThinRightOfAnchor
@@ -337,6 +352,9 @@ object CandleDetector {
         findCountdownCircleDetection(pixels, width, height, maxX).centerX
     // Row counts are measured across the candle body, not vertically along the wick.
     internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
+
+    internal fun isHorizontalBodyShape(maxRun: Int, rowsWithBody: Int, chartHeight: Int): Boolean =
+        maxRun >= 3 && rowsWithBody in 1..max(3, (chartHeight * 0.30f).roundToInt())
 
     // Detect the bright current-price horizontal line in the chart pane, excluding the price tag at right.
     internal fun findPriceLineY(pixels: IntArray, width: Int, maxX: Int, top: Int, bottom: Int): Int? {
