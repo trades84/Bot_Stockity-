@@ -122,31 +122,32 @@ class CandleDetectorInternalFilterTest {
     }
 
     @Test fun latestRealCandleBesideTimerRemainsLive() {
-        val latest = candle(96, 98, 20, 90, 48, 50, bodyMarkerWidthPx = 3)
-        val timer = candle(99, 99, 5, 95, 5, 95, bodyMarkerWidthPx = 0)
-        val result = CandleDetector.auditInternalCandidates(listOf(latest, timer), 100, 102)
+        val latest = candle(96, 104, 5, 90, 48, 50, bodyMarkerWidthPx = 9)
+        val timerStrokeX = 116
+        assertFalse(CandleDetector.isConfirmedTimerStrokeCandidate(latest.centerX, 9, timerStrokeX, 4))
+        val result = CandleDetector.auditInternalCandidates(listOf(latest), 100, timerStrokeX)
         assertEquals(1, result.accepted.size)
         assertEquals(96, result.accepted.last().leftX)
         assertTrue(result.accepted.single().temporary)
-        assertEquals(1, result.rejected.size)
-        assertEquals(1, result.reasonCounts["TIMER"])
+        assertTrue(result.rejected.isEmpty())
     }
 
-    @Test fun rejectsOnlyThinBodylessCountdownStrokeWithinThreePixels() {
-        for (offset in -3..3) {
-            val timerX = 100 + offset
-            val timer = candle(timerX, timerX, 4, 96, 4, 96, bodyMarkerWidthPx = 0)
-            val result = CandleDetector.auditInternalCandidates(listOf(timer), 100, 100)
-            assertEquals("timer offset=$offset", 0, result.accepted.size)
-            assertEquals("timer offset=$offset", 1, result.reasonCounts["TIMER"])
+    @Test fun rejectsOnlyNarrowStrokeAlignedWithConfirmedTimerX() {
+        for (offset in -4..4) {
+            assertTrue("timer offset=$offset",
+                CandleDetector.isConfirmedTimerStrokeCandidate(100f + offset, 4, 100, 4))
         }
+        assertFalse(CandleDetector.isConfirmedTimerStrokeCandidate(112f, 9, 100, 4))
+        assertFalse(CandleDetector.isConfirmedTimerStrokeCandidate(105f, 7, 100, 4))
+        assertFalse(CandleDetector.isConfirmedTimerStrokeCandidate(100f, 7, null, 4))
     }
 
-    @Test fun rejectsThinFullHeightTimerEvenWithoutCountdownLandmark() {
-        val timer = candle(140, 141, 10, 90, 10, 90, bodyMarkerWidthPx = 0)
-        val result = CandleDetector.auditInternalCandidates(listOf(timer), 100, null)
-        assertTrue(result.accepted.isEmpty())
-        assertEquals(1, result.reasonCounts["TIMER"])
+    @Test fun tallLiveCandleIsNotRejectedByHeightAlone() {
+        val tall = candle(90, 98, 2, 96, 40, 45, bodyMarkerWidthPx = 8)
+        val result = CandleDetector.auditInternalCandidates(listOf(tall), 100, 100)
+        assertEquals(1, result.accepted.size)
+        assertTrue(result.accepted.single().temporary)
+        assertTrue(result.rejected.isEmpty())
     }
 
     @Test fun keepsShortThinWickWithoutBodyMarkerWhenNotTimerAndNotTall() {
