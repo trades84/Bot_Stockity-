@@ -156,8 +156,8 @@ object CandleDetector {
         val mad = deviations[deviations.size / 2]
         if (mad / median > 0.45f) return failure("Validasi jarak candle gagal: jarak tidak konsisten")
         var hasOverlap = false
-        for (i in 1 until groups.size) {
-            if (centers[i] <= centers[i - 1] || groups[i].first <= groups[i - 1].last) {
+        for (i in 1 until candidateGroups.size) {
+            if (centers[i] <= centers[i - 1] || candidateGroups[i].first <= candidateGroups[i - 1].last) {
                 hasOverlap = true
                 return failure("Validasi urutan/duplikasi candle gagal")
             }
