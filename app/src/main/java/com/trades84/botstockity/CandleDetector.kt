@@ -38,7 +38,7 @@ data class CandleDetectionResult(
     fun summary(): String {
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
-        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age\\n$rejectedTimerSummary\\nLegenda: X = kandidat ditolak (garis timer)"
+        return "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age\n$rejectedTimerSummary\nLegenda: X = kandidat ditolak (garis timer)"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
