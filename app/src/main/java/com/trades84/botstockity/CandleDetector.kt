@@ -148,7 +148,7 @@ object CandleDetector {
             val center = (group.first + group.last) / 2f
             val widthPx = group.last - group.first + 1
             val rowCounts = groupRowCounts(group)
-            val hasBodyMarker = (rowCounts.maxOrNull() ?: 0) >= 3
+            val hasBodyMarker = hasHorizontalBodyMarker(rowCounts)
             val verticalCoverage = rowCounts.count { it > 0 }.toFloat() / roiHeight.coerceAtLeast(1)
             val timerStroke = widthPx in 1..3 && !hasBodyMarker &&
                 ((timerCircleX != null && abs(center - timerCircleX) <= 3f) || verticalCoverage > 0.50f)
