@@ -486,17 +486,6 @@ object CandleDetector {
             candidateWidthPx <= timerWidthPx + 2
     }
 
-    internal fun internalTimerRejectionReason(
-        widthPx: Int, heightPx: Int, chartHeight: Int, maxBodyRun: Int, bodyRows: Int,
-        candidateCenterX: Float, countdownCenterX: Int?, rightOfPriceAnchor: Boolean, priceLineBodyRun: Int
-    ): String? {
-        val nearCountdown = countdownCenterX != null && abs(candidateCenterX - countdownCenterX) <= 3f
-        if (nearCountdown) return "LINGKARAN"
-        val tallThin = widthPx in 1..3 && chartHeight > 0 && heightPx.toFloat() / chartHeight >= 0.50f
-        if (rightOfPriceAnchor && tallThin && priceLineBodyRun < 4) return "KANAN_HARGA"
-        if (tallThin && !isHorizontalBodyShape(maxBodyRun, bodyRows, chartHeight)) return "TIPIS_TINGGI"
-        return null
-    }
     internal fun isHorizontalBodyShape(maxRun: Int, rowsWithBody: Int, chartHeight: Int): Boolean =
         maxRun >= 3 && rowsWithBody in 1..max(3, (chartHeight * 0.30f).roundToInt())
 
