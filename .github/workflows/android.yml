@@ -37,11 +37,14 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
+            CODE="${VERSION##*.}"
           else
-            VERSION="0.1.${GITHUB_RUN_NUMBER}"
+            # Continue above the last published APK (v0.1.460 / versionCode 460).
+            VERSION="0.1.461"
+            CODE="461"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
       - name: Run deterministic unit tests
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
