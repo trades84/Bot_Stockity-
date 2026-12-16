@@ -428,17 +428,17 @@ object CandleDetector {
             return if (direction == "hijau") hsv[0] in 75f..165f else hsv[0] <= 22f || hsv[0] >= 338f
         }
         fun trace(startY: Int, step: Int): Pair<Int, Boolean> {
-            var y = startY; var lastHit = startY; var gap = 0; var distance = 0
+            var y = startY; var lastHit = startY + step; var gap = 0; var distance = 0; var found = false
             while (y in 0 until height && distance < maxRange) {
                 var hit = false
                 for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
-                if (hit) { lastHit = y; gap = 0 } else {
+                if (hit) { lastHit = y; gap = 0; found = true } else {
                     gap++
-                    if (gap > 3) return lastHit to false
+                    if (gap > 3) return lastHit to found
                 }
                 y += step; distance++
             }
-            return lastHit to (distance >= maxRange)
+            return lastHit to (found && distance >= maxRange)
         }
         val upper = trace(bodyTop - 1, -1)
         val lower = trace(bodyBottom + 1, 1)
