@@ -311,7 +311,11 @@ object CandleDetector {
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
                 clipped = group.first == left, temporary = index == candidateGroups.lastIndex,
                 bodyMarkerWidthPx = bodyMarkerWidthPx,
-                clippedTop = wickBounds.clippedTop || topRow == 0, clippedBottom = wickBounds.clippedBottom || bottomRow == roiHeight - 1
+                // INTERNAL: a candle touching the detector's chart-ROI boundary is not
+                // automatically clipped; the wick trace inspects the full bitmap. Only
+                // an actual bitmap-edge hit is a clipping condition. Keep default behavior.
+                clippedTop = if (internalFiltering) wickBounds.clippedTop else wickBounds.clippedTop || topRow == 0,
+                clippedBottom = if (internalFiltering) wickBounds.clippedBottom else wickBounds.clippedBottom || bottomRow == roiHeight - 1
             )
         }
         // All non-countdown candidates have already passed the strict timer-line gate above.
