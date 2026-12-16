@@ -647,7 +647,7 @@ class InternalOverlayService : Service() {
                                     CandleDetector.detect(
                                         detectionSource, scanBuyTime, 0,
                                         detectionSource.height - 1, "proporsi",
-                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan
+                                        lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan, true
                                     )
                                 } else {
                                     CandleDetector.detect(
@@ -671,6 +671,7 @@ class InternalOverlayService : Service() {
                                 detectionMs = SystemClock.elapsedRealtime() - detectionStartedAt
                                 candleLine = detection.summary()
                                 detectionValidation = detection.validationLog()
+                                Log.i("InternalCandleFilter", "INTERNAL filtered candle count=${detection.candles.size}; source=${detection.chartBoundsSource}; ${detection.validationLog()}")
                                 val factorStartedAt = SystemClock.elapsedRealtime()
                                 val candleAgePrefs = getSharedPreferences("internal_panel_signal_validity_settings", MODE_PRIVATE)
                                 val scanTimeframeKey = if (lastScanCandlePeriodSeconds == 300) "m5" else "m1"
