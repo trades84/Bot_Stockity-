@@ -1069,26 +1069,80 @@ class InternalOverlayService : Service() {
 
         val statusCard = card()
         addHeading(statusCard, "STATUS SCAN", "Ringkasan aktivitas terakhir")
-        val scanText = label(lastScanDebug.ifBlank { "SCAN belum dijalankan" }, 11f, textPrimary)
-        scanText.setPadding(dp(11), dp(11), dp(11), dp(11))
-        scanText.setLineSpacing(dp(4).toFloat(), 1.04f)
-        scanText.background = GradientDrawable().apply {
-            setColor(Color.rgb(29, 46, 68))
-            cornerRadius = dp(10).toFloat()
+
+        fun addDebugMetricRow(parent: LinearLayout, metrics: List<Triple<String, String, Int>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, 0)
+            }
+            metrics.forEachIndexed { index, metric ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(9), dp(9), dp(7), dp(9))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(29, 46, 68))
+                        cornerRadius = dp(9).toFloat()
+                    }
+                    addView(label(metric.second, 16f, metric.third, true))
+                    addView(label(metric.first, 9f, textMuted, true).apply {
+                        setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < metrics.lastIndex) marginEnd = dp(6)
+                })
+            }
+            parent.addView(row)
         }
-        statusCard.addView(scanText, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(10)
-        })
-        val fileText = label("FILE TERAKHIR\n$lastCaptureFile", 10f, textMuted)
-        fileText.setPadding(dp(10), dp(8), dp(10), dp(8))
-        fileText.setLineSpacing(dp(2).toFloat(), 1f)
-        fileText.background = GradientDrawable().apply {
-            setColor(Color.rgb(17, 29, 45))
-            cornerRadius = dp(8).toFloat()
+        fun addDebugInfoCard(parent: LinearLayout, heading: String, value: String, valueColor: Int = textPrimary) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(29, 46, 68))
+                    cornerRadius = dp(9).toFloat()
+                }
+                addView(label(heading, 9f, cyan, true))
+                addView(label(value.ifBlank { "Belum tersedia" }, 10f, valueColor).apply {
+                    setPadding(0, dp(5), 0, 0)
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                })
+            }
+            parent.addView(tile, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
-        statusCard.addView(fileText, LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(8)
-        })
+
+        val debugLines = lastScanDebug.lineSequence().toList()
+        val timingLine = debugLines.firstOrNull { it.startsWith("Tahap:") }.orEmpty()
+        fun timingValue(key: String): String {
+            val match = Regex("$key=([^•]+)").find(timingLine)
+            return match?.groupValues?.getOrNull(1)?.trim()?.removeSuffix(" ms")?.plus(" ms") ?: "—"
+        }
+        val totalLine = debugLines.firstOrNull { it.startsWith("Total SCAN") }.orEmpty()
+        val totalValue = totalLine.substringAfter(": ", "—").trim()
+        addDebugMetricRow(statusCard, listOf(
+            Triple("TANGKAP API", timingValue("tangkap API"), cyan),
+            Triple("DETEKSI", timingValue("deteksi"), cyan)
+        ))
+        addDebugMetricRow(statusCard, listOf(
+            Triple("HITUNG FAKTOR", timingValue("hitung faktor"), green),
+            Triple("TAMPIL UI", timingValue("tampil UI"), green),
+            Triple("TOTAL SCAN", totalValue, amber)
+        ))
+        val filterLine = debugLines.firstOrNull { it.startsWith("Filter tertahan kumulatif:") }.orEmpty()
+        val factorLine = debugLines.firstOrNull { it.startsWith("Strength tepat 0 kumulatif:") }.orEmpty()
+        val candleLine = debugLines.firstOrNull { it.startsWith("validasi candle:") }.orEmpty()
+        addDebugInfoCard(statusCard, "FILTER TERTAHAN • KUMULATIF",
+            filterLine.substringAfter(": ", "Belum tersedia"))
+        addDebugInfoCard(statusCard, "STRENGTH FAKTOR • KUMULATIF",
+            factorLine.substringAfter(": ", "Belum tersedia"))
+        addDebugInfoCard(statusCard, "VALIDASI CANDLE",
+            candleLine.substringAfter(": ", "Belum tersedia"))
+        val capturePath = debugLines.firstOrNull { it.startsWith("File tangkapan:") }
+            ?.substringAfter(": ").orEmpty().ifBlank { lastCaptureFile }
+        val evidencePath = debugLines.firstOrNull { it.startsWith("File bukti:") }
+            ?.substringAfter(": ").orEmpty()
+        addDebugInfoCard(statusCard, "FILE TANGKAPAN", capturePath, textMuted)
+        addDebugInfoCard(statusCard, "FILE BUKTI DETEKSI", evidencePath, textMuted)
         scrollContent.addView(statusCard)
 
         val deviceCard = card()
@@ -2769,21 +2823,83 @@ class InternalOverlayService : Service() {
         }
         val statusCard = panel()
         statusCard.addView(heading("STATUS HASIL SCAN"))
-        val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
-            val scoreText = "%.4f".format(Locale.US, result.score)
-            val buyText = "%.1f".format(Locale.US, result.buy)
-            val differenceText = "%.1f".format(Locale.US, result.difference)
-            val sellText = "%.1f".format(Locale.US, result.sell)
-            val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-            "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+        fun signalMetricRow(items: List<Triple<String, String, Int>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, 0)
+            }
+            items.forEachIndexed { index, item ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(10), dp(7), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(30, 49, 70))
+                        cornerRadius = dp(10).toFloat()
+                    }
+                    addView(text(item.second, 18, item.third).apply {
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    })
+                    addView(text(item.first, 9, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < items.lastIndex) marginEnd = dp(6)
+                })
+            }
+            statusCard.addView(row)
         }
-        statusCard.addView(text(signalSummary, 12, Color.WHITE).apply {
-            setPadding(0, dp(9), 0, 0)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        })
+        val signalName = result?.signal ?: "WAIT"
+        val signalColor = when (signalName.uppercase(Locale.US)) {
+            "BUY" -> GREEN
+            "SELL" -> RED
+            else -> Color.rgb(255, 199, 92)
+        }
+        val signalBadge = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(29, 46, 68))
+                cornerRadius = dp(10).toFloat()
+            }
+            addView(text("SIGNAL", 10, MUTED).apply { letterSpacing = 0.08f },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(signalName, 17, signalColor).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            })
+        }
+        statusCard.addView(signalBadge, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        if (result != null) {
+            signalMetricRow(listOf(
+                Triple("SCORE", "%.4f".format(Locale.US, result.score), Color.WHITE),
+                Triple("BUY", "%.1f%%".format(Locale.US, result.buy), GREEN),
+                Triple("SELISIH", "%.1f%%".format(Locale.US, result.difference), CYAN)
+            ))
+            signalMetricRow(listOf(
+                Triple("SELL", "%.1f%%".format(Locale.US, result.sell), RED)
+            ))
+            val reason = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            val reasonCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(17, 29, 45))
+                    cornerRadius = dp(9).toFloat()
+                }
+                addView(text("ALASAN KEPUTUSAN", 9, CYAN).apply {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(text(reason, 11, Color.WHITE).apply {
+                    setPadding(0, dp(5), 0, 0)
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                })
+            }
+            statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        } else {
+            statusCard.addView(text("Belum ada hasil SCAN.", 11, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        }
         if (lastOutcomeDisplay.isNotBlank()) {
-            statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
-                setPadding(0, dp(8), 0, 0)
+            statusCard.addView(text("HASIL TERAKHIR  •  $lastOutcomeDisplay", 10, GREEN).apply {
+                setPadding(0, dp(9), 0, 0)
             })
         }
         content.addView(statusCard)
