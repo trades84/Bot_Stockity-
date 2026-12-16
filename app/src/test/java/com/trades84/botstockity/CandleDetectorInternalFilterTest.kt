@@ -25,7 +25,7 @@ class CandleDetectorInternalFilterTest {
     @Test fun wickTraceNeverJumpsNinePixelsToTimerColumn() {
         val width = 40; val height = 100
         val pixels = IntArray(width * height) { 0xff141a22.toInt() }
-        for (y in 40..50) pixels[y * width + 10] = 0xff20d050.toInt()
+        for (y in 40..50) pixels[y * width + 10] = 0xff00ff00.toInt()
         for (y in 5..39) pixels[y * width + 19] = 0xffc4a75b.toInt()
         val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 40, 50, "hijau", 19, 0, 90)
         assertEquals(40, bounds.top)
@@ -35,8 +35,8 @@ class CandleDetectorInternalFilterTest {
     @Test fun wickTraceKeepsSameHueWickWithSmallGapsAndRejectsTimerHue() {
         val width = 30; val height = 80
         val pixels = IntArray(width * height) { 0xff141a22.toInt() }
-        for (y in 30..40) pixels[y * width + 10] = 0xff20d050.toInt()
-        for (y in 24..27) pixels[y * width + 10] = 0xff20d050.toInt()
+        for (y in 30..40) pixels[y * width + 10] = 0xff00ff00.toInt()
+        for (y in 24..27) pixels[y * width + 10] = 0xff00ff00.toInt()
         for (y in 10..20) pixels[y * width + 10] = 0xffc4a75b.toInt()
         val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 30, 40, "hijau", null, 0, 60)
         assertEquals(27, bounds.top)
