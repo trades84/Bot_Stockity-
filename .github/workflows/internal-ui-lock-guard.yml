@@ -1,0 +1,61 @@
+name: Internal UI Lock Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  enforce-internal-ui-lock:
+    name: Protect INTERNAL panel and dialogs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout pull request base and head
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject INTERNAL UI changes unless explicitly unlocked
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          protected_paths=(
+            "app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt"
+            "app/src/main/java/com/trades84/botstockity/InternalBrowserActivity.kt"
+            "app/src/main/java/com/trades84/botstockity/InternalScreenshotAccessibilityService.kt"
+          )
+
+          protected=0
+          changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          printf '%s\\n' "$changed"
+
+          while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            for protected_path in "${protected_paths[@]}"; do
+              if [[ "$path" == "$protected_path" ]]; then
+                echo "::notice::INTERNAL UI locked path changed: $path"
+                protected=1
+                break
+              fi
+            done
+          done <<< "$changed"
+
+          if [[ "$protected" -eq 1 && "$PR_TITLE" != *"[INTERNAL-UI-UNLOCKED]"* ]]; then
+            echo "::error::INTERNAL UI LOCK is active. Panel Mini, Full Screen, and dialog code cannot change without explicit user approval and [INTERNAL-UI-UNLOCKED] in the PR title."
+            exit 1
+          fi
+
+          if [[ "$protected" -eq 1 ]]; then
+            echo "INTERNAL UI unlock marker found. Human review must verify the exact approved UI scope."
+          else
+            echo "No protected INTERNAL UI files changed. INTERNAL UI LOCK remains active."
+          fi
