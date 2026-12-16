@@ -32,6 +32,7 @@ jobs:
             "app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt"
             "app/src/main/java/com/trades84/botstockity/InternalBrowserActivity.kt"
             "app/src/main/java/com/trades84/botstockity/InternalScreenshotAccessibilityService.kt"
+            "app/src/main/java/com/trades84/botstockity/InternalUiLock.kt"
           )
 
           protected=0
