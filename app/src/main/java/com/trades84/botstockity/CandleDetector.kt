@@ -136,8 +136,6 @@ object CandleDetector {
             "ROI source=${boundsSource}, bounds=${left},${top}-${right},${bottom}, bitmap=${width}x${height}, groups=${groups.size}")
         if (groups.size < 25) return failure(if (internalFiltering) "Candle kurang (${groups.size}), perkecil chart dengan tombol -" else "Data candle kurang: terdeteksi ${groups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
 
-        val circleDetection = if (internalFiltering) findCountdownCircleDetection(pixels, width, height, right) else CountdownCircleDetection(null, 0)
-        val timerCircleX = circleDetection.centerX
         val rejectedTimerXs = mutableListOf<Int>()
         val rejectedTimerGroups = mutableListOf<IntRange>()
         val timerRejectionReasons = mutableListOf<String>()
@@ -174,7 +172,14 @@ object CandleDetector {
         val groupTopBottom = groups.map { group ->
             val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
             (rows.minOrNull() ?: 0) to (rows.maxOrNull() ?: 0)
-        }
+        }        val timerLikeColumns = groups.indices.filter { i ->
+            val groupWidth = groups[i].last - groups[i].first + 1
+            val groupHeight = groupTopBottom[i].second - groupTopBottom[i].first + 1
+            groupWidth in 1..4 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f
+        }.map { i -> ((groups[i].first + groups[i].last) / 2f).roundToInt() }
+        val circleDetection = if (internalFiltering) findCountdownCircleDetectionNearColumns(pixels, width, height, timerLikeColumns)
+            else CountdownCircleDetection(null, 0)
+        val timerCircleX = circleDetection.centerX
         val bodyShapes = groups.map { groupBodyShape(it) }
         val bodyWidths = bodyShapes.map { it.first }
         val bodyRowCounts = bodyShapes.map { it.second }
@@ -345,6 +350,31 @@ object CandleDetector {
         return CountdownCircleDetection(if (bestScore >= 9) bestX * scale else null, bestScore)
     }
 
+    internal fun findCountdownCircleDetectionNearColumns(pixels: IntArray, width: Int, height: Int, candidateXs: List<Int>): CountdownCircleDetection {
+        if (width < 100 || height < 100 || pixels.size < width * height || candidateXs.isEmpty()) return CountdownCircleDetection(null, 0)
+        val angles = DoubleArray(32) { it * Math.PI / 16.0 }
+        val minRadius = max(10, (width * 0.025f).roundToInt())
+        val maxRadius = max(minRadius + 2, (width * 0.050f).roundToInt())
+        val minY = (height * 0.10f).roundToInt()
+        val maxY = (height * 0.30f).roundToInt().coerceAtMost(height - maxRadius - 1)
+        var bestX: Int? = null; var bestScore = 0
+        for (candidateX in candidateXs.distinct()) {
+            for (centerY in (minY + maxRadius)..maxY step 2) for (radius in minRadius..maxRadius step 2) {
+                var score = 0
+                for (angle in angles) {
+                    val x = candidateX + (radius * kotlin.math.cos(angle)).roundToInt()
+                    val y = centerY + (radius * kotlin.math.sin(angle)).roundToInt()
+                    if (x !in 0 until width || y !in 0 until height) continue
+                    val color = pixels[y * width + x]
+                    val high = maxOf(Color.red(color), Color.green(color), Color.blue(color))
+                    val low = minOf(Color.red(color), Color.green(color), Color.blue(color))
+                    if (high in 45..200 && high - low <= 45) score++
+                }
+                if (score > bestScore) { bestScore = score; bestX = candidateX }
+            }
+        }
+        return CountdownCircleDetection(if (bestScore >= 12) bestX else null, bestScore)
+    }
     internal fun findCountdownCircleCenterX(pixels: IntArray, width: Int, height: Int, maxX: Int): Int? =
         findCountdownCircleDetection(pixels, width, height, maxX).centerX
     // Row counts are measured across the candle body, not vertically along the wick.
