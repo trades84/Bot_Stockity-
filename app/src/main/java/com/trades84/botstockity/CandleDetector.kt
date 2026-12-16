@@ -265,7 +265,7 @@ object CandleDetector {
             val groupWidth = group.last - group.first + 1
             // Wick 1–2 kolom tidak boleh ikut dianggap body; body perlu dukungan lintas kolom.
             val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
-            val bodyMarkerWidthPx = bodyWidths[index]
+            val bodyMarkerWidthPx = bodyWidths[groups.indexOf(group)]
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
@@ -437,8 +437,14 @@ object CandleDetector {
             val high = max(red, max(green, blue))
             val low = min(red, min(green, blue))
             if (high < 40 || high == 0 || (high - low).toFloat() / high < 0.12f) return false
-            return if (direction == "hijau") green > red * 1.12f && green > blue * 1.05f
-                else red > green * 1.12f && red > blue * 1.05f
+            val greenWick = direction == "hijau" && green > red * 1.12f && green > blue * 1.05f
+            val redWick = direction != "hijau" && red > green * 1.12f && red > blue * 1.05f
+            // Some live Stockity candles render their wick in yellow/gold while the body
+            // remains green/red. Accept that hue only in the candle's own x-column band;
+            // countdown-ring detection remains neutral/low-saturation and cannot use it.
+            val yellowWick = red >= green * 0.88f && green > blue * 1.18f &&
+                red - blue >= 35 && green - blue >= 35
+            return greenWick || redWick || yellowWick
         }
         fun trace(startY: Int, step: Int): Pair<Int, Boolean> {
             var y = startY; var lastHit = startY - step; var gap = 0; var distance = 0; var found = false
