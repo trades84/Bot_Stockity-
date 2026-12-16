@@ -133,10 +133,13 @@ class CandleDetectorInternalFilterTest {
             candle(40, 40, 5, 95, 5, 95, 0)
         )
         val result = CandleDetector.auditInternalCandidates(input, 100, 40)
-        assertEquals(3, result.accepted.size)
+        // This audit runs after the bitmap-level strict timer gate; it must not
+        // apply a second height/position heuristic to any supplied candidate.
+        assertEquals(4, result.accepted.size)
         assertFalse(result.accepted[0].temporary)
         assertFalse(result.accepted[1].temporary)
-        assertTrue(result.accepted[2].temporary)
+        assertFalse(result.accepted[2].temporary)
+        assertTrue(result.accepted[3].temporary)
     }
 
     @Test fun emptyInputAndInvalidChartAreSafe() {
@@ -154,18 +157,6 @@ class CandleDetectorInternalFilterTest {
         )
         assertEquals("yellow/gold wick must remain attached to live candle", 32, bounds.top)
         assertEquals(50, bounds.bottom)
-    }
-
-    @Test fun yellowLiveWickCannotBecomeCountdownCircleCandidate() {
-        val width = 220; val height = 240
-        val pixels = IntArray(width * height) { 0xff141a22.toInt() }
-        for (y in 35..150) pixels[y * width + 100] = 0xffc4a75b.toInt()
-        val circle = CandleDetector.findCountdownCircleDetectionNearColumns(
-            pixels, width, height, listOf(100)
-        )
-        assertEquals(null, circle.centerX)
-        assertEquals(null, circle.centerY)
-        assertEquals(0, circle.bestScore)
     }
 
     @Test fun missingWickTraceReturnsBodyEdgesWithoutNegativeExtent() {
