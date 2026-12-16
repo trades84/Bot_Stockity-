@@ -16,6 +16,7 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/internal-webview-pr-build.yml"
+      - ".github/workflows/internal-candle-debug.yml"
   workflow_dispatch:
 
 permissions:
