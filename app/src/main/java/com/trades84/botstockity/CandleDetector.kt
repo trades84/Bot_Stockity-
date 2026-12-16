@@ -214,7 +214,8 @@ object CandleDetector {
                 clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
             )
         }
-        val acceptedCandles = if (internalFiltering) filterInternalCandidates(candles, roiHeight) else candles
+        val filterAudit = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
+        val acceptedCandles = filterAudit.accepted
         val liveCandles = acceptedCandles.mapIndexed { index, candle -> candle.copy(temporary = index == acceptedCandles.lastIndex) }
         val wickCount = liveCandles.count { it.topY < it.bodyTopY || it.bottomY > it.bodyBottomY }
         return CandleDetectionResult(
