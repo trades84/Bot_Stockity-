@@ -179,7 +179,7 @@ object CandleDetector {
             groupWidth in 1..4 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f
         }.map { i -> ((groups[i].first + groups[i].last) / 2f).roundToInt() }
         val circleDetection = if (internalFiltering) findCountdownCircleDetectionNearColumns(pixels, width, height, timerLikeColumns)
-            else CountdownCircleDetection(null, 0)
+            else CountdownCircleDetection(null, null, 0, 0)
         val timerCircleX = circleDetection.centerX
         val bodyShapes = groups.map { groupBodyShape(it) }
         val bodyWidths = bodyShapes.map { it.first }
@@ -197,10 +197,15 @@ object CandleDetector {
             val verticalCoverage = heightPx.toFloat() / roiHeight.coerceAtLeast(1)
             val hasBodyMarker = isHorizontalBodyShape(bodyWidths[index], bodyRowCounts[index], roiHeight)
             val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
-            val reason = internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
-                center, timerCircleX, rightOfPriceAnchor, priceLineBodyWidths[index])
+            val inCountdownMask = isInsideCountdownMask(center, top + topRow, top + bottomRow, timerCircleX, circleDetection.centerY, circleDetection.radius, 5)
+            val aboveChartTop = topRow < 0
+            val reason = when {
+                inCountdownMask || aboveChartTop -> "COUNTDOWN"
+                else -> internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
+                    center, timerCircleX, rightOfPriceAnchor, priceLineBodyWidths[index])
+            }
             val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
-            if (nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f)) {
+            if (inCountdownMask || nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f)) {
                 timerCandidateDetails.add("x=${center.roundToInt()} h=$heightPx w=$widthPx ${reason ?: "lolos"}")
             }
             if (reason != null) {
@@ -307,16 +312,16 @@ object CandleDetector {
             rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
                 val rejectedInfo = timerCandidateDetails.joinToString(";").ifBlank { "tidak terdeteksi" }
-                append("Cincin x=${timerCircleX ?: "tidak ditemukan"} skor ${circleDetection.bestScore}/32")
+                append("Cincin x=${timerCircleX ?: "tidak ditemukan"} y=${circleDetection.centerY ?: "n/a"} r=${circleDetection.radius} skor ${circleDetection.bestScore}/32")
                 append(" • Timer $rejectedInfo")
-                append(" • Harga y=${priceLineY ?: "tidak ditemukan"} anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
+
             } else "",
             rejectedCandidates = filterAudit.rejected
         )
     }
 
 
-    internal data class CountdownCircleDetection(val centerX: Int?, val bestScore: Int)
+    internal data class CountdownCircleDetection(val centerX: Int?, val centerY: Int? = null, val radius: Int = 0, val bestScore: Int)
 
     // Countdown ring finder returns its measured score so a miss is diagnosable.
     internal fun findCountdownCircleDetection(pixels: IntArray, width: Int, height: Int, maxX: Int): CountdownCircleDetection {
@@ -358,7 +363,7 @@ object CandleDetector {
         val maxRadius = max(minRadius + 2, (width * 0.050f).roundToInt())
         val minY = (height * 0.10f).roundToInt()
         val maxY = (height * 0.30f).roundToInt().coerceAtMost(height - maxRadius - 1)
-        var bestX: Int? = null; var bestScore = 0
+        var bestX: Int? = null; var bestY: Int? = null; var bestRadius = 0; var bestScore = 0
         for (candidateX in candidateXs.distinct()) {
             for (centerY in (minY + maxRadius)..maxY step 2) for (radius in minRadius..maxRadius step 2) {
                 var score = 0
@@ -371,13 +376,61 @@ object CandleDetector {
                     val low = minOf(Color.red(color), Color.green(color), Color.blue(color))
                     if (high in 45..200 && high - low <= 45) score++
                 }
-                if (score > bestScore) { bestScore = score; bestX = candidateX }
+                if (score > bestScore) { bestScore = score; bestX = candidateX; bestY = centerY; bestRadius = radius }
             }
         }
-        return CountdownCircleDetection(if (bestScore >= 12) bestX else null, bestScore)
+        return CountdownCircleDetection(if (bestScore >= 12) bestX else null, if (bestScore >= 12) bestY else null, bestRadius, bestScore)
     }
     internal fun findCountdownCircleCenterX(pixels: IntArray, width: Int, height: Int, maxX: Int): Int? =
         findCountdownCircleDetection(pixels, width, height, maxX).centerX
+    internal fun isInsideCountdownMask(candidateCenterX: Float, candidateTopY: Int, candidateBottomY: Int,
+        circleCenterX: Int?, circleCenterY: Int?, circleRadius: Int, margin: Int): Boolean {
+        if (circleCenterX == null || circleCenterY == null || circleRadius <= 0) return false
+        val radius = circleRadius + margin
+        val dx = candidateCenterX - circleCenterX
+        val closestY = candidateTopY.coerceAtMost(candidateBottomY).coerceIn(circleCenterY - radius, circleCenterY + radius)
+        val dy = closestY - circleCenterY
+        return dx * dx + dy * dy <= radius * radius ||
+            (abs(dx) <= radius && candidateTopY <= circleCenterY + radius && candidateBottomY >= circleCenterY - radius)
+    }
+
+    internal data class WickBounds(val top: Int, val bottom: Int, val clippedTop: Boolean, val clippedBottom: Boolean)
+
+    // Trace only the candle's own x column (±1 px), preserving its hue family and allowing gaps up to 3 px.
+    internal fun traceCandleWick(
+        pixels: IntArray, width: Int, height: Int, centerX: Float, bodyTop: Int, bodyBottom: Int,
+        direction: String, timerCenterX: Int?, timerHalfWidth: Int, maxRange: Int
+    ): WickBounds {
+        if (width <= 0 || height <= 0 || pixels.size < width * height) return WickBounds(bodyTop, bodyBottom, false, false)
+        val cx = centerX.roundToInt()
+        fun candleColor(x: Int, y: Int): Boolean {
+            if (x !in 0 until width || y !in 0 until height) return false
+            if (timerCenterX != null && abs(x - timerCenterX) <= timerHalfWidth + 2) return false
+            val color = pixels[y * width + x]
+            val hsv = FloatArray(3); Color.colorToHSV(color, hsv)
+            if (hsv[1] < 0.12f || hsv[2] < 0.16f) return false
+            return if (direction == "hijau") hsv[0] in 75f..165f else hsv[0] <= 22f || hsv[0] >= 338f
+        }
+        fun trace(startY: Int, step: Int): Pair<Int, Boolean> {
+            var y = startY; var lastHit = startY; var gap = 0; var distance = 0
+            while (y in 0 until height && distance < maxRange) {
+                var hit = false
+                for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
+                if (hit) { lastHit = y; gap = 0 } else {
+                    gap++
+                    if (gap > 3) return lastHit to false
+                }
+                y += step; distance++
+            }
+            return lastHit to (distance >= maxRange)
+        }
+        val upper = trace(bodyTop - 1, -1)
+        val lower = trace(bodyBottom + 1, 1)
+        return WickBounds(upper.first, lower.first, upper.second, lower.second)
+    }
+
+    internal fun boundedWickRange(maxSideRange: Int, medianRange: Float): Int =
+        min(maxSideRange.coerceAtLeast(0), max(1, (medianRange * 4f).roundToInt()))
     // Row counts are measured across the candle body, not vertically along the wick.
     internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
 
