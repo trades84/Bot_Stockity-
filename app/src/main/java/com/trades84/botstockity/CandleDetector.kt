@@ -206,9 +206,7 @@ object CandleDetector {
             val inCountdownMask = isInsideCountdownMask(center, top + topRow, top + bottomRow, timerCircleX, circleDetection.centerY, circleDetection.radius, 5)
             val aboveChartTop = topRow < 0
             val timerHalfWidth = timerLineWidth / 2f
-            val alignedWithTimer = timerLineX != null &&
-                abs(center - timerLineX) <= timerHalfWidth + 2f &&
-                widthPx <= timerLineWidth + 2
+            val alignedWithTimer = isConfirmedTimerStrokeCandidate(center, widthPx, timerLineX, timerLineWidth)
             val reason = when {
                 inCountdownMask || aboveChartTop -> "COUNTDOWN"
                 alignedWithTimer -> "TIMER"
@@ -482,6 +480,12 @@ object CandleDetector {
     // Row counts are measured across the candle body, not vertically along the wick.
     internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
 
+    internal fun isConfirmedTimerStrokeCandidate(candidateCenterX: Float, candidateWidthPx: Int, timerCenterX: Int?, timerWidthPx: Int): Boolean {
+        if (timerCenterX == null || timerWidthPx <= 0 || candidateWidthPx <= 0) return false
+        return abs(candidateCenterX - timerCenterX) <= timerWidthPx / 2f + 2f &&
+            candidateWidthPx <= timerWidthPx + 2
+    }
+
     internal fun internalTimerRejectionReason(
         widthPx: Int, heightPx: Int, chartHeight: Int, maxBodyRun: Int, bodyRows: Int,
         candidateCenterX: Float, countdownCenterX: Int?, rightOfPriceAnchor: Boolean, priceLineBodyRun: Int
@@ -532,12 +536,9 @@ object CandleDetector {
             val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
             val bodyHeight = (abs(candle.bodyBottomY - candle.bodyTopY) + 1).coerceAtLeast(1)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
-            val reason = internalTimerRejectionReason(width, rangeHeight, chartHeight, candle.bodyMarkerWidthPx,
-                bodyHeight, candle.centerX, countdownCenterX, false, 0)
-            if (reason == null) accepted.add(candle) else {
-                rejected.add(candle)
-                reasons["TIMER"] = (reasons["TIMER"] ?: 0) + 1
-            }
+            // Candidate-level timer rejection is performed against a measured full-height
+            // timer stroke before candle construction. Never reject a candle by height alone here.
+            accepted.add(candle)
         }
         return InternalFilterAudit(accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) }, rejected, reasons)
     }
