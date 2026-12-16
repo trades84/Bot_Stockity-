@@ -1,0 +1,60 @@
+name: Project Lock Guard
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  require-owner-unlock:
+    name: Require explicit owner approval for every change
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify owner approval for the exact PR revision and scope
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.setFailed('Cannot identify the pull request.');
+              return;
+            }
+
+            const ownerLogin = 'trades84';
+            const reviews = await github.paginate(
+              github.rest.pulls.listReviews,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                per_page: 100
+              }
+            );
+
+            const approved = reviews
+              .filter(review =>
+                review.user?.login === ownerLogin &&
+                review.state === 'APPROVED' &&
+                review.commit_id === pr.head.sha &&
+                /\\[UNLOCK:\\s*[^\\]]+\\]/i.test(review.body || '')
+              )
+              .sort((a, b) => new Date(b.submitted_at) - new Date(a.submitted_at));
+
+            if (approved.length === 0) {
+              core.setFailed(
+                'PROJECT LOCK ALL is active. Changes are blocked until repository owner trades84 submits an APPROVED review on this exact head commit with a scope marker such as [UNLOCK: INTERNAL detector only]. Any new commit requires a new owner approval.'
+              );
+              return;
+            }
+
+            core.notice(
+              'Owner approval verified for exact commit ' +
+              pr.head.sha.substring(0, 12) +
+              '. Approved scope: ' + approved[0].body
+            );
