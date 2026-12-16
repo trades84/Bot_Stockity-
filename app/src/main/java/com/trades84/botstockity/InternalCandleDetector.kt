@@ -14,14 +14,26 @@ internal fun isValidCandleCandidateGeometry(
     groupWidth: Int,
     verticalSpan: Int,
     roiHeight: Int,
-    bodyRows: Int
+    bodyRows: Int,
+    minimumWidth: Int = 3
 ): Boolean {
-    if (groupWidth < 3 || verticalSpan <= 0 || roiHeight <= 0 || bodyRows < 2) return false
-    val tallThinLine = groupWidth <= 6 && verticalSpan >= (roiHeight * 0.55f).roundToInt()
-    return !tallThinLine
+    if (groupWidth < minimumWidth || verticalSpan <= 0 || roiHeight <= 0 || bodyRows < 2) return false
+    return verticalSpan <= (roiHeight * 0.60f).roundToInt()
 }
 
+internal fun isTimerLineCandidate(groupWidth: Int, verticalSpan: Int, roiHeight: Int): Boolean =
+    groupWidth in 1..3 && roiHeight > 0 && verticalSpan > (roiHeight * 0.70f).roundToInt()
+
+internal fun isCandleRangeReasonable(verticalSpan: Int, roiHeight: Int, medianRange: Int): Boolean =
+    verticalSpan > 0 && roiHeight > 0 && medianRange > 0 &&
+        verticalSpan <= (roiHeight * 0.60f).roundToInt() &&
+        verticalSpan <= medianRange * 4
+
 object InternalCandleDetector {
+    @Volatile private var lastCandidateDiagnostics =
+        "Kandidat ditolak: tanpa badan 0 • terlalu tinggi 0 • garis timer 0"
+
+    fun diagnosticsSummary(): String = lastCandidateDiagnostics
     fun detect(source: Bitmap, buyTimer: String, chartTopInput: Int? = null, chartBottomInput: Int? = null, boundsSource: String = "proporsi", candlePeriodSeconds: Int = 60, phoneCandleAgeSeconds: Int? = null): CandleDetectionResult {
         val width = source.width
         val height = source.height
@@ -98,13 +110,68 @@ object InternalCandleDetector {
             cx++
         }
 
-        // Timer Stockity dapat berupa garis vertikal merah/hijau yang ikut lolos
-        // klasifikasi warna. Candle asli harus memiliki body dengan dukungan
-        // beberapa kolom; garis timer yang tipis dan memanjang bukan candle.
-        val groups = rawGroups.filter { group ->
-            val groupWidth = group.last - group.first + 1
-            if (groupWidth < 3) return@filter false
+        // Deteksi garis timer berbasis kolom piksel, bukan warna tertentu.
+        // Kolom tipis yang berbeda nyata dari tetangga dan memanjang >70% ROI
+        // ditandai sebagai timer; area teks vertikal/lingkaran di sekitarnya
+        // ikut dikeluarkan dari pemindaian candle.
+        val timerMask = BooleanArray(roiWidth)
+        val timerCenters = mutableListOf<Int>()
+        for (x in 0 until roiWidth) {
+            var linePixels = 0
+            for (row in 0 until roiHeight) {
+                val y = top + row
+                val pixel = pixels[y * width + x]
+                val leftPixel = pixels[y * width + (x - 1).coerceAtLeast(0)]
+                val rightPixel = pixels[y * width + (x + 1).coerceAtMost(width - 1)]
+                val r = Color.red(pixel); val g = Color.green(pixel); val b = Color.blue(pixel)
+                val nr = (Color.red(leftPixel) + Color.red(rightPixel)) / 2
+                val ng = (Color.green(leftPixel) + Color.green(rightPixel)) / 2
+                val nb = (Color.blue(leftPixel) + Color.blue(rightPixel)) / 2
+                val localContrast = max(abs(r - nr), max(abs(g - ng), abs(b - nb)))
+                Color.colorToHSV(pixel, hsv)
+                val visibleLinePixel = (hsv[1] >= 0.12f && hsv[2] >= 0.14f) || localContrast >= 38
+                if (visibleLinePixel) linePixels++
+            }
+            if (linePixels > roiHeight * 0.70f) timerCenters.add(x)
+        }
+        // Gabungkan kolom timer yang berdekatan, lalu abaikan beberapa piksel
+        // di kedua sisi. Area countdown dan teks vertikal berada di sekitar
+        // garis yang sama sehingga tidak dapat menjadi kandidat candle.
+        timerCenters.forEach { center ->
+            // Garis timer dan teks vertikal di sisinya dikeluarkan sepanjang chart.
+            for (x in (center - 8).coerceAtLeast(0)..(center + 8).coerceAtMost(roiWidth - 1)) {
+                timerMask[x] = true
+            }
+            // Lingkaran countdown berada di atas garis: hapus hanya area atas
+            // di sekitar garis, bukan candle yang berada di bawahnya.
+            val overlayRows = (roiHeight * 0.18f).roundToInt().coerceAtMost(roiHeight)
+            for (x in (center - 28).coerceAtLeast(0)..(center + 28).coerceAtMost(roiWidth - 1)) {
+                for (row in 0 until overlayRows) {
+                    greenByColumn[x][row] = 0
+                    redByColumn[x][row] = 0
+                }
+            }
+        }
+        // Hitung ulang jumlah warna per kolom setelah area countdown dibuang.
+        for (x in 0 until roiWidth) {
+            greenColumns[x] = 0
+            redColumns[x] = 0
+            for (row in 0 until roiHeight) {
+                greenColumns[x] += greenByColumn[x][row]
+                redColumns[x] += redByColumn[x][row]
+            }
+        }
 
+        data class CandidateGeometry(
+            val group: IntRange,
+            val width: Int,
+            val span: Int,
+            val bodyRows: Int,
+            val hasBody: Boolean,
+            val timerLine: Boolean
+        )
+        val preliminary = rawGroups.map { group ->
+            val groupWidth = group.last - group.first + 1
             val rowCounts = IntArray(roiHeight)
             for (column in group) {
                 for (row in 0 until roiHeight) {
@@ -113,20 +180,43 @@ object InternalCandleDetector {
             }
             val topRow = rowCounts.indexOfFirst { it > 0 }
             val bottomRow = rowCounts.indexOfLast { it > 0 }
-            if (topRow < 0 || bottomRow < topRow) return@filter false
-
-            val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
+            val span = if (topRow >= 0 && bottomRow >= topRow) bottomRow - topRow + 1 else 0
+            val bodyThreshold = max(2, ceil(groupWidth * 0.55).toInt())
             val bodyRows = rowCounts.count { it >= bodyThreshold }
-            val verticalSpan = bottomRow - topRow + 1
-            val tallThinLine = groupWidth <= 6 &&
-                verticalSpan >= (roiHeight * 0.55f).roundToInt()
-
-            isValidCandleCandidateGeometry(groupWidth, verticalSpan, roiHeight, bodyRows) &&
-                !tallThinLine
+            val maxBodySupport = rowCounts.maxOrNull() ?: 0
+            val hasBody = groupWidth >= 3 && bodyRows >= 2 &&
+                maxBodySupport >= bodyThreshold
+            val intersectsTimer = group.any { timerMask[it] }
+            CandidateGeometry(group, groupWidth, span, bodyRows, hasBody,
+                intersectsTimer || isTimerLineCandidate(groupWidth, span, roiHeight))
         }
-        val rejectedGroups = rawGroups.size - groups.size
+        val widthSamples = preliminary.filter { it.hasBody && !it.timerLine }.map { it.width }.sorted()
+        val medianBodyWidth = widthSamples.getOrNull(widthSamples.size / 2) ?: 3
+        val minimumBodyWidth = max(3, ceil(medianBodyWidth * 0.55).toInt())
+        val rangeSamples = preliminary.filter {
+            it.hasBody && !it.timerLine && it.width >= minimumBodyWidth &&
+                it.span <= (roiHeight * 0.60f).roundToInt()
+        }.map { it.span }.sorted()
+        val medianRange = rangeSamples.getOrNull(rangeSamples.size / 2) ?: 1
+
+        var rejectedNoBody = 0
+        var rejectedTooTall = 0
+        var rejectedTimer = 0
+        val groups = preliminary.filter { candidate ->
+            val accepted = when {
+                candidate.timerLine -> { rejectedTimer++; false }
+                !candidate.hasBody || candidate.width < minimumBodyWidth -> { rejectedNoBody++; false }
+                !isCandleRangeReasonable(candidate.span, roiHeight, medianRange) -> { rejectedTooTall++; false }
+                else -> true
+            }
+            accepted
+        }.map { it.group }
+        lastCandidateDiagnostics =
+            "Kandidat ditolak: tanpa badan $rejectedNoBody • terlalu tinggi $rejectedTooTall • garis timer $rejectedTimer"
         android.util.Log.i("CandleDetector",
-            "CANDIDATE_FILTER | raw=${rawGroups.size}, valid=${groups.size}, rejected=$rejectedGroups (thin/timer/no-body)")
+            "CANDIDATE_FILTER | raw=${rawGroups.size}, valid=${groups.size}, " +
+                "noBody=$rejectedNoBody, tooTall=$rejectedTooTall, timerLine=$rejectedTimer, " +
+                "medianWidth=$medianBodyWidth, medianRange=$medianRange, timerColumns=${timerCenters.size}")
         // Node aksesibilitas dan screenshot dapat memakai origin/inset layar berbeda.
         // Jika ROI node menghasilkan kurang dari minimum, ulangi sekali memakai fallback
         // proporsional pada bitmap penuh agar salah skala node tidak mengosongkan deteksi.
