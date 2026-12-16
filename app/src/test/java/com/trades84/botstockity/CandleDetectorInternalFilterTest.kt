@@ -45,9 +45,9 @@ class CandleDetectorInternalFilterTest {
         assertEquals(40, bounds.bottom)
     }
 
-    @Test fun wickRangeIsLimitedToFourTimesMedianCandleRange() {
-        assertEquals(40, CandleDetector.boundedWickRange(100, 10f))
-        assertEquals(20, CandleDetector.boundedWickRange(20, 10f))
+    @Test fun wickRangeIsLimitedToOneAndAHalfTimesMedianCandleRange() {
+        assertEquals(15, CandleDetector.boundedWickRange(100, 10f))
+        assertEquals(15, CandleDetector.boundedWickRange(20, 10f))
     }
     @Test fun syntheticPriceTagFindsHorizontalCurrentPriceRowAtRightEdge() {
         val width = 100; val height = 80
