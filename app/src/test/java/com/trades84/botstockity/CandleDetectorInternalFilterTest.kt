@@ -19,6 +19,9 @@ class CandleDetectorInternalFilterTest {
         assertFalse(CandleDetector.isInsideCountdownMask(82f, 48, 55, 100, 50, 12, 5))
         assertFalse(CandleDetector.isInsideCountdownMask(130f, 48, 55, 100, 50, 12, 5))
         assertFalse(CandleDetector.isInsideCountdownMask(100f, 80, 90, 100, 50, 12, 5))
+        // A real candle whose top edge touches the countdown ring must remain valid
+        // when the rest of its body/wick extends well into the chart.
+        assertFalse(CandleDetector.isInsideCountdownMask(100f, 48, 90, 100, 50, 12, 5))
         assertFalse(CandleDetector.isInsideCountdownMask(100f, 40, 48, null, null, 0, 5))
     }
 
