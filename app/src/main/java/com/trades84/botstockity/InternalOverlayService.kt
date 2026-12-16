@@ -723,12 +723,12 @@ class InternalOverlayService : Service() {
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
                                 applyStage5A(lastAnalysis!!)
                                 if (detection.candles.size < 25) {
-                                    val count = Regex("Candle kurang \\(\\d+\\)").find(detection.error.orEmpty())?.value
-                                        ?.filter { it.isDigit() }?.toIntOrNull() ?: detection.candles.size
-                                    val shortage = "Candle kurang ($count), perkecil chart dengan tombol -"
+                                    val count = Regex("Candle\\s+(\\d+)").find(detection.error.orEmpty())
+                                        ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: detection.candles.size
+                                    val shortage = "Candle $count/25 (butuh 25), perkecil chart dengan tombol -"
                                     listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").forEach { name ->
                                         factorValueViews[name]?.text = shortage
-                                        factorLabelViews[name]?.text = "Belum dipindai"
+                                        factorLabelViews[name]?.text = shortage
                                         factorLabelViews[name]?.setTextColor(MUTED)
                                         factorProgressViews[name]?.setSplit(0f, 0f)
                                         factorDetails[name] = shortage
