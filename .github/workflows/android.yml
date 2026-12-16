@@ -40,8 +40,8 @@ jobs:
             CODE="${VERSION##*.}"
           else
             # Continue above the last published APK (v0.1.460 / versionCode 460).
-            VERSION="0.1.461"
-            CODE="461"
+            VERSION="0.1.462"
+            CODE="462"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
