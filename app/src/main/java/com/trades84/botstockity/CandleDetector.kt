@@ -509,7 +509,7 @@ object CandleDetector {
         bitmapEdgeHit || (!internalFiltering && chartRoiEdgeHit)
 
     internal fun boundedWickRange(maxSideRange: Int, medianRange: Float): Int =
-        min(maxSideRange.coerceAtLeast(0), max(1, (medianRange * 4f).roundToInt()))
+        min(maxSideRange.coerceAtLeast(0), max(1, (medianRange * 1.5f).roundToInt()))
     // Row counts are measured across the candle body, not vertically along the wick.
     internal fun hasHorizontalBodyMarker(rowWidths: IntArray): Boolean = rowWidths.any { it >= 3 }
 
