@@ -19,7 +19,8 @@ data class DetectedCandle(
     val clippedTop: Boolean = false, val clippedBottom: Boolean = false,
     val topYPrecise: Double = Double.NaN, val bottomYPrecise: Double = Double.NaN,
     val bodyTopYPrecise: Double = Double.NaN, val bodyBottomYPrecise: Double = Double.NaN,
-    val openYPrecise: Double = Double.NaN, val closeYPrecise: Double = Double.NaN
+    val openYPrecise: Double = Double.NaN, val closeYPrecise: Double = Double.NaN,
+    val bodyMarkerWidthPx: Int = 0
 )
 
 data class CandleDetectionResult(
@@ -187,6 +188,7 @@ object CandleDetector {
             val groupWidth = group.last - group.first + 1
             // Wick 1–2 kolom tidak boleh ikut dianggap body; body perlu dukungan lintas kolom.
             val bodyThreshold = max(2, ceil(groupWidth * 0.50).toInt())
+            val bodyMarkerWidthPx = rowCounts.maxOrNull() ?: 0
             val bodyRows = rowCounts.indices.filter { rowCounts[it] >= bodyThreshold }
             val bodyTop = bodyRows.firstOrNull() ?: topRow
             val bodyBottom = bodyRows.lastOrNull() ?: bottomRow
@@ -210,7 +212,8 @@ object CandleDetector {
                 openYPrecise = if (isGreen) top + bodyBottom + 0.5 else top + bodyTop - 0.5,
                 closeYPrecise = if (isGreen) top + bodyTop - 0.5 else top + bodyBottom + 0.5,
                 confidence = (0.55f * purity + 0.45f * widthScore).coerceIn(0f, 1f),
-                clipped = group.first == left, temporary = index == groups.lastIndex,
+                clipped = group.first == left, temporary = index == candidateGroups.lastIndex,
+                bodyMarkerWidthPx = bodyMarkerWidthPx,
                 clippedTop = topRow == 0, clippedBottom = bottomRow == roiHeight - 1
             )
         }
@@ -291,40 +294,27 @@ object CandleDetector {
         val reasonCounts: Map<String, Int>
     )
 
-    // Keep the v0.1.466 acceptance rules intact while exposing the exact rejection cause.
+    // INTERNAL rejects only a thin, body-less timer stroke. Candle height and
+    // vertical body height are never rejection criteria (doji/long-wick candles stay).
     internal fun auditInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): InternalFilterAudit {
         if (candidates.isEmpty() || chartHeight <= 0) return InternalFilterAudit(emptyList(), emptyList(), emptyMap())
-        val bodyHeights = candidates.map { (abs(it.bodyBottomY - it.bodyTopY) + 1).toFloat() }.sorted()
-        val medianBody = bodyHeights[bodyHeights.size / 2].coerceAtLeast(1f)
         val accepted = mutableListOf<DetectedCandle>()
         val rejected = mutableListOf<DetectedCandle>()
         val reasons = linkedMapOf<String, Int>()
         candidates.forEach { candle ->
             val rangeHeight = (candle.bottomY - candle.topY + 1).coerceAtLeast(1)
-            val bodyHeight = (candle.bodyBottomY - candle.bodyTopY + 1).coerceAtLeast(0)
             val width = (candle.rightX - candle.leftX + 1).coerceAtLeast(1)
             val coverage = rangeHeight.toFloat() / chartHeight.coerceAtLeast(1)
-            val nearCountdown = countdownCenterX != null && abs(candle.centerX - countdownCenterX) <= 2f
-            val timerStroke = nearCountdown || (width <= 3 && coverage >= 0.50f)
-            val hasBody = bodyHeight >= max(2, (medianBody * 0.50f).roundToInt())
-            val tooTall = rangeHeight > chartHeight * 0.60f || rangeHeight > medianBody * 4f
-            val reason = when {
-                timerStroke -> "TIMER"
-                tooTall -> "TINGGI"
-                !hasBody -> "BADAN"
-                else -> null
-            }
-            if (reason == null) accepted.add(candle) else {
+            val hasBodyMarker = candle.bodyMarkerWidthPx >= 3
+            val nearCountdown = countdownCenterX != null && abs(candle.centerX - countdownCenterX) <= 3f
+            val timerStroke = width in 1..3 && !hasBodyMarker && (nearCountdown || coverage > 0.50f)
+            if (timerStroke) {
                 rejected.add(candle)
-                reasons[reason] = (reasons[reason] ?: 0) + 1
-            }
+                reasons["TIMER"] = (reasons["TIMER"] ?: 0) + 1
+            } else accepted.add(candle)
         }
-        return InternalFilterAudit(
-            accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) },
-            rejected, reasons
-        )
+        return InternalFilterAudit(accepted.mapIndexed { index, candle -> candle.copy(temporary = index == accepted.lastIndex) }, rejected, reasons)
     }
-
     internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): List<DetectedCandle> =
         auditInternalCandidates(candidates, chartHeight, countdownCenterX).accepted
 
