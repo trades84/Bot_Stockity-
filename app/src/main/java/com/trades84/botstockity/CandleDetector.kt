@@ -208,8 +208,8 @@ object CandleDetector {
             val timerHalfWidth = timerLineWidth / 2f
             val alignedWithTimer = isConfirmedTimerStrokeCandidate(center, widthPx, timerLineX, timerLineWidth)
             val reason = when {
-                inCountdownMask || aboveChartTop -> "COUNTDOWN"
                 alignedWithTimer -> "TIMER"
+                inCountdownMask || aboveChartTop -> "COUNTDOWN"
                 else -> null
             }
             if (inCountdownMask || alignedWithTimer || (widthPx in 1..6 && heightPx.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f)) {
