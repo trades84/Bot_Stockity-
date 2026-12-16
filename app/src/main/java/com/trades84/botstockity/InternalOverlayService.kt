@@ -467,14 +467,14 @@ class InternalOverlayService : Service() {
             val captureCard = card("HASIL TANGKAPAN").apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.TOP
-                minimumHeight = dp(84)
+                minimumHeight = dp(104)
                 val captureContent = LinearLayout(this@InternalOverlayService).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     captureStatusView = text(captureResultText, 10, if (captureResultText.startsWith("OK")) GREEN else MUTED).apply {
                         gravity = Gravity.CENTER_VERTICAL
-                        maxLines = 2
-                        minHeight = dp(38)
+                        maxLines = 4
+                        minHeight = dp(58)
                         includeFontPadding = false
                     }
                     addView(captureStatusView, LinearLayout.LayoutParams(0, -1, 1f))
@@ -722,6 +722,20 @@ class InternalOverlayService : Service() {
                                 totalFilterScans++
                                 filterScanCounts[lastAnalysis!!.filterReason] = (filterScanCounts[lastAnalysis!!.filterReason] ?: 0) + 1
                                 applyStage5A(lastAnalysis!!)
+                                if (detection.candles.size < 25) {
+                                    val count = Regex("Candle kurang \\(\\d+\\)").find(detection.error.orEmpty())?.value
+                                        ?.filter { it.isDigit() }?.toIntOrNull() ?: detection.candles.size
+                                    val shortage = "Candle kurang ($count), perkecil chart dengan tombol -"
+                                    listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").forEach { name ->
+                                        factorValueViews[name]?.text = shortage
+                                        factorLabelViews[name]?.text = "Belum dipindai"
+                                        factorLabelViews[name]?.setTextColor(MUTED)
+                                        factorProgressViews[name]?.setSplit(0f, 0f)
+                                        factorDetails[name] = shortage
+                                    }
+                                    marketFilterViews["status"]?.text = "WAIT: data kurang"
+                                    marketFilterViews["candle"]?.text = shortage
+                                }
                                 totalFactorScans++
                                 listOf("Trend" to lastAnalysis!!.trend, "Momentum" to lastAnalysis!!.momentum,
                                     "Price Action" to lastAnalysis!!.priceAction, "Support / Resistance" to lastAnalysis!!.supportResistance)
