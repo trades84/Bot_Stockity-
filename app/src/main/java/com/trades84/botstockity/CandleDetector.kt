@@ -138,19 +138,19 @@ object CandleDetector {
         val timerCircleX = if (internalFiltering) findCountdownCircleCenterX(pixels, width, height, right) else null
         val rejectedTimerXs = mutableListOf<Int>()
         val rejectedTimerGroups = mutableListOf<IntRange>()
-        fun groupHasBodyMarker(group: IntRange): Boolean {
+        fun groupRowCounts(group: IntRange): IntArray {
             val rowCounts = IntArray(roiHeight)
             for (column in group) for (row in 0 until roiHeight) rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
-            return (rowCounts.maxOrNull() ?: 0) >= 3
+            return rowCounts
         }
         val candidateGroups = if (internalFiltering) groups.filter { group ->
             val center = (group.first + group.last) / 2f
             val widthPx = group.last - group.first + 1
-            val hasBodyMarker = groupHasBodyMarker(group)
-            val columnCoverage = group.sumOf { greenColumns[it] + redColumns[it] }.toFloat() /
-                (widthPx * roiHeight).coerceAtLeast(1)
+            val rowCounts = groupRowCounts(group)
+            val hasBodyMarker = (rowCounts.maxOrNull() ?: 0) >= 3
+            val verticalCoverage = rowCounts.count { it > 0 }.toFloat() / roiHeight.coerceAtLeast(1)
             val timerStroke = widthPx in 1..3 && !hasBodyMarker &&
-                ((timerCircleX != null && abs(center - timerCircleX) <= 3f) || columnCoverage > 0.50f)
+                ((timerCircleX != null && abs(center - timerCircleX) <= 3f) || verticalCoverage > 0.50f)
             if (timerStroke) { rejectedTimerXs.add(center.roundToInt()); rejectedTimerGroups.add(group); false } else true
         } else groups
         if (candidateGroups.size < 25) return failure("Candle kurang (${candidateGroups.size}), perkecil chart dengan tombol -")
