@@ -2171,10 +2171,18 @@ class InternalOverlayService : Service() {
         val value = factorValueViews[name] ?: return
         val label = factorLabelViews[name]
         if (reading == null) {
-            value.text = "BUY -- | SELL --"; label?.text = "Belum dipindai"
+            val count = result?.candleCount ?: 0
+            val reason = when {
+                result == null -> "Tidak ada hasil SCAN"
+                count < 25 -> "Candle $count/25 (butuh 25)"
+                result.temporaryDecision == "tidak ada candle sementara" -> "Tidak ada candle live"
+                else -> "Tidak dihitung: ${result.filterReason}"
+            }
+            value.text = reason
+            label?.text = reason
             label?.setTextColor(MUTED)
             factorProgressViews[name]?.setSplit(0f, 0f)
-            factorDetails[name] = "Data candle belum cukup untuk menghitung faktor."
+            factorDetails[name] = reason
             return
         }
         value.text = "BUY ${reading.buy} | SELL ${reading.sell}"
@@ -2189,9 +2197,10 @@ class InternalOverlayService : Service() {
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
         // Hasil tetap disimpan meskipun kartu faktor sedang tidak terpasang di panel mini.
         lastStage5CReadings[name] = reading
-        factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        val shortage = reading.label == "Belum cukup candle" || reading.label == "Belum cukup data"
+        factorValueViews[name]?.text = if (shortage) reading.detail else "BUY ${reading.buy} | SELL ${reading.sell}"
         factorLabelViews[name]?.text = reading.label
-        factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
+        factorLabelViews[name]?.setTextColor(if (shortage) MUTED else directionColor(reading.label, reading.strength))
         factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
         factorDetails[name] = reading.detail
     }
