@@ -40,4 +40,27 @@ class CandleDetectorGeometryTest {
             bodyRows = 0
         ))
     }
+
+    @Test fun rejectsCandleBodyNarrowerThanMedianWidthThreshold() {
+        assertFalse(isValidCandleCandidateGeometry(
+            groupWidth = 2,
+            verticalSpan = 90,
+            roiHeight = 800,
+            bodyRows = 12
+        ))
+    }
+
+    @Test fun rejectsTimerLineCoveringMoreThanSeventyPercentOfChart() {
+        assertTrue(isTimerLineCandidate(groupWidth = 2, verticalSpan = 600, roiHeight = 800))
+        assertFalse(isTimerLineCandidate(groupWidth = 5, verticalSpan = 760, roiHeight = 800))
+    }
+
+    @Test fun rejectsCandleRangeAboveFourTimesMedian() {
+        assertFalse(isCandleRangeReasonable(verticalSpan = 401, roiHeight = 800, medianRange = 100))
+        assertTrue(isCandleRangeReasonable(verticalSpan = 300, roiHeight = 800, medianRange = 100))
+    }
+
+    @Test fun rejectsCandleTallerThanSixtyPercentOfChart() {
+        assertFalse(isCandleRangeReasonable(verticalSpan = 490, roiHeight = 800, medianRange = 200))
+    }
 }
