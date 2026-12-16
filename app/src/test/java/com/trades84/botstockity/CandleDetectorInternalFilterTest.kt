@@ -183,4 +183,17 @@ class CandleDetectorInternalFilterTest {
         assertFalse("search cap is not bitmap clipping", bounds.clippedTop)
         assertFalse(bounds.clippedBottom)
     }
+
+    @Test fun internalCandlesTouchingChartRoiEdgeAreNotDiscardedAsBitmapClipped() {
+        assertFalse(CandleDetector.isCandleClipped(
+            bitmapEdgeHit = false, chartRoiEdgeHit = true, internalFiltering = true
+        ))
+        assertTrue(CandleDetector.isCandleClipped(
+            bitmapEdgeHit = true, chartRoiEdgeHit = false, internalFiltering = true
+        ))
+        // Preserve the legacy/default detector behavior exactly.
+        assertTrue(CandleDetector.isCandleClipped(
+            bitmapEdgeHit = false, chartRoiEdgeHit = true, internalFiltering = false
+        ))
+    }
 }
