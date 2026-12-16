@@ -173,10 +173,19 @@ object CandleDetector {
             val rows = (0 until roiHeight).filter { row -> group.any { greenByColumn[it][row] + redByColumn[it][row] > 0 } }
             (rows.minOrNull() ?: 0) to (rows.maxOrNull() ?: 0)
         }
+        // A confirmed timer stroke must be a narrow, near-full-height vertical line.
+        // Short/tall real candles are not timer candidates merely because of their height.
+        val timerLineIndex = if (internalFiltering) groups.indices.filter { i ->
+            val groupWidth = groups[i].last - groups[i].first + 1
+            val groupHeight = groupTopBottom[i].second - groupTopBottom[i].first + 1
+            groupWidth in 1..6 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.70f
+        }.maxByOrNull { groupTopBottom[it].second - groupTopBottom[it].first } else null
+        val timerLineX = timerLineIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() }
+        val timerLineWidth = timerLineIndex?.let { groups[it].last - groups[it].first + 1 } ?: 0
         val timerLikeColumns = groups.indices.filter { i ->
             val groupWidth = groups[i].last - groups[i].first + 1
             val groupHeight = groupTopBottom[i].second - groupTopBottom[i].first + 1
-            groupWidth in 1..4 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f
+            groupWidth in 1..6 && groupHeight.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f
         }.map { i -> ((groups[i].first + groups[i].last) / 2f).roundToInt() }
         val circleDetection = if (internalFiltering) findCountdownCircleDetectionNearColumns(pixels, width, height, timerLikeColumns)
             else CountdownCircleDetection(null, null, 0, 0)
@@ -194,18 +203,17 @@ object CandleDetector {
             val widthPx = group.last - group.first + 1
             val (topRow, bottomRow) = groupTopBottom[index]
             val heightPx = bottomRow - topRow + 1
-            val verticalCoverage = heightPx.toFloat() / roiHeight.coerceAtLeast(1)
-            val hasBodyMarker = isHorizontalBodyShape(bodyWidths[index], bodyRowCounts[index], roiHeight)
-            val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
             val inCountdownMask = isInsideCountdownMask(center, top + topRow, top + bottomRow, timerCircleX, circleDetection.centerY, circleDetection.radius, 5)
-            val aboveChartTop = topRow < 0
+            val timerHalfWidth = timerLineWidth / 2f
+            val alignedWithTimer = timerLineX != null &&
+                abs(center - timerLineX) <= timerHalfWidth + 2f &&
+                widthPx <= timerLineWidth + 2
             val reason = when {
                 inCountdownMask || aboveChartTop -> "COUNTDOWN"
-                else -> internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
-                    center, timerCircleX, rightOfPriceAnchor, priceLineBodyWidths[index])
+                alignedWithTimer -> "TIMER"
+                else -> null
             }
-            val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
-            if (inCountdownMask || nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f)) {
+            if (inCountdownMask || alignedWithTimer || (widthPx in 1..6 && heightPx.toFloat() / roiHeight.coerceAtLeast(1) >= 0.35f)) {
                 timerCandidateDetails.add("x=${center.roundToInt()} h=$heightPx w=$widthPx ${reason ?: "lolos"}")
             }
             if (reason != null) {
@@ -303,7 +311,9 @@ object CandleDetector {
                 clippedTop = wickBounds.clippedTop || topRow == 0, clippedBottom = wickBounds.clippedBottom || bottomRow == roiHeight - 1
             )
         }
-        val filterAuditBase = if (internalFiltering) auditInternalCandidates(candles, roiHeight, timerCircleX) else InternalFilterAudit(candles, emptyList(), emptyMap())
+        // All non-countdown candidates have already passed the strict timer-line gate above.
+        // Do not run the former tall/thin audit again: it discarded legitimate live candles.
+        val filterAuditBase = InternalFilterAudit(candles, emptyList(), emptyMap())
         val timerRejected = rejectedTimerGroups.map { group ->
             val index = groups.indexOf(group)
             val (topRow, bottomRow) = groupTopBottom[index]
@@ -312,9 +322,11 @@ object CandleDetector {
                 top + topRow, top + bottomRow, top + topRow, top + topRow, top + topRow, top + bottomRow,
                 0f, false, false, bodyMarkerWidthPx = bodyWidths[index])
         }
+        val timerCount = timerRejectionReasons.count { it == "TIMER" }
+        val countdownCount = timerRejectionReasons.count { it == "COUNTDOWN" }
         val filterAudit = if (internalFiltering && timerRejected.isNotEmpty()) InternalFilterAudit(
             filterAuditBase.accepted, filterAuditBase.rejected + timerRejected,
-            filterAuditBase.reasonCounts + ("TIMER" to ((filterAuditBase.reasonCounts["TIMER"] ?: 0) + timerRejected.size))
+            mapOf("TIMER" to timerCount, "COUNTDOWN" to countdownCount)
         ) else filterAuditBase
         val acceptedCandles = filterAudit.accepted
         val liveCandles = acceptedCandles.mapIndexed { index, candle -> candle.copy(temporary = index == acceptedCandles.lastIndex) }
@@ -326,7 +338,7 @@ object CandleDetector {
             redCount = liveCandles.count { it.direction == "merah" },
             lastAgeSeconds = age, timerReadable = age != null, error = null,
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList(), internalFiltering), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
-            rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
+            rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, countdown ${filterAudit.reasonCounts["COUNTDOWN"] ?: 0})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
                 val rejectedInfo = timerCandidateDetails.joinToString(";").ifBlank { "tidak terdeteksi" }
                 append("Cincin x=${timerCircleX ?: "tidak ditemukan"} y=${circleDetection.centerY ?: "n/a"} r=${circleDetection.radius} skor ${circleDetection.bestScore}/32")
@@ -453,11 +465,11 @@ object CandleDetector {
                 for (x in (cx - 1)..(cx + 1)) if (candleColor(x, y)) { hit = true; break }
                 if (hit) { lastHit = y; gap = 0; found = true } else {
                     gap++
-                    if (gap > 3) return lastHit to found
+                    if (gap > 3) return (if (found) lastHit else startY + step) to found
                 }
                 y += step; distance++
             }
-            return lastHit to (found && distance >= maxRange)
+            return (if (found) lastHit else startY + step) to (found && distance >= maxRange)
         }
         val upper = trace(bodyTop - 1, -1)
         val lower = trace(bodyBottom + 1, 1)
