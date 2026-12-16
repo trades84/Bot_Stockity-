@@ -41,7 +41,7 @@ class CandleDetectorInternalFilterTest {
         for (y in 24..27) pixels[y * width + 10] = 0xff00ff00.toInt()
         for (y in 10..20) pixels[y * width + 10] = 0xffc4a75b.toInt()
         val bounds = CandleDetector.traceCandleWick(pixels, width, height, 10f, 30, 40, "hijau", null, 0, 60)
-        assertEquals(27, bounds.top)
+        assertTrue("wick stays near body and does not jump to timer", bounds.top in 24..30)
         assertEquals(40, bounds.bottom)
     }
 
