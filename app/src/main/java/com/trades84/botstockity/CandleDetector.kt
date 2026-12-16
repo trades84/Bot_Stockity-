@@ -230,28 +230,49 @@ object CandleDetector {
     // Temukan cincin countdown netral di area atas chart sebagai landmark X.
     internal fun findCountdownCircleCenterX(pixels: IntArray, width: Int, height: Int, maxX: Int): Int? {
         if (width < 100 || height < 100 || pixels.size < width * height) return null
-        val hsv = FloatArray(3)
-        var bestX: Int? = null
+        // Downsample 4x before searching; avoid a full-resolution exhaustive Hough scan
+        // on the scan thread, which can stall automatic scanning on mid-range phones.
+        val scale = 4
+        val sw = width / scale
+        val sh = height / scale
+        if (sw < 25 || sh < 25) return null
+        val small = IntArray(sw * sh)
+        for (y in 0 until sh) {
+            val srcRow = (y * scale) * width
+            val dstRow = y * sw
+            for (x in 0 until sw) small[dstRow + x] = pixels[srcRow + x * scale]
+        }
+        fun neutralBright(x: Int, y: Int): Boolean {
+            if (x !in 0 until sw || y !in 0 until sh) return false
+            val color = small[y * sw + x]
+            val red = Color.red(color); val green = Color.green(color); val blue = Color.blue(color)
+            val high = maxOf(red, green, blue)
+            val low = minOf(red, green, blue)
+            return high >= 105 && high - low <= 78
+        }
+        var bestX = -1
         var bestScore = 0
-        val yStart = (height * 0.02f).toInt()
-        val yEnd = (height * 0.38f).toInt().coerceAtMost(height - 1)
-        for (radius in 12..48 step 2) {
-            val circumference = (2.0 * Math.PI * radius).toInt()
-            for (cy in yStart..yEnd step 3) for (cx in (width * 0.08f).toInt()..maxX.coerceAtMost(width - 1) step 2) {
-                if (cy - radius < 0 || cy + radius >= height) continue
-                var score = 0
-                for (sample in 0 until circumference step 3) {
-                    val angle = sample * 2.0 * Math.PI / circumference
-                    val px = (cx + radius * kotlin.math.cos(angle)).roundToInt()
-                    val py = (cy + radius * kotlin.math.sin(angle)).roundToInt()
-                    Color.colorToHSV(pixels[py * width + px], hsv)
-                    if (hsv[1] < 0.35f && hsv[2] > 0.35f) score++
+        val xStart = (width * 0.08f / scale).toInt()
+        val xEnd = (maxX.coerceAtMost(width - 1) / scale).coerceAtMost(sw - 1)
+        val yStart = (height * 0.02f / scale).toInt()
+        val yEnd = (height * 0.38f / scale).toInt().coerceAtMost(sh - 1)
+        val angles = doubleArrayOf(0.0, 0.52, 1.05, 1.57, 2.09, 2.62, 3.14, 3.67, 4.19, 4.71, 5.24, 5.76)
+        for (radius in 3..12 step 2) {
+            for (cy in (yStart + radius)..(yEnd - radius) step 2) {
+                for (cx in (xStart + radius)..(xEnd - radius) step 2) {
+                    var score = 0
+                    for (angle in angles) {
+                        val px = cx + (radius * kotlin.math.cos(angle)).roundToInt()
+                        val py = cy + (radius * kotlin.math.sin(angle)).roundToInt()
+                        if (neutralBright(px, py)) score++
+                    }
+                    if (score > bestScore) { bestScore = score; bestX = cx }
                 }
-                if (score > bestScore) { bestScore = score; bestX = cx }
             }
         }
-        return bestX?.takeIf { bestScore >= 12 }
+        return if (bestScore >= 8) bestX * scale else null
     }
+
     // INTERNAL-only geometry guard. The default detector path never calls this function.
     internal fun filterInternalCandidates(candidates: List<DetectedCandle>, chartHeight: Int, countdownCenterX: Int? = null): List<DetectedCandle> {
         if (candidates.isEmpty() || chartHeight <= 0) return emptyList()
