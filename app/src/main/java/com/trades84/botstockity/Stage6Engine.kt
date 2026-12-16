@@ -46,7 +46,7 @@ object Stage6Engine {
         when {
             !marketFilterPassed -> { signal = "WAIT"; reason = "Market Filter tidak Lolos" }
             buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
-            buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Waktu beli tersisa kurang dari $MIN_BUY_SECONDS detik" }
+            buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Sisa waktu beli < $MIN_BUY_SECONDS dtk (minimum $MIN_BUY_SECONDS dtk)" }
             score >= scoreThreshold && buyAligned < MIN_ALIGNED_FACTORS -> {
                 signal = "WAIT"; reason = "Faktor searah BUY kurang dari $MIN_ALIGNED_FACTORS/6"
             }
