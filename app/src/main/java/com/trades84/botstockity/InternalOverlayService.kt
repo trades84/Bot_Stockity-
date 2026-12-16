@@ -1069,13 +1069,26 @@ class InternalOverlayService : Service() {
 
         val statusCard = card()
         addHeading(statusCard, "STATUS SCAN", "Ringkasan aktivitas terakhir")
-        val scanText = label(lastScanDebug.ifBlank { "SCAN belum dijalankan" }, 12f, textPrimary)
-        scanText.setPadding(0, dp(10), 0, dp(5))
-        scanText.setLineSpacing(dp(3).toFloat(), 1f)
-        statusCard.addView(scanText)
-        val fileText = label("Lokasi file terakhir\n$lastCaptureFile", 11f, textMuted)
-        fileText.setPadding(0, dp(7), 0, 0)
-        statusCard.addView(fileText)
+        val scanText = label(lastScanDebug.ifBlank { "SCAN belum dijalankan" }, 11f, textPrimary)
+        scanText.setPadding(dp(11), dp(11), dp(11), dp(11))
+        scanText.setLineSpacing(dp(4).toFloat(), 1.04f)
+        scanText.background = GradientDrawable().apply {
+            setColor(Color.rgb(29, 46, 68))
+            cornerRadius = dp(10).toFloat()
+        }
+        statusCard.addView(scanText, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(10)
+        })
+        val fileText = label("FILE TERAKHIR\n$lastCaptureFile", 10f, textMuted)
+        fileText.setPadding(dp(10), dp(8), dp(10), dp(8))
+        fileText.setLineSpacing(dp(2).toFloat(), 1f)
+        fileText.background = GradientDrawable().apply {
+            setColor(Color.rgb(17, 29, 45))
+            cornerRadius = dp(8).toFloat()
+        }
+        statusCard.addView(fileText, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+        })
         scrollContent.addView(statusCard)
 
         val deviceCard = card()
@@ -1432,16 +1445,28 @@ class InternalOverlayService : Service() {
         val saveRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(4))
+            setPadding(dp(14), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
+            }
         }
         val saveLabel = TextView(this).apply {
-            text = "Simpan"
-            textSize = 14f
-            setTextColor(Color.WHITE)
+            text = "SIMPAN"
+            textSize = 13f
+            letterSpacing = 0.06f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(CYAN)
+            contentDescription = "Pengaturan simpan tangkapan asli dan hasil deteksi"
         }
         val saveToggle = android.widget.Switch(this).apply {
             isChecked = prefs.getBoolean("save_capture_images", false)
             contentDescription = "Simpan tangkapan asli dan hasil deteksi ke galeri"
+            if (Build.VERSION.SDK_INT >= 21) {
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                trackTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            }
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("save_capture_images", checked).apply()
                 android.widget.Toast.makeText(
@@ -1453,7 +1478,9 @@ class InternalOverlayService : Service() {
         }
         saveRow.addView(saveLabel, LinearLayout.LayoutParams(0, -2, 1f))
         saveRow.addView(saveToggle, LinearLayout.LayoutParams(-2, -2))
-        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2))
+        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(10)
+        })
         val dialog = AlertDialog.Builder(this)
             .setTitle("Bukti deteksi candle")
             .setView(content)
@@ -2996,12 +3023,22 @@ class InternalOverlayService : Service() {
             setOnClickListener { showSignalStatsDialog() }
         }
         content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
+        // Konten dibuat scroll agar kartu status, EXP, dan Auto Scan tetap rapi
+        // pada layar pendek; tombol Tutup tetap berada di footer dialog.
+        val signalScroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(signalScroll)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun exportSignalCsvToDownloads(): String {
