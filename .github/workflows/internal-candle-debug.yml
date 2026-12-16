@@ -49,14 +49,14 @@ jobs:
 
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.461"
-          APP_VERSION_CODE: "461"
+          APP_VERSION: "0.1.462"
+          APP_VERSION_CODE: "462"
         run: gradle --no-daemon testDebugUnitTest
 
       - name: Build debug APK (INTERNAL test)
         env:
-          APP_VERSION: "0.1.461"
-          APP_VERSION_CODE: "461"
+          APP_VERSION: "0.1.462"
+          APP_VERSION_CODE: "462"
         run: gradle --no-daemon assembleDebug
 
       - name: Verify APK exists
@@ -67,7 +67,7 @@ jobs:
       - name: Upload INTERNAL debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-INTERNAL-v0.1.461-debug
+          name: Bot-Stockity-INTERNAL-v0.1.462-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
