@@ -1,4 +1,4 @@
-name: Internal WebView PR Release APK
+name: Internal WebView PR Build (Restore v0.1.460)
 
 on:
   pull_request:
@@ -10,7 +10,7 @@ on:
       - ".github/workflows/internal-webview-pr-build.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android-release:
@@ -43,54 +43,71 @@ jobs:
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Run unit tests
         env:
-          APP_VERSION: "0.1.460"
-          APP_VERSION_CODE: "460"
+          APP_VERSION: "0.1.464"
+          APP_VERSION_CODE: "464"
         run: gradle testDebugUnitTest
       - name: Build signed release APK
         env:
-          APP_VERSION: "0.1.460"
-          APP_VERSION_CODE: "460"
+          APP_VERSION: "0.1.464"
+          APP_VERSION_CODE: "464"
           STORE_FILE: ${{ runner.temp }}/release-key.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.460-release.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.464-release.apk
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.460-release.apk
+          "$APKSIGNER" verify --verbose Bot-Stockity-0.1.464-release.apk
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.460-release
-          path: Bot-Stockity-0.1.460-release.apk
+          name: Bot-Stockity-0.1.464-release
+          path: Bot-Stockity-0.1.464-release.apk
           if-no-files-found: error
-      - name: Publish official GitHub Release for updater
-        uses: softprops/action-gh-release@v2
+      - name: Download v0.1.460 baseline and compare APK package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o baseline.apk "https://github.com/trades84/Bot_Stockity-/releases/download/v0.1.460/Bot-Stockity-0.1.460-release.apk"
+          python3 - <<'PY'
+          import zipfile, hashlib
+          from pathlib import Path
+          def inventory(path):
+              with zipfile.ZipFile(path) as z:
+                  rows = sorted((i.file_size, i.filename) for i in z.infolist()
+                                if i.filename.startswith(("lib/", "assets/")))
+              return rows
+          base=Path("baseline.apk")
+          new=Path("Bot-Stockity-0.1.464-release.apk")
+          b=inventory(base); n=inventory(new)
+          def digest(rows):
+              return hashlib.sha256("\n".join(f"{size}\t{name}" for size,name in rows).encode()).hexdigest()
+          print(f"BASELINE_BYTES={base.stat().st_size}")
+          print(f"NEW_BYTES={new.stat().st_size}")
+          print(f"BASELINE_LIB_ASSETS_FILES={len(b)}")
+          print(f"NEW_LIB_ASSETS_FILES={len(n)}")
+          print(f"BASELINE_LIB_ASSETS_SHA256={digest(b)}")
+          print(f"NEW_LIB_ASSETS_SHA256={digest(n)}")
+          print("BASELINE_LARGEST_ENTRIES:")
+          for size,name in sorted(b, reverse=True)[:30]: print(size, name)
+          print("NEW_LARGEST_ENTRIES:")
+          for size,name in sorted(n, reverse=True)[:30]: print(size, name)
+          if abs(new.stat().st_size-base.stat().st_size)/base.stat().st_size > 0.20:
+              raise SystemExit("APK size differs from v0.1.460 by more than 20%; reject artifact.")
+          PY
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs baseline.apk > baseline-certs.txt
+          "$APKSIGNER" verify --print-certs Bot-Stockity-0.1.464-release.apk > new-certs.txt
+          grep "Signer #1 certificate SHA-256 digest" baseline-certs.txt > baseline-cert-sha.txt
+          grep "Signer #1 certificate SHA-256 digest" new-certs.txt > new-cert-sha.txt
+          diff -u baseline-cert-sha.txt new-cert-sha.txt
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v0.1.460
-          target_commitish: fix-internal-market-freshness-ocr
-          name: Bot Stockity v0.1.460
-          body: |
-            Pembaruan mode INTERNAL:
-            - Menyatukan status data market valid dan waktu pembacaan terakhir.
-            - Memperbaiki crop OCR chip market serta diagnostik DOM/OCR.
-            - Countdown panel mini hanya menampilkan angka waktu tanpa label M1/M5.
-            - Dialog Bukti Deteksi Candle menyediakan satu toggle Simpan untuk tangkapan asli dan hasil deteksi.
-            - Menyembunyikan diagnostik teknis DOM/OCR dari kartu MARKET; diagnostik internal tetap tersedia.
-            - Timer live Market Filter memakai jam HP M1/M5; timer teks Stockity tidak dipakai sebagai pembanding.
-            - Kartu BELI/EXP: BELI countdown menuju candle; EXP langsung berjalan 60 detik sejak sinyal valid.
-            - Tombol panel internal langsung membuka tab Stockity Browser dan menampilkan overlay dalam mode mini.
-            - Semua timer BELI/EXP dan pemicu SCAN menggunakan jam HP; pembacaan timer Stockity dihapus dari WebView reader.
-            - Dialog Auto Scan menyediakan pengaturan detik pemicu terpisah untuk M1 dan M5 (default 40 detik sebelum candle baru).
-            - Sinyal BUY/SELL dan seluruh faktor dikunci sampai EXP 60 detik selesai; setelah EXP Auto Scan dapat berjalan lagi pada detik pemicu terpilih.
-            - Panel floating internal hanya terlihat saat tab Stockity Browser aktif; disembunyikan saat berpindah tab atau aplikasi kehilangan fokus, lalu tampil kembali saat kembali ke Stockity.
-            - Statistik Sinyal menampilkan total sinyal valid (BUY+SELL), WIN, LOSS, dan WIN RATE global dari catatan SCAN/OUTCOME; WAIT dan belum dikonfirmasi tidak dihitung sebagai hasil.
-            - Dialog Debug Scan, Sinyal dan Hasil, serta Bukti Deteksi Candle dirapikan; konten hasil scan lebih terbaca, dialog sinyal dapat digulir dengan footer tetap, dan label/toggle Simpan memakai warna kontras.
-            - Status Hasil Scan memakai kartu metrik terpisah untuk sinyal, score, BUY, selisih, SELL, dan alasan. Status Scan Debug memakai grid metrik waktu, filter, strength faktor, validasi candle, serta kartu jalur file.
-            - Tidak mengubah mode eksternal, formula, bobot, atau keputusan sinyal.
-          files: Bot-Stockity-0.1.460-release.apk
-          make_latest: true
+          name: Bot-Stockity-0.1.464-release
+          path: Bot-Stockity-0.1.464-release.apk
+          if-no-files-found: error
+          retention-days: 14
