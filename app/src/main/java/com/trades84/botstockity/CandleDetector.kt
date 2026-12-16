@@ -39,7 +39,7 @@ data class CandleDetectionResult(
         candles.lastOrNull() ?: return error ?: "Data candle kurang"
         val age = if (timerReadable) lastAgeSeconds?.let { "$it dtk" } ?: "umur tidak dihitung" else "timer tidak terbaca"
         val base = "Candle ${candles.size} (H$greenCount M$redCount) • ${"%.1f".format(java.util.Locale.US, medianSpacing)} px • akhir sementara $age"
-        return if (internalDiagnostics.isBlank()) "$base • $rejectedTimerSummary" else "$base\n$rejectedTimerSummary\nLegenda: X = kandidat ditolak (garis timer)"
+        return if (internalDiagnostics.isBlank()) "$base • $rejectedTimerSummary" else "$base\n$rejectedTimerSummary\n$internalDiagnostics\nLegenda: X = kandidat ditolak (garis timer)"
     }
     fun validationLog(): String =
         "validasi candle: jumlah=${candles.size}, median=${"%.2f".format(java.util.Locale.US, medianSpacing)} px, " +
@@ -296,15 +296,13 @@ object CandleDetector {
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList(), internalFiltering), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
             rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
-                append("kolom warna=${(0 until roiWidth).count { greenColumns[it] + redColumns[it] > 0 }}")
-                append(" • kelompok awal=${groups.size}/timer=${candidateGroups.size}")
-                append(" • jarak median=${"%.1f".format(java.util.Locale.US, median)} px")
-                append(" • periodisitas kolom=${"%.1f".format(java.util.Locale.US, estimateColumnPeriod(greenColumns, redColumns))} px")
-                append(" • lingkaran x=${timerCircleX ?: "tidak ditemukan"} (skor ${circleDetection.bestScore}/12)")
-                append(" • garis timer x=${rejectedTimerXs.joinToString(",").ifBlank { "tidak terdeteksi" }}")
-                append(" • tinggi/lebar=${rejectedTimerGroups.mapIndexed { i, g -> val idx = groups.indexOf(g); "${groupTopBottom[idx].second - groupTopBottom[idx].first + 1}/${g.last - g.first + 1}px (${timerRejectionReasons.getOrNull(i) ?: "TIMER"})" }.joinToString(";").ifBlank { "n/a" }}")
-                append(" • garis harga y=${priceLineY ?: "tidak ditemukan"}; anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
-                append(" • ditolak=${filterAudit.rejected.size} (timer=${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya=${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})")
+                val rejectedInfo = rejectedTimerGroups.mapIndexed { i, g ->
+                    val idx = groups.indexOf(g)
+                    "x=${rejectedTimerXs.getOrNull(i)} h=${groupTopBottom[idx].second - groupTopBottom[idx].first + 1} w=${g.last - g.first + 1} ${timerRejectionReasons.getOrNull(i) ?: "TIMER"}"
+                }.joinToString(";").ifBlank { "tidak terdeteksi" }
+                append("Cincin x=${timerCircleX ?: "tidak ditemukan"} skor ${circleDetection.bestScore}/24")
+                append(" • Timer $rejectedInfo")
+                append(" • Harga y=${priceLineY ?: "tidak ditemukan"} anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
             } else "",
             rejectedCandidates = filterAudit.rejected
         )
