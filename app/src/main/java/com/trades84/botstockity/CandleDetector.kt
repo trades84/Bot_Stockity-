@@ -141,6 +141,7 @@ object CandleDetector {
         val rejectedTimerXs = mutableListOf<Int>()
         val rejectedTimerGroups = mutableListOf<IntRange>()
         val timerRejectionReasons = mutableListOf<String>()
+        val timerCandidateDetails = mutableListOf<String>()
         fun groupRowCounts(group: IntRange): IntArray {
             val rowCounts = IntArray(roiHeight)
             for (column in group) for (row in 0 until roiHeight) rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
@@ -192,6 +193,10 @@ object CandleDetector {
             val rightOfPriceAnchor = priceAnchorIndex != null && index > priceAnchorIndex
             val reason = internalTimerRejectionReason(widthPx, heightPx, roiHeight, bodyWidths[index], bodyRowCounts[index],
                 center, timerCircleX, rightOfPriceAnchor, priceLineBodyWidths[index])
+            val nearCountdown = timerCircleX != null && abs(center - timerCircleX) <= 3f
+            if (nearCountdown || (widthPx in 1..3 && verticalCoverage >= 0.50f)) {
+                timerCandidateDetails.add("x=${center.roundToInt()} h=$heightPx w=$widthPx ${reason ?: "lolos"}")
+            }
             if (reason != null) {
                 rejectedTimerXs.add(center.roundToInt())
                 rejectedTimerGroups.add(group)
@@ -295,10 +300,7 @@ object CandleDetector {
             annotated = drawEvidence(source, liveCandles, median, if (internalFiltering) filterAudit.rejected else emptyList(), internalFiltering), chartTop = top, chartBottom = bottom, chartBoundsSource = boundsSource, originalChartTop = originalTop, originalChartBottom = originalBottom, boundsExpanded = (top != originalTop || bottom != originalBottom),
             rejectedTimerSummary = if (internalFiltering) "Ditolak: ${filterAudit.rejected.size} (timer ${filterAudit.reasonCounts["TIMER"] ?: 0}, lainnya ${filterAudit.rejected.size - (filterAudit.reasonCounts["TIMER"] ?: 0)})" else "ditolak: 0",
             internalDiagnostics = if (internalFiltering) buildString {
-                val rejectedInfo = rejectedTimerGroups.mapIndexed { i, g ->
-                    val idx = groups.indexOf(g)
-                    "x=${rejectedTimerXs.getOrNull(i)} h=${groupTopBottom[idx].second - groupTopBottom[idx].first + 1} w=${g.last - g.first + 1} ${timerRejectionReasons.getOrNull(i) ?: "TIMER"}"
-                }.joinToString(";").ifBlank { "tidak terdeteksi" }
+                val rejectedInfo = timerCandidateDetails.joinToString(";").ifBlank { "tidak terdeteksi" }
                 append("Cincin x=${timerCircleX ?: "tidak ditemukan"} skor ${circleDetection.bestScore}/24")
                 append(" • Timer $rejectedInfo")
                 append(" • Harga y=${priceLineY ?: "tidak ditemukan"} anchor x=${priceAnchorIndex?.let { ((groups[it].first + groups[it].last) / 2f).roundToInt() } ?: "tidak ditemukan"}")
