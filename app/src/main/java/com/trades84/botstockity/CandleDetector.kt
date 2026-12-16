@@ -137,14 +137,21 @@ object CandleDetector {
 
         val timerCircleX = if (internalFiltering) findCountdownCircleCenterX(pixels, width, height, right) else null
         val rejectedTimerXs = mutableListOf<Int>()
+        val rejectedTimerGroups = mutableListOf<IntRange>()
+        fun groupHasBodyMarker(group: IntRange): Boolean {
+            val rowCounts = IntArray(roiHeight)
+            for (column in group) for (row in 0 until roiHeight) rowCounts[row] += greenByColumn[column][row] + redByColumn[column][row]
+            return (rowCounts.maxOrNull() ?: 0) >= 3
+        }
         val candidateGroups = if (internalFiltering) groups.filter { group ->
             val center = (group.first + group.last) / 2f
             val widthPx = group.last - group.first + 1
-            val nearCircle = timerCircleX != null && abs(center - timerCircleX) <= 2f
-            val lastCandleRight = groups.dropLast(1).lastOrNull()?.last ?: -1
-            val fallbackTimer = timerCircleX == null && widthPx in 1..3 && group.first > lastCandleRight &&
-                group.sumOf { greenColumns[it] + redColumns[it] } <= 3
-            if (nearCircle || fallbackTimer) { rejectedTimerXs.add(center.roundToInt()); false } else true
+            val hasBodyMarker = groupHasBodyMarker(group)
+            val columnCoverage = group.sumOf { greenColumns[it] + redColumns[it] }.toFloat() /
+                (widthPx * roiHeight).coerceAtLeast(1)
+            val timerStroke = widthPx in 1..3 && !hasBodyMarker &&
+                ((timerCircleX != null && abs(center - timerCircleX) <= 3f) || columnCoverage > 0.50f)
+            if (timerStroke) { rejectedTimerXs.add(center.roundToInt()); rejectedTimerGroups.add(group); false } else true
         } else groups
         if (candidateGroups.size < 25) return failure("Data candle kurang: terdeteksi ${candidateGroups.size}, minimum 25 (ROI ${boundsSource} y=${top}..${bottom})")
         val centers = candidateGroups.map { (it.first + it.last) / 2f }
