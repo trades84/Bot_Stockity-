@@ -99,6 +99,18 @@ class InternalOverlayService : Service() {
     private val payoutReferencePrefs by lazy { getSharedPreferences("internal_panel_stockity_payout_reference", MODE_PRIVATE) }
     private val marketFilterPrefs by lazy { getSharedPreferences("internal_panel_market_filter_settings", MODE_PRIVATE) }
     private val signalScorePrefs by lazy { getSharedPreferences("internal_panel_signal_score_settings", MODE_PRIVATE) }
+    private val factorSelectionPrefs by lazy { getSharedPreferences("internal_panel_factor_selection", MODE_PRIVATE) }
+    private val defaultFactorNames = listOf("Trend", "Price Action", "Support / Resistance", "Momentum", "Candlestick", "Bollinger + EMA")
+    private fun selectedFactorNames(): List<String> {
+        val raw = factorSelectionPrefs.getString("selected_factors", null) ?: return defaultFactorNames
+        return try {
+            val parsed = JSONArray(raw).let { array -> (0 until array.length()).map { array.getString(it) } }
+            parsed.takeIf { it.size in 4..6 && it.distinct().size == it.size && it.all { name -> name in Stage6Engine.ALL_FACTOR_NAMES } } ?: defaultFactorNames
+        } catch (_: Exception) { defaultFactorNames }
+    }
+    private fun saveSelectedFactorNames(names: List<String>) {
+        factorSelectionPrefs.edit().putString("selected_factors", JSONArray(names).toString()).apply()
+    }
     private fun minimumSignalDifferencePoints(): Int = signalScorePrefs.getInt("minimum_difference_points", Stage6Engine.DEFAULT_SCORE_DIFFERENCE_POINTS).coerceIn(1, 50)
     private val buyTimePrefs by lazy { getSharedPreferences("internal_panel_buy_time_settings", MODE_PRIVATE) }
     private fun isMinimumBuyTimeEnabled(): Boolean = buyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
@@ -167,6 +179,7 @@ class InternalOverlayService : Service() {
     private var lastStage5CDiagnostics: Map<String, Any> = emptyMap()
     // Simpan hasil Stage 5C agar kartu tetap terisi setelah panel mini dibuka kembali.
     private val lastStage5CReadings = mutableMapOf<String, Stage5CReading>()
+    private val lastOptionalFactorReadings = mutableMapOf<String, FactorReading>()
     private var lastTemporaryAgeAtScan: Int? = null
     private var lastPhoneClockAtScanMillis: Long? = null
     private var lastScanCandlePeriodSeconds: Int = 60
@@ -428,10 +441,19 @@ class InternalOverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to true, "Bollinger + EMA" to true)
-                factors.chunked(2).forEach { pair ->
+                val selector = Button(this@InternalOverlayService).apply {
+                    text = "ATUR 4–6 FAKTOR AKTIF"
+                    textSize = 10f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { setColor(Color.rgb(8, 105, 137)); cornerRadius = dp(9).toFloat() }
+                    setOnClickListener { showFactorSelectionDialog() }
+                }
+                addView(selector, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
+                selectedFactorNames().chunked(2).forEach { pair ->
                     val row = horizontalRow()
-                    pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    pair.forEach { name -> row.addView(factorTile(name, compact, true), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    if (pair.size == 1) row.addView(View(this@InternalOverlayService), LinearLayout.LayoutParams(0, -1, 1f))
                     addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }
             }
@@ -695,15 +717,30 @@ class InternalOverlayService : Service() {
                                 lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)
                                 factorDetails["Candlestick"] = stage5cCandlestick.detail
                                 factorDetails["Bollinger + EMA"] = stage5cBollinger.detail
-                                val stage6Strengths = listOf(
-                                    lastAnalysis!!.trend?.strength ?: 0.0,
-                                    stage5b.priceAction.strength,
-                                    stage5b.supportResistance.strength,
-                                    lastAnalysis!!.momentum?.strength ?: 0.0,
-                                    stage5cCandlestick.strength,
-                                    stage5cBollinger.strength
+                                val optionalReadings = OptionalFactorAnalysis.evaluate(factorCandles)
+                                lastOptionalFactorReadings.clear()
+                                lastOptionalFactorReadings.putAll(optionalReadings)
+                                optionalReadings.forEach { (name, reading) ->
+                                    factorDetails[name] = reading.detail
+                                    factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+                                    factorLabelViews[name]?.text = reading.label
+                                    factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
+                                    factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
+                                }
+                                val allStrengths = linkedMapOf(
+                                    "Trend" to (lastAnalysis!!.trend?.strength ?: 0.0),
+                                    "Price Action" to stage5b.priceAction.strength,
+                                    "Support / Resistance" to stage5b.supportResistance.strength,
+                                    "Momentum" to (lastAnalysis!!.momentum?.strength ?: 0.0),
+                                    "Candlestick" to stage5cCandlestick.strength,
+                                    "Bollinger + EMA" to stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints(), if (isMinimumBuyTimeEnabled()) minimumBuyTimeSeconds() else 0)
+                                optionalReadings.forEach { (name, reading) -> allStrengths[name] = reading.strength }
+                                val activeFactors = selectedFactorNames()
+                                val stage6Strengths = defaultFactorNames.map { allStrengths[it] ?: 0.0 }
+                                lastStage6Result = Stage6Engine.evaluateSelected(allStrengths, activeFactors,
+                                    lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime),
+                                    minimumSignalDifferencePoints(), if (isMinimumBuyTimeEnabled()) minimumBuyTimeSeconds() else 0)
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -1987,6 +2024,44 @@ class InternalOverlayService : Service() {
         close.setOnClickListener { dialog.dismiss() }
     }
 
+
+    private fun showFactorSelectionDialog() {
+        val names = Stage6Engine.ALL_FACTOR_NAMES
+        val selected = selectedFactorNames().toMutableSet()
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("PILIH 4–6 FAKTOR")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        (it as? AlertDialog)?.listView?.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        (it as? AlertDialog)?.listView?.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("SIMPAN", null)
+            .create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.size !in 4..6) {
+                    android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                saveSelectedFactorNames(names.filter { it in selected })
+                dialog.dismiss()
+                render()
+            }
+        }
+        dialog.show()
+    }
+
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
         tag = "factor_tile"
         orientation = LinearLayout.VERTICAL
@@ -2171,6 +2246,11 @@ class InternalOverlayService : Service() {
 
     private fun updateFactorTile(name: String, result: MarketAnalysisResult?) {
         val reading = when (name) { "Trend" -> result?.trend; "Momentum" -> result?.momentum; "Price Action" -> result?.priceAction; "Support / Resistance" -> result?.supportResistance; else -> null }
+        val optionalReading = lastOptionalFactorReadings[name]
+        if (reading == null && optionalReading != null) {
+            valueViewsUpdateOptional(name, optionalReading)
+            return
+        }
         val value = factorValueViews[name] ?: return
         val label = factorLabelViews[name]
         if (reading == null) {
@@ -2195,6 +2275,14 @@ class InternalOverlayService : Service() {
         factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
             "\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
             "\nBobot: ${(reading.weight * 100).toInt()}%"
+    }
+
+    private fun valueViewsUpdateOptional(name: String, reading: FactorReading) {
+        factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        factorLabelViews[name]?.text = reading.label
+        factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
+        factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
+        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}"
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
@@ -2625,7 +2713,7 @@ class InternalOverlayService : Service() {
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
-            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
+            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
                 val firstLine = existingCsv.substringBefore("\n")
@@ -2636,7 +2724,7 @@ class InternalOverlayService : Service() {
             }
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
@@ -2645,7 +2733,8 @@ class InternalOverlayService : Service() {
                 val stockityAge = "" // Kolom lama dipertahankan untuk kompatibilitas CSV; tidak ada timer Stockity.
                 val ageDifference = ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
-                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
+                val optionalValues = if (values.firstOrNull() == "SCAN") listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)").map { lastOptionalFactorReadings[it]?.strength?.toString().orEmpty() } else listOf("", "", "", "")
+                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
             }
         } catch (e: Exception) {
