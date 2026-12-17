@@ -15,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import java.io.File
 import java.text.SimpleDateFormat
@@ -41,13 +43,15 @@ class PerformanceAnalysisActivity : Activity() {
     private val redColor = Color.rgb(255, 101, 117)
     private val surfaceColor = Color.rgb(29, 45, 67)
     private lateinit var content: LinearLayout
+    private lateinit var sourceSpinner: Spinner
+    private val sourcePrefs by lazy { getSharedPreferences("performance_analysis_settings", MODE_PRIVATE) }
+    private var selectedSourceMode: String = "EKSTERNAL"
     private val factorColumns = linkedMapOf(
-        "Trend" to "trend",
-        "Price Action" to "priceAction",
-        "Support / Resistance" to "supportResistance",
-        "Momentum" to "momentum",
-        "Candlestick" to "candlestick",
-        "Bollinger + EMA" to "bollingerEma"
+        "Trend" to "trend", "Price Action" to "priceAction",
+        "Support / Resistance" to "supportResistance", "Momentum" to "momentum",
+        "Candlestick" to "candlestick", "Bollinger + EMA" to "bollingerEma",
+        "RSI (14)" to "rsi14", "MACD (12,26,9)" to "macd12269",
+        "Stochastic (14,3,3)" to "stochastic1433", "ADX (14)" to "adx14"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,9 +66,28 @@ class PerformanceAnalysisActivity : Activity() {
             setPadding(dp(2), dp(4), dp(2), dp(2))
         })
         body.addView(text(
-            "Dashboard evaluasi hasil SCAN  •  READ ONLY\nLaporan lokal dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
+            "Dashboard evaluasi hasil SCAN  •  READ ONLY\nLaporan lokal sesuai sumber mode yang dipilih. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
             12, mutedColor
-        ).apply { setPadding(dp(2), dp(4), dp(2), dp(12)) })
+        ).apply { setPadding(dp(2), dp(4), dp(2), dp(5)) })
+        body.addView(text("SUMBER DATA", 10, mutedColor, true))
+        sourceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@PerformanceAnalysisActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("EKSTERNAL", "INTERNAL"))
+            selectedSourceMode = sourcePrefs.getString("source_mode", "EKSTERNAL") ?: "EKSTERNAL"
+            setSelection(if (selectedSourceMode == "INTERNAL") 1 else 0)
+        }
+        body.addView(sourceSpinner, LinearLayout.LayoutParams(-1, dp(48)))
+        sourceSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val next = if (position == 1) "INTERNAL" else "EKSTERNAL"
+                if (selectedSourceMode != next) {
+                    selectedSourceMode = next
+                    sourcePrefs.edit().putString("source_mode", next).apply()
+                    render()
+                }
+            }
+        }
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(actionButton("↻  MUAT ULANG") { render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(actionButton("↓  EKSPOR CSV") { exportReport() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
@@ -88,7 +111,8 @@ class PerformanceAnalysisActivity : Activity() {
     }
 
     private fun readSignals(): List<PerformanceSignal> {
-        val file = File(filesDir, "stockity_signal_log.csv")
+        val filename = if (selectedSourceMode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
+        val file = File(filesDir, filename)
         if (!file.exists() || file.length() == 0L) return emptyList()
         val rows = parseCsv(file.readText(Charsets.UTF_8))
         if (rows.size < 2) return emptyList()
@@ -184,7 +208,7 @@ class PerformanceAnalysisActivity : Activity() {
         val signals = readSignals()
         if (signals.isEmpty()) {
             addSection("BELUM ADA DATA", listOf(
-                "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
+                "Belum ditemukan " + (if (selectedSourceMode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv") + " atau file belum berisi catatan SCAN.",
                 "Buka panel Bot Stockity dan lakukan SCAN untuk mulai mengumpulkan data."
             ))
             return
@@ -251,7 +275,7 @@ class PerformanceAnalysisActivity : Activity() {
             val lp = if (lossTotal > 0) "%.1f%%".format(Locale.US, l.size * 100.0 / lossTotal) else "—"
             "$name: searah pada WIN $wp • searah pada LOSS $lp"
         } + listOf("Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
-        addTableSection("ENAM FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
+        addTableSection(if (selectedSourceMode == "INTERNAL") "SEPULUH FAKTOR VS HASIL" else "FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
             factorLines.filter { it.contains(": searah pada WIN ") }.map { line ->
                 val label = line.substringBefore(": ")
                 val values = Regex("""searah pada WIN ([^ ]+) • searah pada LOSS ([^ ]+)""").find(line)
@@ -270,6 +294,7 @@ class PerformanceAnalysisActivity : Activity() {
             }.ifEmpty { listOf(listOf("—", "—", "—", "—", "Belum ada riwayat")) })
         addSection("CATATAN DATA", listOf(
             "Data dibaca dari file lokal aplikasi dan tidak dikirim ke Stockity.",
+            "Sumber aktif: " + (if (selectedSourceMode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv") + ".",
             "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
             "Hasil otomatis tetap merupakan klasifikasi berdasarkan harga yang tercatat; bukan konfirmasi order sungguhan.",
             "Analisis ini tidak mengubah formula faktor, bobot, ambang, keputusan BUY/SELL/WAIT, atau proses SCAN."
