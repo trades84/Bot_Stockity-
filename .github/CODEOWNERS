@@ -1,2 +1,10 @@
-# Project LOCK ALL: repository owner review is required for every changed path.
-* @trades84
+# Owner review is required only for protected components.
+# Candle detection
+/app/src/main/java/com/trades84/botstockity/CandleDetector.kt @trades84
+
+# External overlay and internal panel/dialog implementation
+/app/src/main/java/com/trades84/botstockity/OverlayService.kt @trades84
+/app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt @trades84
+
+# UI resources used by protected panels and dialogs
+/app/src/main/res/ @trades84
