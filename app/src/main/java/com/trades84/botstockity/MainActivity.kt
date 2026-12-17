@@ -657,7 +657,7 @@ class MainActivity : Activity() {
                     if (webView.canGoBack()) webView.goBack()
                     else webView.evaluateJavascript("history.back()", null)
                 }
-            }
+            }.also { animateTouch(it) }
             browserTools.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
             val zoomRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -671,6 +671,23 @@ class MainActivity : Activity() {
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 minWidth = dp(30)
+            }
+            fun animateTouch(button: Button) {
+                button.isHapticFeedbackEnabled = true
+                button.setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            view.animate().cancel()
+                            view.animate().scaleX(0.88f).scaleY(0.88f).alpha(0.68f).setDuration(70L).start()
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            view.animate().cancel()
+                            view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140L).start()
+                        }
+                    }
+                    false
+                }
             }
             fun applyManualZoom(delta: Int) {
                 val next = (manualZoomLevel + delta).coerceIn(0, 5)
@@ -695,14 +712,14 @@ class MainActivity : Activity() {
                 setPadding(0, 0, 0, 0)
                 background = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(7).toFloat() }
                 setOnClickListener { applyManualZoom(-1) }
-            }
+            }.also { animateTouch(it) }
             val zoomIn = Button(this@MainActivity).apply {
                 text = "+"; isAllCaps = false; textSize = 17f; setTextColor(Color.WHITE)
                 minWidth = dp(30); minimumWidth = dp(30); minHeight = dp(34); minimumHeight = dp(34)
                 setPadding(0, 0, 0, 0)
                 background = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(7).toFloat() }
                 setOnClickListener { applyManualZoom(1) }
-            }
+            }.also { animateTouch(it) }
             zoomRow.addView(zoomOut)
             zoomRow.addView(zoomLabel)
             zoomRow.addView(zoomIn)
