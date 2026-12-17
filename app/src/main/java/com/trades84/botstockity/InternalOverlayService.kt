@@ -2097,8 +2097,16 @@ class InternalOverlayService : Service() {
         }
         val label = text("Belum dipindai", 9, MUTED).apply {
             gravity = Gravity.CENTER
-            maxLines = 1
+            // Keterangan faktor harus membungkus ke beberapa baris agar tidak terpotong
+            // pada kartu dengan lebar terbatas. Ini hanya mengubah presentasi.
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
             includeFontPadding = false
+            if (Build.VERSION.SDK_INT >= 23) {
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_SIMPLE
+                hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+            }
+            setPadding(0, dp(1), 0, 0)
             if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE
         }
