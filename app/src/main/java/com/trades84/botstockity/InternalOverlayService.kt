@@ -2385,7 +2385,7 @@ class InternalOverlayService : Service() {
         label?.text = reading.label
         label?.setTextColor(directionColor(reading.label, reading.strength))
         factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
-        factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
+        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
             "\nDampak: ${"%.4f".format(Locale.US, reading.impact)}" +
             "\nBobot: ${(reading.weight * 100).toInt()}%"
     }
@@ -2397,7 +2397,7 @@ class InternalOverlayService : Service() {
         factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
         val weight = lastStage6Result?.factorWeights?.get(name)
         factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
-            (weight?.let { "\nBobot aktif: ${"%.2f".format(Locale.US, it)}%" } ?: "")
+            (weight?.let { "\\nBobot aktif: ${"%.2f".format(Locale.US, it)}%" } ?: "")
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
