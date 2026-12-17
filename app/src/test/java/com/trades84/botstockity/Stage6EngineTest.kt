@@ -46,6 +46,32 @@ class Stage6EngineTest {
         assertEquals("BUY", ready.signal)
     }
 
+    @Test fun configurableMinimumBuyTimeCanBeChangedOrDisabled() {
+        val defaultWait = Stage6Engine.evaluate(alignedBuy, true, 4)
+        assertEquals("WAIT", defaultWait.signal)
+        assertEquals("Sisa waktu beli < 10 dtk (minimum 10 dtk)", defaultWait.waitReason)
+
+        val fiveSecondGate = Stage6Engine.evaluate(alignedBuy, true, 4, minimumBuySeconds = 5)
+        assertEquals("WAIT", fiveSecondGate.signal)
+        val fiveSecondBoundary = Stage6Engine.evaluate(alignedBuy, true, 5, minimumBuySeconds = 5)
+        assertEquals("BUY", fiveSecondBoundary.signal)
+
+        val disabledGate = Stage6Engine.evaluate(alignedBuy, true, 1, minimumBuySeconds = 0)
+        assertEquals("BUY", disabledGate.signal)
+        val unreadableTimerStillWaits = Stage6Engine.evaluate(alignedBuy, true, null, minimumBuySeconds = 0)
+        assertEquals("WAIT", unreadableTimerStillWaits.signal)
+        assertEquals("Waktu beli tidak terbaca", unreadableTimerStillWaits.waitReason)
+    }
+
+    @Test fun configurableMinimumBuyTimeMustStayWithinZeroToFiftyNine() {
+        try {
+            Stage6Engine.evaluate(alignedBuy, true, 30, minimumBuySeconds = 60)
+            throw AssertionError("Nilai di luar rentang harus ditolak")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+
     @Test fun waitWhenScoreDoesNotReachThreshold() {
         val r = Stage6Engine.evaluate(List(6) { 0.1 }, true, 30)
         assertEquals("WAIT", r.signal)
