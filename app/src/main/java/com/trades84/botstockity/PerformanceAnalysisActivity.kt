@@ -46,13 +46,20 @@ class PerformanceAnalysisActivity : Activity() {
     private lateinit var sourceSpinner: Spinner
     private val sourcePrefs by lazy { getSharedPreferences("performance_analysis_settings", MODE_PRIVATE) }
     private var selectedSourceMode: String = "EKSTERNAL"
-    private val factorColumns = linkedMapOf(
+    private val externalFactorColumns = linkedMapOf(
+        "Trend" to "trend", "Price Action" to "priceAction",
+        "Support / Resistance" to "supportResistance", "Momentum" to "momentum",
+        "Candlestick" to "candlestick", "Bollinger + EMA" to "bollingerEma"
+    )
+    private val internalFactorColumns = linkedMapOf(
         "Trend" to "trend", "Price Action" to "priceAction",
         "Support / Resistance" to "supportResistance", "Momentum" to "momentum",
         "Candlestick" to "candlestick", "Bollinger + EMA" to "bollingerEma",
         "RSI (14)" to "rsi14", "MACD (12,26,9)" to "macd12269",
         "Stochastic (14,3,3)" to "stochastic1433", "ADX (14)" to "adx14"
     )
+    private val factorColumns: Map<String, String>
+        get() = if (selectedSourceMode == "INTERNAL") internalFactorColumns else externalFactorColumns
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
