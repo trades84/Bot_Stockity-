@@ -2183,10 +2183,18 @@ class InternalOverlayService : Service() {
             separator <= 0 || separator >= line.lastIndex
         }
 
-        if (entries.isNotEmpty()) {
+        val displayedEntries = entries.toMutableList()
+        // Bobot faktor aktif ditampilkan di dialog yang sama untuk semua faktor.
+        // Nilai diambil dari hasil Stage 6 yang sudah dihitung; tidak menghitung ulang bobot.
+        val activeWeight = lastStage6Result?.factorWeights?.get(name)
+        if (displayedEntries.none { it.first.equals("Bobot", true) || it.first.equals("Bobot aktif", true) } && activeWeight != null) {
+            displayedEntries.add("Bobot" to (activeWeight.toInt().toString() + "%"))
+        }
+
+        if (displayedEntries.isNotEmpty()) {
             val indicatorCard = detailCard()
             indicatorCard.addView(makeText("INDIKATOR", 10f, cyan, true))
-            entries.forEachIndexed { index, entry ->
+            displayedEntries.forEachIndexed { index, entry ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -2220,6 +2228,12 @@ class InternalOverlayService : Service() {
             isFillViewport = false
             addView(content)
         }
+        fun scrollContentHeight(view: View): Int {
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(
+                (resources.displayMetrics.widthPixels * 0.84f).toInt(), View.MeasureSpec.AT_MOST)
+            view.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            return view.measuredHeight
+        }
         val closeButton = Button(this).apply {
             text = "TUTUP"
             textSize = 11f
@@ -2250,10 +2264,15 @@ class InternalOverlayService : Service() {
         val dialog = AlertDialog.Builder(this).setTitle(name).setView(dialogContent).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.show()
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
-            (resources.displayMetrics.heightPixels * 0.72f).toInt()
-        )
+        val dialogWidth = (resources.displayMetrics.widthPixels * 0.92f).toInt()
+        val maxDialogHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt()
+        // Tinggi dialog mengikuti isi faktor agar tidak menyisakan ruang kosong berlebihan.
+        scroll.post {
+            val desiredHeight = (scrollContentHeight(content) + footer.height + dp(2))
+                .coerceAtLeast(dp(220)).coerceAtMost(maxDialogHeight)
+            dialog.window?.setLayout(dialogWidth, desiredHeight)
+        }
+        dialog.window?.setLayout(dialogWidth, -2)
         closeButton.setOnClickListener { dialog.dismiss() }
     }
 
