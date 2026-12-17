@@ -48,6 +48,9 @@ import java.io.File
 class InternalOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var panel: View? = null
+    private var panelLayoutParams: WindowManager.LayoutParams? = null
+    @Volatile private var hostVisible = true
+    private var panelAttached = false
     private var expanded = false
     private var market = "Belum terbaca"
     private var payout = "--"
@@ -275,7 +278,7 @@ class InternalOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SET_HOST_VISIBLE) {
-            panel?.visibility = if (intent.getBooleanExtra(EXTRA_HOST_VISIBLE, false)) View.VISIBLE else View.GONE
+            setHostVisible(intent.getBooleanExtra(EXTRA_HOST_VISIBLE, false))
             return START_STICKY
         }
         if (intent?.getBooleanExtra("start_mini_panel", false) == true && expanded) {
@@ -283,6 +286,37 @@ class InternalOverlayService : Service() {
             render()
         }
         return START_STICKY
+    }
+
+    private fun setHostVisible(visible: Boolean) {
+        hostVisible = visible
+        val currentPanel = panel ?: return
+        if (!visible) {
+            if (panelAttached) {
+                try {
+                    // Remove the actual overlay window now; GONE can still leave it
+                    // composited over Home/Recents during the transition.
+                    wm.removeViewImmediate(currentPanel)
+                } catch (_: Exception) {
+                    try { wm.removeView(currentPanel) } catch (_: Exception) {}
+                } finally {
+                    panelAttached = false
+                }
+            }
+            return
+        }
+        if (!panelAttached && Settings.canDrawOverlays(this)) {
+            val params = panelLayoutParams ?: (currentPanel.layoutParams as? WindowManager.LayoutParams)
+            if (params != null) {
+                try {
+                    wm.addView(currentPanel, params)
+                    panelAttached = true
+                    if (!expanded) currentPanel.post { alignMiniPanelToChartLine() }
+                } catch (e: Exception) {
+                    Log.w("InternalOverlayService", "Panel attach failed", e)
+                }
+            }
+        }
     }
 
     override fun onCreate() {
@@ -309,7 +343,12 @@ class InternalOverlayService : Service() {
 
     private fun render() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel?.let { old ->
+            if (panelAttached) {
+                try { wm.removeViewImmediate(old) } catch (_: Exception) {}
+                panelAttached = false
+            }
+        }
         compactInfoTextView = null
         // Keep the last full-panel SCAN control as a detached action trigger while
         // the mini panel is active. Its click handler runs the same capture pipeline
@@ -1039,7 +1078,13 @@ class InternalOverlayService : Service() {
             x = if (expanded) 0 else compactX
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
-        wm.addView(root, params)
+        panelLayoutParams = params
+        if (hostVisible) {
+            wm.addView(root, params)
+            panelAttached = true
+        } else {
+            panelAttached = false
+        }
         if (!expanded) root.post { alignMiniPanelToChartLine() }
         restoreLastScanDisplay()
     }
@@ -4076,8 +4121,14 @@ class InternalOverlayService : Service() {
         if (activeInstance === this) activeInstance = null
         isRunning = false
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel?.let { old ->
+            if (panelAttached) {
+                try { wm.removeViewImmediate(old) } catch (_: Exception) {}
+                panelAttached = false
+            }
+        }
         panel = null
+        panelLayoutParams = null
         handler.removeCallbacks(timerTick)
         handler.removeCallbacks(countdownTick)
         try { signalToneGenerator?.release() } catch (_: Exception) {}
@@ -4096,9 +4147,9 @@ class InternalOverlayService : Service() {
             private set
         @Volatile private var activeInstance: InternalOverlayService? = null
 
-        /** Updates the in-process panel synchronously from Activity lifecycle callbacks. */
+        /** Detaches/reattaches the overlay window synchronously without stopping SCAN. */
         fun setHostVisibleImmediately(visible: Boolean) {
-            activeInstance?.panel?.visibility = if (visible) View.VISIBLE else View.GONE
+            activeInstance?.setHostVisible(visible)
         }
 
         private val CYAN = Color.rgb(35, 205, 220)
