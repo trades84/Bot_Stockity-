@@ -2472,12 +2472,22 @@ class InternalOverlayService : Service() {
         factors.put("SupportResistance", result?.supportResistance?.strength ?: JSONObject.NULL)
         factors.put("Candlestick", (lastStage5CDiagnostics["candlestick"] as? Map<*, *>)?.get("strength") ?: JSONObject.NULL)
         factors.put("BollingerEMA", (lastStage5CDiagnostics["bollingerEma"] as? Map<*, *>)?.get("strength") ?: JSONObject.NULL)
+        lastOptionalFactorReadings.forEach { (name, reading) -> factors.put(name, reading.strength) }
         root.put("factorStrengths", factors)
+        root.put("selectedFactors", JSONArray(selectedFactorNames()))
         val diagnostics = JSONObject()
         result?.trendDiagnostics?.let { d -> diagnostics.put("trend", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
         result?.momentumDiagnostics?.let { d -> diagnostics.put("momentum", JSONObject().apply { d.forEach { (k,v) -> put(k,v) } }) }
         diagnostics.put("stage5B", JSONObject().apply { lastStage5BDiagnostics.forEach { (k,v) -> put(k,v) } })
         diagnostics.put("stage5C", JSONObject().apply { lastStage5CDiagnostics.forEach { (k,v) -> put(k,v) } })
+        diagnostics.put("optionalFactors", JSONObject().apply {
+            lastOptionalFactorReadings.forEach { (name, reading) ->
+                put(name, JSONObject().apply {
+                    put("strength", reading.strength); put("buy", reading.buy); put("sell", reading.sell)
+                    put("label", reading.label); put("detail", reading.detail)
+                })
+            }
+        })
         root.put("diagnostics", diagnostics)
         val filename = "scan_candles_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".json"
         val values = ContentValues().apply {
@@ -2632,7 +2642,7 @@ class InternalOverlayService : Service() {
         val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
-            "Faktor searah $directionLabel: $alignedCount/6"
+            "Faktor searah $directionLabel: $alignedCount/${selectedFactorNames().size}"
     }
 
     private fun Float?.orZero(): Float = this ?: 0f
