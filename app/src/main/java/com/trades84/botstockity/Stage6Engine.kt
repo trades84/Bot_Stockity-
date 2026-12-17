@@ -11,7 +11,8 @@ data class Stage6Result(
     val waitReason: String,
     val buyAlignedFactors: Int,
     val sellAlignedFactors: Int,
-    val nonNeutralFactors: Int
+    val nonNeutralFactors: Int,
+    val factorWeights: Map<String, Double> = emptyMap()
 )
 
 object Stage6Engine {
@@ -60,7 +61,9 @@ object Stage6Engine {
             else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±${"%.2f".format(java.util.Locale.US, scoreThreshold)})" }
         }
         return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason,
-            buyAligned, sellAligned, nonNeutral)
+            buyAligned, sellAligned, nonNeutral,
+            mapOf("Trend" to 25.0, "Price Action" to 20.0, "Support / Resistance" to 15.0,
+                "Momentum" to 15.0, "Candlestick" to 15.0, "Bollinger + EMA" to 10.0))
     }
 
     /**
@@ -97,6 +100,7 @@ object Stage6Engine {
         val priors = selectedNames.map { BASE_WEIGHTS.getValue(it) }
         val totalPrior = priors.sum()
         val normalizedWeights = priors.map { it * 100.0 / totalPrior }
+        val normalizedWeightMap = selectedNames.indices.associate { selectedNames[it] to normalizedWeights[it] }
         val score = strengths.indices.sumOf { normalizedWeights[it] * strengths[it] } / 100.0
         val buy = 50.0 + score * 50.0
         val sell = 100.0 - buy
@@ -118,7 +122,7 @@ object Stage6Engine {
             else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±${"%.2f".format(java.util.Locale.US, threshold)})" }
         }
         return Stage6Result(score, buy, sell, kotlin.math.abs(buy - sell), signal, reason,
-            buyAligned, sellAligned, nonNeutral)
+            buyAligned, sellAligned, nonNeutral, normalizedWeightMap)
     }
 
     val ALL_FACTOR_NAMES = listOf(
