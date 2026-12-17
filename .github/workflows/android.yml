@@ -59,7 +59,7 @@ jobs:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: gradle testDebugUnitTest
       - name: Decode release signing key
-        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag'
+        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag' && github.ref_type == 'tag'
         run: |
           printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
           test -s "$RUNNER_TEMP/release-key.jks"
