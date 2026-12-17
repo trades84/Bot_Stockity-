@@ -913,13 +913,13 @@ class InternalOverlayService : Service() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
-                maxLines = 1
+                maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
                 includeFontPadding = false
                 letterSpacing = 0.015f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
-            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(18), 1f))
+            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(28), 1f))
             compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
@@ -931,7 +931,7 @@ class InternalOverlayService : Service() {
                 else "Countdown AUTO SCAN"
             }
             infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
-            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(18)))
+            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(28)))
             compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
@@ -1009,7 +1009,8 @@ class InternalOverlayService : Service() {
                 .putBoolean("mini_panel_default_inset_migrated_v292", true)
                 .apply()
         }
-        val compactWidth = (resources.displayMetrics.widthPixels * 0.74f).toInt().coerceAtLeast(dp(120))
+        // Reserve the Stockity wallet shortcut zone (~100dp) plus a 4dp safety margin.
+        val compactWidth = (resources.displayMetrics.widthPixels - dp(104)).coerceAtLeast(dp(120))
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
