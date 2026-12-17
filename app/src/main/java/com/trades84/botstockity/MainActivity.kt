@@ -671,8 +671,22 @@ class MainActivity : Activity() {
                 }
                 contentDescription = "Kembali"
                 setOnClickListener {
-                    if (webView.canGoBack()) webView.goBack()
-                    else webView.evaluateJavascript("history.back()", null)
+                    isEnabled = false
+                    text = "‹"
+                    if (webView.canGoBack()) {
+                        webView.goBack()
+                        postDelayed({ isEnabled = true }, 250L)
+                    } else {
+                        webView.evaluateJavascript(
+                            "(function(){if(history.length>1){history.back();return 'BACK';}return 'NO_HISTORY';})()"
+                        ) { result ->
+                            if (result?.contains("NO_HISTORY") == true) {
+                                // Tidak ada halaman sebelumnya di WebView: kembali ke halaman awal Stockity.
+                                webView.loadUrl(STOCKITY_START_URL)
+                            }
+                            postDelayed({ isEnabled = true }, 250L)
+                        }
+                    }
                 }
             }.also { animateTouch(it) }
             browserTools.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
@@ -693,15 +707,18 @@ class MainActivity : Activity() {
             fun applyManualZoom(delta: Int) {
                 val next = (manualZoomLevel + delta).coerceIn(0, 5)
                 if (next == manualZoomLevel) return
-                zoomLabel.text = "Z$manualZoomLevel…"
-                val direction = if (delta < 0) 1 else -1
-                val js = "(function(d){var a=[].slice.call(document.querySelectorAll('canvas')).filter(function(c){var r=c.getBoundingClientRect();return r.width>120&&r.height>100&&r.bottom>0&&r.top<innerHeight;}).sort(function(a,b){return b.width*b.height-a.width*a.height;});if(!a.length)return 'NO_CHART';var c=a[0],r=c.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,g=42,h=d>0?12:90;function p(id,phase,px){c.dispatchEvent(new PointerEvent(phase,{pointerId:id,pointerType:'touch',isPrimary:id===1,clientX:px,clientY:y,bubbles:true,cancelable:true,buttons:phase==='pointerup'?0:1}));}p(1,'pointerdown',x-g/2);p(2,'pointerdown',x+g/2);p(1,'pointermove',x-h/2);p(2,'pointermove',x+h/2);p(2,'pointerup',x+h/2);p(1,'pointerup',x-h/2);c.dispatchEvent(new WheelEvent('wheel',{deltaY:d*120,ctrlKey:true,bubbles:true,cancelable:true,clientX:x,clientY:y}));return 'GESTURE_SENT';})($direction)"
+                val scale = 1.0 + (next * 0.15)
+                zoomLabel.text = "Z$next…"
+                val js = "(function(z){var root=document.documentElement;if(!root)return 'NO_DOCUMENT';root.style.zoom=String(z);if(document.body)document.body.style.zoom='1';return 'ZOOM_APPLIED:'+root.style.zoom;})($scale)"
                 webView.evaluateJavascript(js) { result ->
-                    if (result?.contains("GESTURE_SENT") == true) {
+                    if (result?.contains("ZOOM_APPLIED") == true) {
                         manualZoomLevel = next
-                        getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putInt("manual_zoom_level", manualZoomLevel).apply()
+                        getSharedPreferences("stockity_browser", MODE_PRIVATE).edit()
+                            .putInt("manual_zoom_level", manualZoomLevel).apply()
                         zoomLabel.text = "Z$manualZoomLevel"
-                    } else zoomLabel.text = "Z$manualZoomLevel!"
+                    } else {
+                        zoomLabel.text = "Z$manualZoomLevel!"
+                    }
                 }
             }
             val zoomOut = Button(this@MainActivity).apply {
@@ -886,6 +903,13 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 super.onPageFinished(view, url)
                 getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
+                val savedZoomLevel = getSharedPreferences("stockity_browser", MODE_PRIVATE)
+                    .getInt("manual_zoom_level", 0).coerceIn(0, 5)
+                val savedScale = 1.0 + (savedZoomLevel * 0.15)
+                view.evaluateJavascript(
+                    "(function(z){document.documentElement.style.zoom=String(z);if(document.body)document.body.style.zoom='1';return 'ZOOM_RESTORED';})($savedScale)",
+                    null
+                )
                 if (currentPage == 1) {
                     stockityReaderHandler.removeCallbacks(stockityReadLoop)
                     stockityReaderHandler.post(stockityReadLoop)
