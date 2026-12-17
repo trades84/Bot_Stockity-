@@ -59,7 +59,7 @@ jobs:
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.505-test.apk"
+          APK="Bot-Stockity-0.1.506-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
