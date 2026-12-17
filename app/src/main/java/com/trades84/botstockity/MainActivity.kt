@@ -659,37 +659,37 @@ class MainActivity : Activity() {
             }
             val backButton = Button(this@MainActivity).apply {
                 text = "‹"
-                textSize = 24f
+                textSize = 22f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
-                minWidth = dp(38); minimumWidth = dp(38)
-                minHeight = dp(38); minimumHeight = dp(38)
-                setPadding(0, 0, 0, dp(3))
+                minWidth = dp(32); minimumWidth = dp(32)
+                minHeight = dp(32); minimumHeight = dp(32)
+                setPadding(0, 0, 0, dp(2))
                 background = GradientDrawable().apply {
                     setColor(Color.rgb(0, 115, 145))
-                    cornerRadius = dp(9).toFloat()
+                    cornerRadius = dp(8).toFloat()
+                    setStroke(dp(1), Color.rgb(85, 170, 195))
                 }
-                contentDescription = "Kembali"
+                contentDescription = "Kembali di browser Stockity"
+                isFocusable = true
                 setOnClickListener {
+                    if (!isEnabled) return@setOnClickListener
                     isEnabled = false
-                    text = "‹"
                     if (webView.canGoBack()) {
                         webView.goBack()
-                        postDelayed({ isEnabled = true }, 250L)
+                        postDelayed({ isEnabled = true }, 400L)
                     } else {
+                        // Stockity adalah SPA: sebagian perpindahan halaman hanya tersimpan
+                        // di riwayat JavaScript, bukan selalu di riwayat navigasi native WebView.
                         webView.evaluateJavascript(
-                            "(function(){if(history.length>1){history.back();return 'BACK';}return 'NO_HISTORY';})()"
-                        ) { result ->
-                            if (result?.contains("NO_HISTORY") == true) {
-                                // Tidak ada halaman sebelumnya di WebView: kembali ke halaman awal Stockity.
-                                webView.loadUrl(STOCKITY_START_URL)
-                            }
-                            postDelayed({ isEnabled = true }, 250L)
+                            "(function(){if(window.history.length>1){window.history.back();return 'BACK_REQUESTED';}return 'NO_BROWSER_HISTORY';})()"
+                        ) {
+                            postDelayed({ isEnabled = true }, 400L)
                         }
                     }
                 }
             }.also { animateTouch(it) }
-            browserTools.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+            browserTools.addView(backButton, LinearLayout.LayoutParams(dp(34), dp(34)))
             val zoomRow = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
