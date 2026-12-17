@@ -482,13 +482,13 @@ class PerformanceAnalysisActivity : Activity() {
             return
         }
         val rows = mutableListOf(
-            Stage6Engine.csvRow(listOf("scanId", "time", "market", "signal", "score", "outcome", "outcomeMode") + factorColumns.keys)
+            Stage6Engine.csvRow(listOf("scanId", "time", "market", "signal", "score", "outcome", "outcomeMode") + selectedFactorColumns().keys)
         )
         signals.forEach { item ->
             rows.add(Stage6Engine.csvRow(listOf(
                 item.scanId, item.time, item.market, item.signal,
                 item.score?.toString().orEmpty(), item.outcome, item.outcomeMode
-            ) + factorColumns.keys.map { item.factors[it]?.toString().orEmpty() }))
+            ) + selectedFactorColumns().keys.map { item.factors[it]?.toString().orEmpty() }))
         }
         val filename = "botstockity_performance_${selectedMode().lowercase(Locale.US)}_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
         try {
