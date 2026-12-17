@@ -54,6 +54,25 @@ jobs:
               serviceDialogOnly = changed.length > 0 && changed.every(line => allowed.test(line.slice(1)));
             }
 
+            const servicePath = 'app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt';
+            const serviceFile = files.find(file => file.filename === servicePath);
+            let serviceDialogOnly = false;
+            if (serviceFile && serviceFile.patch) {
+              const patch = serviceFile.patch;
+              const added = patch.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++')).join('\n');
+              const removed = patch.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---')).join('\n');
+              const required = [
+                'factorSelectionPrefs', 'defaultFactorNames', 'allFactorNames',
+                'selectedFactorNames()', 'showFactorSelectionDialog()',
+                'PILIH 4–6 FAKTOR', 'Maksimal 6 faktor aktif.', 'Minimal 4 faktor harus aktif.',
+                'Pilih 4 sampai 6 faktor.'
+              ];
+              const forbidden = ['CandleDetector', 'showDetectionDialog', 'showFactorDetailDialog', 'Stage6Engine.evaluate', 'Stage5'];
+              serviceDialogOnly = required.every(value => added.includes(value)) &&
+                !forbidden.some(value => added.includes(value)) &&
+                removed.includes('val factors = listOf("Trend"');
+            }
+
             const violations = files
               .map(file => file.filename)
               .filter(path => lockedPatterns.some(pattern => pattern.test(path)) &&
