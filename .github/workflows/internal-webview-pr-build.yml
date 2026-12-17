@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505 ]
   pull_request:
     branches: [ main ]
     paths:
