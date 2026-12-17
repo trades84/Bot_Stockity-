@@ -2029,17 +2029,18 @@ class InternalOverlayService : Service() {
         val names = Stage6Engine.ALL_FACTOR_NAMES
         val selected = selectedFactorNames().toMutableSet()
         val checked = BooleanArray(names.size) { names[it] in selected }
-        val dialog = AlertDialog.Builder(this)
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
             .setTitle("PILIH 4–6 FAKTOR")
             .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
                 if (isChecked) {
                     if (selected.size >= 6) {
-                        (it as? AlertDialog)?.listView?.setItemChecked(which, false)
+                        dialog.listView.setItemChecked(which, false)
                         android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
                     } else selected.add(names[which])
                 } else {
                     if (selected.size <= 4) {
-                        (it as? AlertDialog)?.listView?.setItemChecked(which, true)
+                        dialog.listView.setItemChecked(which, true)
                         android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
                     } else selected.remove(names[which])
                 }
