@@ -3076,11 +3076,28 @@ class InternalOverlayService : Service() {
             pendingExpiryAt <= 0L ||
             SystemClock.elapsedRealtime() < pendingExpiryAt ||
             pendingOutcomeRecorded) return
+        // Jangan klasifikasikan dari snapshot SCAN lama. Jika pemicu otomatis
+        // terlewat, pertahankan sinyal untuk konfirmasi manual.
+        pendingManualReady = true
+        persistPendingSignal()
+        Log.w("BotStockityOutcome", "Sinyal ${signal} melewati EXP tanpa hasil otomatis; menunggu konfirmasi manual.")
+    }
 
-        // Gunakan candle terakhir yang SUDAH SELESAI dari hasil pembacaan SCAN
-        // terbaru. Tidak menjalankan atau mengubah pembaca/detektor candle.
-        val resultCandle = lastDetectedCandles.lastOrNull { !it.temporary }
-        val color = resultCandle?.direction?.trim()?.lowercase(Locale.US)
+    private fun checkPendingSignalExpiry() {
+        val signal = pendingSignal ?: return
+        if ((signal != "BUY" && signal != "SELL") || pendingOutcomeRecorded) return
+        if (pendingExpiryAt <= 0L || pendingManualOnly || pendingManualReady) return
+        val offsetSeconds = getSharedPreferences("internal_panel_outcome_timing", MODE_PRIVATE)
+            .getInt("record_before_expiry_seconds", 2).coerceIn(1, 10)
+        val remainingMs = pendingExpiryAt - SystemClock.elapsedRealtime()
+        if (remainingMs > offsetSeconds * 1000L) return
+        if (remainingMs <= 0L) {
+            pendingManualReady = true
+            persistPendingSignal()
+            Log.w("BotStockityOutcome", "Pemicu warna candle terlewat; menunggu hasil manual.")
+            return
+        }
+        val color = lastDetectedCandles.lastOrNull()?.direction?.trim()?.lowercase(Locale.US)
         val outcome = when {
             signal == "BUY" && color == "hijau" -> "MENANG"
             signal == "BUY" && color == "merah" -> "KALAH"
@@ -3089,44 +3106,12 @@ class InternalOverlayService : Service() {
             else -> null
         }
         if (outcome != null) {
-            recordSignalOutcome(outcome, "warna_candle_selesai:$color")
-            Log.i("BotStockityOutcome", "Sinyal $signal tercatat $outcome dari candle selesai berwarna $color.")
-            return
-        }
-
-        // Jika warna tidak tersedia/netral, jangan menebak WIN/LOSS.
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
-        appendSignalCsv(listOf(
-            "OUTCOME", pendingScanId, SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
-            version, pendingMarket, pendingPayout, "", "", "", "", "", "", "", signal,
-            "EXP selesai; warna candle hasil tidak tersedia atau netral", "", "",
-            pendingEntryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "warna_candle_tidak_valid", ""
-        ))
-        Log.w("BotStockityOutcome", "Sinyal $signal belum dikonfirmasi: warna candle hasil tidak valid.")
-        clearPendingSignal()
-    }
-
-    private fun checkPendingSignalExpiry() {
-        if (pendingSignal == null || pendingOutcomeRecorded) return
-        if (pendingExpiryAt <= 0L) return
-        if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
-        pendingManualReady = true
-        val elapsedAfterExpiry = SystemClock.elapsedRealtime() - pendingExpiryAt
-        if (elapsedAfterExpiry > 5000L || pendingEntryPrice == null) pendingManualOnly = true
-        persistPendingSignal()
-        if (pendingManualOnly) return
-        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
-        val entry = pendingEntryPrice
-        if (entry != null && exitPrice != null) {
-            val signal = pendingSignal
-            val outcome = when {
-                exitPrice == entry -> "BATAL"
-                signal == "BUY" && exitPrice > entry -> "MENANG"
-                signal == "SELL" && exitPrice < entry -> "MENANG"
-                else -> "KALAH"
-            }
-            recordSignalOutcome(outcome, "otomatis", exitPrice)
+            recordSignalOutcome(outcome, "warna_candle_otomatis_sisa_${offsetSeconds}_detik")
+            Log.i("InternalOverlayService", "Sinyal ${signal} tercatat ${outcome} pada sisa EXP ${offsetSeconds} detik; candle=${color}.")
+        } else {
+            pendingManualReady = true
+            persistPendingSignal()
+            Log.w("BotStockityOutcome", "Warna candle tidak valid pada pemicu otomatis; hasil menunggu konfirmasi manual.")
         }
     }
 
@@ -3426,6 +3411,61 @@ class InternalOverlayService : Service() {
             }
             content.addView(pendingCard)
         }
+
+        val outcomeTimingCard = panel()
+        outcomeTimingCard.addView(heading("WAKTU PENCATATAN WIN/LOSS OTOMATIS"))
+        outcomeTimingCard.addView(text(
+            "Pilih sisa waktu EXP untuk membaca warna candle. Default 2 detik agar pencatatan mendahului pergantian candle Stockity.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val outcomeTimingPrefs = getSharedPreferences("internal_panel_outcome_timing", MODE_PRIVATE)
+        val outcomeTimingRow = LinearLayout(this@InternalOverlayService).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val outcomeTimingInput = android.widget.EditText(this@InternalOverlayService).apply {
+            setText(outcomeTimingPrefs.getInt("record_before_expiry_seconds", 2).coerceIn(1, 10).toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 25, 40))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.rgb(54, 91, 119))
+            }
+        }
+        outcomeTimingRow.addView(outcomeTimingInput, LinearLayout.LayoutParams(dp(64), dp(42)))
+        outcomeTimingRow.addView(text("detik sebelum EXP selesai (1–10)", 10, MUTED).apply {
+            setPadding(dp(8), 0, dp(8), 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val saveOutcomeTimingButton = Button(this@InternalOverlayService).apply {
+            text = "SIMPAN"
+            textSize = 10f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener {
+                val seconds = outcomeTimingInput.text?.toString()?.toIntOrNull()
+                if (seconds == null || seconds !in 1..10) {
+                    android.widget.Toast.makeText(this@InternalOverlayService, "Masukkan waktu 1 sampai 10 detik.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    outcomeTimingPrefs.edit().putInt("record_before_expiry_seconds", seconds).apply()
+                    android.widget.Toast.makeText(this@InternalOverlayService, "Waktu pencatatan WIN/LOSS disimpan: $seconds detik.", android.widget.Toast.LENGTH_SHORT).show()
+                    dialogSafeDismiss()
+                    showSignalDialog()
+                }
+            }
+        }
+        outcomeTimingRow.addView(saveOutcomeTimingButton, LinearLayout.LayoutParams(dp(104), dp(44)))
+        outcomeTimingCard.addView(outcomeTimingRow)
+        content.addView(outcomeTimingCard)
 
         val autoScanCard = panel()
         autoScanCard.addView(heading("AUTO SCAN"))
