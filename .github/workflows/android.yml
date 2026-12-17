@@ -1,5 +1,4 @@
 name: Android APK and Release
-# PR builds are debug-only; releases are tag-only.
 on:
   workflow_dispatch:
   pull_request:
@@ -60,12 +59,12 @@ jobs:
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: gradle testDebugUnitTest
       - name: Decode release signing key
-        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag' && github.ref_type == 'tag'
+        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag'
         run: |
           printf '%s' "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
           test -s "$RUNNER_TEMP/release-key.jks"
       - name: Build signed release APK
-        if: env.HAS_SIGNING_KEY == 'true'
+        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag'
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}
           APP_VERSION_CODE: ${{ steps.version.outputs.code }}
@@ -91,7 +90,7 @@ jobs:
           path: Bot-Stockity-*.apk
           if-no-files-found: error
       - name: Publish signed APK to GitHub Releases
-        if: env.HAS_SIGNING_KEY == 'true'
+        if: env.HAS_SIGNING_KEY == 'true' && github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
