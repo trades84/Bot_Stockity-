@@ -2183,12 +2183,24 @@ class InternalOverlayService : Service() {
             separator <= 0 || separator >= line.lastIndex
         }
 
-        val displayedEntries = entries.toMutableList()
-        // Bobot faktor aktif ditampilkan di dialog yang sama untuk semua faktor.
-        // Nilai diambil dari hasil Stage 6 yang sudah dihitung; tidak menghitung ulang bobot.
+        // Satukan baris indikator yang berulang dan selalu tampilkan bobot
+        // hasil normalisasi Stage 6 untuk faktor yang sedang aktif.
         val activeWeight = lastStage6Result?.factorWeights?.get(name)
-        if (displayedEntries.none { it.first.equals("Bobot", true) || it.first.equals("Bobot aktif", true) } && activeWeight != null) {
-            displayedEntries.add("Bobot" to (String.format(Locale.US, "%.2f", activeWeight) + "%"))
+        val displayedEntries = mutableListOf<Pair<String, String>>()
+        val seenKeys = mutableSetOf<String>()
+        entries.forEach { entry ->
+            val key = entry.first.trim().lowercase(Locale.US)
+            if (key == "bobot" || key == "bobot aktif") {
+                if (activeWeight != null && "bobot" !in seenKeys) {
+                    displayedEntries.add("Bobot aktif" to (String.format(Locale.US, "%.2f", activeWeight) + "%"))
+                    seenKeys.add("bobot")
+                }
+            } else if (seenKeys.add(key)) {
+                displayedEntries.add(entry)
+            }
+        }
+        if (activeWeight != null && "bobot" !in seenKeys) {
+            displayedEntries.add("Bobot aktif" to (String.format(Locale.US, "%.2f", activeWeight) + "%"))
         }
 
         if (displayedEntries.isNotEmpty()) {
@@ -2206,7 +2218,7 @@ class InternalOverlayService : Service() {
                     maxWidth = dp(190)
                 })
                 indicatorCard.addView(row)
-                if (index < entries.lastIndex) indicatorCard.addView(View(this).apply {
+                if (index < displayedEntries.lastIndex) indicatorCard.addView(View(this).apply {
                     setBackgroundColor(Color.rgb(43, 60, 79))
                 }, LinearLayout.LayoutParams(-1, dp(1)))
             }
