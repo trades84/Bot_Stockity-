@@ -914,44 +914,49 @@ class InternalOverlayService : Service() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             val compactMarketText = if (marketActive) {
-                "$market  •  PAYOUT $payout\n${marketStatusLabel()}"
+                "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}"
             } else {
-                "Stockity tidak aktif  •  PAYOUT --\nMenunggu pembacaan"
+                "Stockity tidak aktif  •  PAYOUT --  •  Menunggu pembacaan"
             }
             compactInfoTextView = text(compactMarketText, 10, Color.rgb(185, 202, 220)).apply {
-                maxLines = 2
+                maxLines = 1
                 ellipsize = null
                 includeFontPadding = false
                 gravity = Gravity.CENTER_VERTICAL
-                letterSpacing = 0.01f
+                letterSpacing = 0.005f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                setPadding(dp(1), 0, dp(2), 0)
+                setPadding(0, 0, dp(2), 0)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    setAutoSizeTextTypeUniformWithConfiguration(7, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }
             }
-            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(28), 1f))
-            compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
+            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(24), 1f))
+            compactCountdownTextView = text(compactCountdownLabel(), 9, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 textAlignment = View.TEXT_ALIGNMENT_VIEW_END
-                minWidth = dp(42)
+                minWidth = dp(38)
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-                setPadding(dp(4), 0, 0, 0)
+                setPadding(dp(3), 0, 0, 0)
                 contentDescription = if (text == "OFF")
                     "AUTO SCAN OFF; tombol SCAN manual tetap dapat digunakan"
                 else "Countdown AUTO SCAN"
             }
-            infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
-            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(28)))
-            compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
+            infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(24)))
+            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(24)))
+            compactSignalTextView = text("WAIT", 11, Color.rgb(242, 201, 76)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
                 maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = null
+                setPadding(0, 0, 0, 0)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                }
             }
-            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-                topMargin = dp(1)
-            })
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, dp(24)))
             root.isClickable = true
             var downX = 0f
             var downY = 0f
@@ -1830,7 +1835,15 @@ class InternalOverlayService : Service() {
         compactCountdownTextView?.text = countdown
         lastRenderedCountdown = countdown
         compactInfoTextView?.apply {
-            text = market + "  •  PAYOUT " + payout + "  •  " + marketStatusLabel()
+            val marketLine = if (marketActive) "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}"
+                else "Stockity tidak aktif  •  PAYOUT --  •  Menunggu pembacaan"
+            val statusStart = marketLine.lastIndexOf(marketStatusLabel()).takeIf { it >= 0 } ?: -1
+            val styled = android.text.SpannableString(marketLine)
+            if (statusStart >= 0) styled.setSpan(
+                android.text.style.ForegroundColorSpan(if (marketActive) GREEN else MUTED),
+                statusStart, marketLine.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            text = styled
             setTextColor(MUTED)
         }
         compactSignalTextView?.apply {
@@ -1847,11 +1860,11 @@ class InternalOverlayService : Service() {
                     setTextColor(Color.rgb(242, 201, 76))
                 }
                 result.signal == "BUY" -> {
-                    text = "BUY  ${"%.0f".format(Locale.US, result.buy)}"
+                    text = "BUY • Faktor searah BUY: ${result.buyAlignedFactors}/${selectedFactorNames().size}"
                     setTextColor(GREEN)
                 }
                 result.signal == "SELL" -> {
-                    text = "SELL  ${"%.0f".format(Locale.US, result.sell)}"
+                    text = "SELL • Faktor searah SELL: ${result.sellAlignedFactors}/${selectedFactorNames().size}"
                     setTextColor(RED)
                 }
                 else -> {
