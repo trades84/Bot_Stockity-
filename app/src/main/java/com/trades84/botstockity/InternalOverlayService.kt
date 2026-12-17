@@ -316,6 +316,7 @@ class InternalOverlayService : Service() {
         compactSignalTextView = null
         compactCountdownTextView = null
         marketTextView = null
+        marketRegimeTextView = null
         payoutTextView = null
         timingTextView = null
         captureStatusView = null
