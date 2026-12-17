@@ -95,6 +95,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Bot-Stockity-0.1.506-test-apk
-          path: Bot-Stockity-0.1.505-test.apk
+          path: Bot-Stockity-0.1.506-test.apk
           if-no-files-found: error
           retention-days: 14
