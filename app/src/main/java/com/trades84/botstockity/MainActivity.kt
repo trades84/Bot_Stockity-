@@ -602,8 +602,9 @@ class MainActivity : Activity() {
                                 kotlin.math.abs(event.y - lastTapY) <= dp(48)
                             if (now - lastTapAt in 1..doubleTapTimeout && closeToLastTap) {
                                 // Double-tap hanya diterima pada elemen grafik, bukan kontrol transaksi.
-                                val x = event.x.toInt()
-                                val y = event.y.toInt()
+                                val density = resources.displayMetrics.density
+                                val x = (event.x / density).toInt()
+                                val y = (event.y / density).toInt()
                                 webView.evaluateJavascript(
                                     "(function(x,y){var e=document.elementFromPoint(x,y);for(var i=0;e&&i<6;i++,e=e.parentElement){var t=((e.tagName||'')+' '+(e.id||'')+' '+(e.className||'')).toLowerCase();if(e.tagName==='CANVAS'||/chart|candle|tradingview|highcharts|kline/.test(t))return 'chart';if(/button|input|select|textarea/.test((e.tagName||'').toLowerCase()))return 'control';}return 'other';})($x,$y)"
                                 ) { result ->
@@ -674,7 +675,7 @@ class MainActivity : Activity() {
             fun applyManualZoom(delta: Int) {
                 val next = (manualZoomLevel + delta).coerceIn(0, 5)
                 if (next == manualZoomLevel) return
-                val direction = if (delta > 0) 1 else -1
+                val direction = if (delta > 0) -1 else 1
                 // Target hanya canvas grafik terbesar yang terlihat; tidak menekan elemen Stockity.
                 val js = "(function(d){var a=[].slice.call(document.querySelectorAll('canvas')).filter(function(c){var r=c.getBoundingClientRect();return r.width>120&&r.height>100&&r.bottom>0&&r.top<innerHeight;}).sort(function(a,b){return b.width*b.height-a.width*a.height;});if(!a.length)return 'NO_CHART_CANVAS';var c=a[0],r=c.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;var ev=new WheelEvent('wheel',{deltaY:d*120,ctrlKey:true,bubbles:true,cancelable:true,clientX:x,clientY:y});c.dispatchEvent(ev);return 'WHEEL_SENT';})($direction)"
                 webView.evaluateJavascript(js) { result ->
