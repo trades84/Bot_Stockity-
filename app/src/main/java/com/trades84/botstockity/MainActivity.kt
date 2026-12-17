@@ -640,6 +640,23 @@ class MainActivity : Activity() {
                 }
                 elevation = dp(8).toFloat()
             }
+            fun animateTouch(button: Button) {
+                button.isHapticFeedbackEnabled = true
+                button.setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            view.animate().cancel()
+                            view.animate().scaleX(0.88f).scaleY(0.88f).alpha(0.68f).setDuration(70L).start()
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            view.animate().cancel()
+                            view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140L).start()
+                        }
+                    }
+                    false
+                }
+            }
             val backButton = Button(this@MainActivity).apply {
                 text = "‹"
                 textSize = 24f
@@ -672,23 +689,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 minWidth = dp(30)
             }
-            fun animateTouch(button: Button) {
-                button.isHapticFeedbackEnabled = true
-                button.setOnTouchListener { view, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                            view.animate().cancel()
-                            view.animate().scaleX(0.88f).scaleY(0.88f).alpha(0.68f).setDuration(70L).start()
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            view.animate().cancel()
-                            view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140L).start()
-                        }
-                    }
-                    false
-                }
-            }
+
             fun applyManualZoom(delta: Int) {
                 val next = (manualZoomLevel + delta).coerceIn(0, 5)
                 if (next == manualZoomLevel) return
