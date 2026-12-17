@@ -849,6 +849,9 @@ class MainActivity : Activity() {
     }
 
     private fun updateInternalPanelHostVisibility(visible: Boolean) {
+        // Hide/show the in-process WindowManager view synchronously; the service intent
+        // remains as a state synchronization fallback and does not stop SCAN or WebView.
+        InternalOverlayService.setHostVisibleImmediately(visible)
         if (!InternalOverlayService.isRunning) return
         startService(Intent(this, InternalOverlayService::class.java)
             .setAction(InternalOverlayService.ACTION_SET_HOST_VISIBLE)
@@ -861,6 +864,12 @@ class MainActivity : Activity() {
             InternalWebViewCapture.attach(this, webView, bottomNavigation)
         }
         updateInternalPanelHostVisibility(currentPage == 1)
+    }
+
+    override fun onUserLeaveHint() {
+        // Android calls this as the user leaves for Home/Recents/app switching.
+        updateInternalPanelHostVisibility(false)
+        super.onUserLeaveHint()
     }
 
     override fun onPause() {
