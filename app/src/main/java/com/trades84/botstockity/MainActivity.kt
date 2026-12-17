@@ -582,7 +582,11 @@ class MainActivity : Activity() {
             addView(webView, FrameLayout.LayoutParams(-1, -1))
             var touchDownX = 0f
             var touchDownY = 0f
+            var lastTapAt = 0L
+            var lastTapX = 0f
+            var lastTapY = 0f
             val touchSlop = ViewConfiguration.get(this@MainActivity).scaledTouchSlop.toFloat()
+            val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
             webView.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -592,17 +596,120 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_UP -> {
                         val dx = event.x - touchDownX
                         val dy = event.y - touchDownY
-                        // Geser horizontal tidak lagi dipakai untuk navigasi halaman.
-                        // Gestur grafik tetap diteruskan ke WebView; tap tunggal mempertahankan
-                        // perilaku lama untuk menampilkan/menyembunyikan navigasi bawah.
                         if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
-                            toggleStockityNavigation()
+                            val now = event.eventTime
+                            val closeToLastTap = kotlin.math.abs(event.x - lastTapX) <= dp(48) &&
+                                kotlin.math.abs(event.y - lastTapY) <= dp(48)
+                            if (now - lastTapAt in 1..doubleTapTimeout && closeToLastTap) {
+                                // Double-tap hanya diterima pada elemen grafik, bukan kontrol transaksi.
+                                val x = event.x.toInt()
+                                val y = event.y.toInt()
+                                webView.evaluateJavascript(
+                                    "(function(x,y){var e=document.elementFromPoint(x,y);for(var i=0;e&&i<6;i++,e=e.parentElement){var t=((e.tagName||'')+' '+(e.id||'')+' '+(e.className||'')).toLowerCase();if(e.tagName==='CANVAS'||/chart|candle|tradingview|highcharts|kline/.test(t))return 'chart';if(/button|input|select|textarea/.test((e.tagName||'').toLowerCase()))return 'control';}return 'other';})($x,$y)"
+                                ) { result ->
+                                    if (result?.trim('"') == "chart") {
+                                        stockityNavVisible = true
+                                        bottomNavigation?.visibility = View.VISIBLE
+                                    }
+                                }
+                                lastTapAt = 0L
+                            } else {
+                                lastTapAt = now
+                                lastTapX = event.x
+                                lastTapY = event.y
+                                // Tap tunggal menyembunyikan navigasi; double-tap menampilkannya kembali.
+                                stockityNavVisible = false
+                                bottomNavigation?.visibility = View.GONE
+                            }
                         }
                     }
                     MotionEvent.ACTION_CANCEL -> Unit
                 }
                 false
             }
+
+            val browserTools = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(205, 13, 23, 39))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.rgb(55, 83, 108))
+                }
+                elevation = dp(8).toFloat()
+            }
+            val backButton = Button(this@MainActivity).apply {
+                text = "‹"
+                textSize = 24f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                minWidth = dp(38); minimumWidth = dp(38)
+                minHeight = dp(38); minimumHeight = dp(38)
+                setPadding(0, 0, 0, dp(3))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(0, 115, 145))
+                    cornerRadius = dp(9).toFloat()
+                }
+                contentDescription = "Kembali"
+                setOnClickListener {
+                    if (webView.canGoBack()) webView.goBack()
+                    else webView.evaluateJavascript("history.back()", null)
+                }
+            }
+            browserTools.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val zoomRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            var manualZoomLevel = getSharedPreferences("stockity_browser", MODE_PRIVATE)
+                .getInt("manual_zoom_level", 0).coerceIn(0, 5)
+            val zoomLabel = TextView(this@MainActivity).apply {
+                text = "Z$manualZoomLevel"
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                minWidth = dp(30)
+            }
+            fun applyManualZoom(delta: Int) {
+                val next = (manualZoomLevel + delta).coerceIn(0, 5)
+                if (next == manualZoomLevel) return
+                val direction = if (delta > 0) 1 else -1
+                // Target hanya canvas grafik terbesar yang terlihat; tidak menekan elemen Stockity.
+                val js = "(function(d){var a=[].slice.call(document.querySelectorAll('canvas')).filter(function(c){var r=c.getBoundingClientRect();return r.width>120&&r.height>100&&r.bottom>0&&r.top<innerHeight;}).sort(function(a,b){return b.width*b.height-a.width*a.height;});if(!a.length)return 'NO_CHART_CANVAS';var c=a[0],r=c.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;var ev=new WheelEvent('wheel',{deltaY:d*120,ctrlKey:true,bubbles:true,cancelable:true,clientX:x,clientY:y});c.dispatchEvent(ev);return 'WHEEL_SENT';})($direction)"
+                webView.evaluateJavascript(js) { result ->
+                    if (result?.contains("WHEEL_SENT") == true) {
+                        manualZoomLevel = next
+                        getSharedPreferences("stockity_browser", MODE_PRIVATE).edit()
+                            .putInt("manual_zoom_level", manualZoomLevel).apply()
+                        zoomLabel.text = "Z$manualZoomLevel"
+                    } else {
+                        zoomLabel.text = "Z$manualZoomLevel!"
+                    }
+                }
+            }
+            val zoomOut = Button(this@MainActivity).apply {
+                text = "−"; isAllCaps = false; textSize = 17f; setTextColor(Color.WHITE)
+                minWidth = dp(30); minimumWidth = dp(30); minHeight = dp(34); minimumHeight = dp(34)
+                setPadding(0, 0, 0, 0)
+                background = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(7).toFloat() }
+                setOnClickListener { applyManualZoom(-1) }
+            }
+            val zoomIn = Button(this@MainActivity).apply {
+                text = "+"; isAllCaps = false; textSize = 17f; setTextColor(Color.WHITE)
+                minWidth = dp(30); minimumWidth = dp(30); minHeight = dp(34); minimumHeight = dp(34)
+                setPadding(0, 0, 0, 0)
+                background = GradientDrawable().apply { setColor(Color.rgb(37, 57, 77)); cornerRadius = dp(7).toFloat() }
+                setOnClickListener { applyManualZoom(1) }
+            }
+            zoomRow.addView(zoomOut)
+            zoomRow.addView(zoomLabel)
+            zoomRow.addView(zoomIn)
+            browserTools.addView(zoomRow)
+            addView(browserTools, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(72)
+                marginEnd = dp(8)
+            })
         }
         val contentContainer = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
