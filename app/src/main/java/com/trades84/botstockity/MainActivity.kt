@@ -707,17 +707,36 @@ class MainActivity : Activity() {
             fun applyManualZoom(delta: Int) {
                 val next = (manualZoomLevel + delta).coerceIn(0, 5)
                 if (next == manualZoomLevel) return
-                val scale = 1.0 + (next * 0.15)
+                val wheelDelta = if (delta > 0) -120 else 120
                 zoomLabel.text = "Z$next…"
-                val js = "(function(z){var root=document.documentElement;if(!root)return 'NO_DOCUMENT';root.style.zoom=String(z);if(document.body)document.body.style.zoom='1';return 'ZOOM_APPLIED:'+root.style.zoom;})($scale)"
+                val js = """
+                    (function(d){
+                      var canvases=Array.prototype.slice.call(document.querySelectorAll('canvas'));
+                      canvases=canvases.filter(function(c){
+                        var r=c.getBoundingClientRect(),s=getComputedStyle(c);
+                        return r.width>80&&r.height>60&&s.display!=='none'&&s.visibility!=='hidden';
+                      }).sort(function(a,b){
+                        var x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
+                        return (y.width*y.height)-(x.width*x.height);
+                      });
+                      if(!canvases.length)return 'NO_CHART_CANVAS';
+                      var canvas=canvases[0],r=canvas.getBoundingClientRect();
+                      var target=canvas.parentElement||canvas;
+                      var x=r.left+r.width/2,y=r.top+r.height/2;
+                      var ev=new WheelEvent('wheel',{deltaY:d,deltaX:0,deltaMode:0,
+                        bubbles:true,cancelable:true,clientX:x,clientY:y});
+                      target.dispatchEvent(ev);
+                      return 'CHART_WHEEL_SENT';
+                    })($wheelDelta)
+                """.trimIndent()
                 webView.evaluateJavascript(js) { result ->
-                    if (result?.contains("ZOOM_APPLIED") == true) {
+                    if (result?.contains("CHART_WHEEL_SENT") == true) {
                         manualZoomLevel = next
                         getSharedPreferences("stockity_browser", MODE_PRIVATE).edit()
                             .putInt("manual_zoom_level", manualZoomLevel).apply()
                         zoomLabel.text = "Z$manualZoomLevel"
                     } else {
-                        zoomLabel.text = "Z$manualZoomLevel!"
+                        zoomLabel.text = "Z$manualZoomLevel"
                     }
                 }
             }
@@ -905,11 +924,31 @@ class MainActivity : Activity() {
                 getSharedPreferences("stockity_browser", MODE_PRIVATE).edit().putString("last_url", url).apply()
                 val savedZoomLevel = getSharedPreferences("stockity_browser", MODE_PRIVATE)
                     .getInt("manual_zoom_level", 0).coerceIn(0, 5)
-                val savedScale = 1.0 + (savedZoomLevel * 0.15)
-                view.evaluateJavascript(
-                    "(function(z){document.documentElement.style.zoom=String(z);if(document.body)document.body.style.zoom='1';return 'ZOOM_RESTORED';})($savedScale)",
-                    null
-                )
+                if (savedZoomLevel > 0) {
+                    view.postDelayed({
+                        val wheelSteps = savedZoomLevel
+                        val replayJs = """
+                            (function(n){
+                              var canvases=Array.prototype.slice.call(document.querySelectorAll('canvas'));
+                              canvases=canvases.filter(function(c){
+                                var r=c.getBoundingClientRect(),s=getComputedStyle(c);
+                                return r.width>80&&r.height>60&&s.display!=='none'&&s.visibility!=='hidden';
+                              }).sort(function(a,b){
+                                var x=a.getBoundingClientRect(),y=b.getBoundingClientRect();
+                                return (y.width*y.height)-(x.width*x.height);
+                              });
+                              if(!canvases.length)return 'NO_CHART_CANVAS';
+                              var c=canvases[0],r=c.getBoundingClientRect(),t=c.parentElement||c;
+                              for(var i=0;i<n;i++)t.dispatchEvent(new WheelEvent('wheel',{
+                                deltaY:-120,deltaX:0,deltaMode:0,bubbles:true,cancelable:true,
+                                clientX:r.left+r.width/2,clientY:r.top+r.height/2
+                              }));
+                              return 'CHART_ZOOM_RESTORED';
+                            })($wheelSteps)
+                        """.trimIndent()
+                        view.evaluateJavascript(replayJs, null)
+                    }, 1200L)
+                }
                 if (currentPage == 1) {
                     stockityReaderHandler.removeCallbacks(stockityReadLoop)
                     stockityReaderHandler.post(stockityReadLoop)
