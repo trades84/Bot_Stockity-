@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505 ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.505"
-      APP_VERSION_CODE: "505"
+      APP_VERSION: "0.1.506"
+      APP_VERSION_CODE: "506"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.505-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.506-test.apk
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
@@ -94,7 +94,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.505-test-apk
+          name: Bot-Stockity-0.1.506-test-apk
           path: Bot-Stockity-0.1.505-test.apk
           if-no-files-found: error
           retention-days: 14
