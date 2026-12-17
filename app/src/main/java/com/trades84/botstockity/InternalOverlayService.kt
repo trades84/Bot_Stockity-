@@ -2699,8 +2699,10 @@ class InternalOverlayService : Service() {
             .putInt("market:$market:SELL", prefs.getInt("market:$market:SELL", 0) + if (result.signal == "SELL") 1 else 0)
             .putInt("market:$market:WAIT", prefs.getInt("market:$market:WAIT", 0) + if (result.signal == "WAIT") 1 else 0)
             .apply()
+        // Setiap SCAN baru menyegarkan snapshot candle; evaluasi sinyal lama
+        // yang EXP-nya sudah selesai sebelum membuat sinyal valid berikutnya.
+        archiveExpiredSignalBeforeReplacement()
         if (result.signal == "BUY" || result.signal == "SELL") {
-            archiveExpiredSignalBeforeReplacement()
             pendingSignal = result.signal
             pendingScanId = lastScanId
             pendingMarket = market
@@ -2798,17 +2800,33 @@ class InternalOverlayService : Service() {
             SystemClock.elapsedRealtime() < pendingExpiryAt ||
             pendingOutcomeRecorded) return
 
-        // Pertahankan jejak sinyal lama di CSV jika harga expiry tidak tersedia
-        // dan pengguna belum mencatat hasil manual sebelum siklus scan berikutnya.
+        // Gunakan candle terakhir yang SUDAH SELESAI dari hasil pembacaan SCAN
+        // terbaru. Tidak menjalankan atau mengubah pembaca/detektor candle.
+        val resultCandle = lastDetectedCandles.lastOrNull { !it.temporary }
+        val color = resultCandle?.direction?.trim()?.lowercase(Locale.US)
+        val outcome = when {
+            signal == "BUY" && color == "hijau" -> "MENANG"
+            signal == "BUY" && color == "merah" -> "KALAH"
+            signal == "SELL" && color == "merah" -> "MENANG"
+            signal == "SELL" && color == "hijau" -> "KALAH"
+            else -> null
+        }
+        if (outcome != null) {
+            recordSignalOutcome(outcome, "warna_candle_selesai:$color")
+            Log.i("BotStockityOutcome", "Sinyal $signal tercatat $outcome dari candle selesai berwarna $color.")
+            return
+        }
+
+        // Jika warna tidak tersedia/netral, jangan menebak WIN/LOSS.
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
             version, pendingMarket, pendingPayout, "", "", "", "", "", "", "", signal,
-            "EXP selesai; hasil belum dikonfirmasi sebelum SCAN ulang", "", "",
-            pendingEntryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "auto_rescan_after_expiry", ""
+            "EXP selesai; warna candle hasil tidak tersedia atau netral", "", "",
+            pendingEntryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "warna_candle_tidak_valid", ""
         ))
+        Log.w("BotStockityOutcome", "Sinyal $signal belum dikonfirmasi: warna candle hasil tidak valid.")
         clearPendingSignal()
-        Log.i("BotStockityOutcome", "Sinyal $signal diarsipkan sebagai BELUM_DIKONFIRMASI sebelum scan ulang.")
     }
 
     private fun checkPendingSignalExpiry() {
