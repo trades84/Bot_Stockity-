@@ -22,6 +22,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.text.InputType
 import android.graphics.Canvas
@@ -147,6 +149,7 @@ class MainActivity : Activity() {
     private var dashboardAuditValue: TextView? = null
     private var dashboardCancelledValue: TextView? = null
     private var dashboardUnclassifiedValue: TextView? = null
+    private val dashboardSourcePrefs by lazy { getSharedPreferences("dashboard_signal_stats_settings", MODE_PRIVATE) }
     private var stockityWebView: WebView? = null
     private var bottomNavigation: LinearLayout? = null
     private var stockityNavVisible = true
@@ -199,6 +202,22 @@ class MainActivity : Activity() {
         homeSections.add(header)
 
         val statsSection = sectionBox("STATISTIK SINYAL")
+        statsSection.addView(label("SUMBER DATA", 10, muted))
+        val statsSourceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("EKSTERNAL", "INTERNAL"))
+            setSelection(if (dashboardSourcePrefs.getString("source_mode", "EKSTERNAL") == "INTERNAL") 1 else 0)
+        }
+        statsSection.addView(statsSourceSpinner, LinearLayout.LayoutParams(-1, dp(48)))
+        statsSourceSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val mode = if (position == 1) "INTERNAL" else "EKSTERNAL"
+                if (dashboardSourcePrefs.getString("source_mode", "EKSTERNAL") != mode) {
+                    dashboardSourcePrefs.edit().putString("source_mode", mode).apply()
+                    refreshDashboardStats()
+                }
+            }
+        }
         val resultCards = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -927,7 +946,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDashboardStats() {
-        val stats = readDashboardSignalStats()
+        val mode = dashboardSourcePrefs.getString("source_mode", "EKSTERNAL") ?: "EKSTERNAL"
+        val stats = readDashboardSignalStats(mode)
         dashboardWinValue?.text = stats.wins.toString()
         dashboardLossValue?.text = stats.losses.toString()
         dashboardTotalValue?.text = stats.totalSignals.toString()
@@ -938,14 +958,15 @@ class MainActivity : Activity() {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
         dashboardAuditValue?.text =
-            "Sumber tunggal: stockity_signal_log.csv • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
+            "Sumber tunggal: ${if (mode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"} • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
             "Statistik lama yang tidak memiliki pasangan scanId tidak dicampurkan ke laporan." +
             if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
     }
 
-    private fun readDashboardSignalStats(): DashboardSignalStats {
+    private fun readDashboardSignalStats(mode: String): DashboardSignalStats {
         return try {
-            val file = File(filesDir, "stockity_signal_log.csv")
+            val filename = if (mode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
+            val file = File(filesDir, filename)
             val records = if (file.exists() && file.length() > 0L) {
                 parseDashboardCsv(file.readText(Charsets.UTF_8))
             } else emptyList()
