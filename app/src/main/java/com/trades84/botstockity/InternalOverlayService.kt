@@ -908,7 +908,7 @@ class InternalOverlayService : Service() {
                 cornerRadius = dp(14).toFloat()
                 setStroke(dp(1), Color.rgb(48, 91, 119))
             }
-            root.setPadding(dp(11), dp(6), dp(11), dp(6))
+            root.setPadding(dp(11), dp(4), dp(11), dp(4))
             val infoRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -920,8 +920,10 @@ class InternalOverlayService : Service() {
                 includeFontPadding = false
                 letterSpacing = 0.015f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                // Remove the generic text helper's vertical padding so both lines fit cleanly.
+                setPadding(dp(1), 0, dp(1), 0)
             }
-            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(32), 1f))
+            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(28), 1f))
             compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
@@ -933,7 +935,7 @@ class InternalOverlayService : Service() {
                 else "Countdown AUTO SCAN"
             }
             infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
-            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(32)))
+            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(28)))
             compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
@@ -1016,7 +1018,7 @@ class InternalOverlayService : Service() {
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(64),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(60),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
