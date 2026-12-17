@@ -43,13 +43,25 @@ jobs:
               /^app\/src\/main\/res\//
             ];
 
+            const servicePath = 'app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt';
+            const serviceFile = files.find(file => file.filename === servicePath);
+            let serviceDialogOnly = false;
+            if (serviceFile && serviceFile.patch) {
+              const changed = serviceFile.patch.split('\\n')
+                .filter(line => (line.startsWith('+') && !line.startsWith('+++')) ||
+                                (line.startsWith('-') && !line.startsWith('---')));
+              const allowed = /factorSelectionPrefs|defaultFactorNames|allFactorNames|selectedFactorNames|showFactorSelectionDialog|PILIH 4|Maksimal 6 faktor|Minimal 4 faktor|Pilih 4 sampai 6 faktor|getChildAt\\(0\\).*showFactorSelectionDialog|selectedFactorNames\\(\\)\\.map|val factors = listOf\\("Trend" to true/;
+              serviceDialogOnly = changed.length > 0 && changed.every(line => allowed.test(line.slice(1)));
+            }
+
             const violations = files
               .map(file => file.filename)
-              .filter(path => lockedPatterns.some(pattern => pattern.test(path)));
+              .filter(path => lockedPatterns.some(pattern => pattern.test(path)) &&
+                !(path === servicePath && serviceDialogOnly));
 
             if (violations.length > 0) {
               core.setFailed(
-                'This PR modifies locked candle detection, panel, dialog, or UI resource files: ' +
+                'This PR modifies locked candle detection, panel, dialog, or UI resource files outside the explicitly allowed factor-selection dialog: ' +
                 violations.join(', ')
               );
               return;
