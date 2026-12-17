@@ -59,6 +59,7 @@ class InternalOverlayService : Service() {
     private var compactCountdownTextView: TextView? = null
     private var compactMarketTextView: TextView? = null
     private var marketTextView: TextView? = null
+    private var marketRegimeTextView: TextView? = null
     private var payoutTextView: TextView? = null
     private var timingTextView: TextView? = null
     private var captureStatusView: TextView? = null
@@ -394,6 +395,13 @@ class InternalOverlayService : Service() {
                 }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                marketRegimeTextView = text(marketRegimeLabel(), 10, marketRegimeColor()).apply {
+                    maxLines = 1
+                    includeFontPadding = false
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    setPadding(0, dp(3), 0, 0)
+                }
+                identity.addView(marketRegimeTextView)
                 // Diagnostik DOM/OCR tetap dipelihara untuk log/debug, tetapi tidak ditampilkan di kartu MARKET.
                 readerDiagnosticTextView = null
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
@@ -1405,6 +1413,7 @@ class InternalOverlayService : Service() {
 
     private fun refreshExpandedPanel() {
         marketTextView?.apply { text = market; setTextColor(if (marketActive) Color.WHITE else MUTED) }
+        marketRegimeTextView?.apply { text = marketRegimeLabel(); setTextColor(marketRegimeColor()) }
         payoutTextView?.apply { text = payout; setTextColor(if (marketActive) GREEN else MUTED) }
         statusTextView?.apply {
             text = marketStatusLabel()
@@ -1450,6 +1459,34 @@ class InternalOverlayService : Service() {
             ((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt().coerceIn(0, 60)
         } else null
         timingTextView?.text = "${formatTimer(buy)} / ${expRemaining?.let { formatTimer(it) } ?: "--:--"}"
+    }
+
+    // Klasifikasi tampilan memakai hasil analisis terakhir; tidak masuk ke Stage 6 atau keputusan sinyal.
+    private fun marketRegimeLabel(): String {
+        val analysis = lastAnalysis ?: return "KONDISI: MENUNGGU SCAN"
+        if (analysis.candleCount < 25 || analysis.trend == null) return "KONDISI: DATA BELUM CUKUP"
+        val atrRatio = if (analysis.medianAtr > 0.0) analysis.atr / analysis.medianAtr else 1.0
+        val flatSlope = kotlin.math.abs(analysis.emaSlopeAtr) <= analysis.emaFlatSlopeAtrThreshold
+        val weakTrend = kotlin.math.abs(analysis.trend.strength) < 0.15
+        val directionConflict = (analysis.trend.strength > 0.0 && analysis.emaSlopeAtr < -analysis.emaFlatSlopeAtrThreshold) ||
+            (analysis.trend.strength < 0.0 && analysis.emaSlopeAtr > analysis.emaFlatSlopeAtrThreshold)
+        return when {
+            atrRatio >= 2.5 -> "KONDISI: VOLATILE"
+            analysis.adx != null && analysis.adx < analysis.adxSidewaysThreshold && flatSlope -> "KONDISI: SIDEWAYS"
+            directionConflict || weakTrend -> "KONDISI: TRANSISI"
+            analysis.trend.strength > 0.0 -> "KONDISI: UPTREND"
+            analysis.trend.strength < 0.0 -> "KONDISI: DOWNTREND"
+            else -> "KONDISI: TRANSISI"
+        }
+    }
+
+    private fun marketRegimeColor(): Int = when {
+        marketRegimeLabel().endsWith("UPTREND") -> GREEN
+        marketRegimeLabel().endsWith("DOWNTREND") -> RED
+        marketRegimeLabel().endsWith("SIDEWAYS") -> Color.rgb(242, 201, 76)
+        marketRegimeLabel().endsWith("VOLATILE") -> Color.rgb(255, 170, 70)
+        marketRegimeLabel().endsWith("TRANSISI") -> Color.rgb(150, 170, 210)
+        else -> MUTED
     }
 
     private fun hasFreshMarketRead(): Boolean = lastMarketReadAt > 0L && SystemClock.elapsedRealtime() - lastMarketReadAt <= 8000L && readerConsecutiveFailures < 3
