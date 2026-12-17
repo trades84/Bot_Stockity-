@@ -2188,7 +2188,7 @@ class InternalOverlayService : Service() {
         // Nilai diambil dari hasil Stage 6 yang sudah dihitung; tidak menghitung ulang bobot.
         val activeWeight = lastStage6Result?.factorWeights?.get(name)
         if (displayedEntries.none { it.first.equals("Bobot", true) || it.first.equals("Bobot aktif", true) } && activeWeight != null) {
-            displayedEntries.add("Bobot" to (activeWeight.toInt().toString() + "%"))
+            displayedEntries.add("Bobot" to (String.format(Locale.US, "%.2f", activeWeight) + "%"))
         }
 
         if (displayedEntries.isNotEmpty()) {
