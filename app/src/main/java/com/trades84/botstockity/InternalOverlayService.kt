@@ -238,6 +238,7 @@ class InternalOverlayService : Service() {
                     nodeChartBottomScreen = intent.getIntExtra("chart_bottom_screen", -1)
                     nodeScreenWidth = intent.getIntExtra("screen_width", 0)
                     nodeScreenHeight = intent.getIntExtra("screen_height", 0)
+                    if (!expanded) handler.post { alignMiniPanelToChartLine() }
                     if (market == nextMarket && payout == nextPayout && status == "Market terbaca") {
                         lastMarketReadAt = intent.getLongExtra("read_at", SystemClock.elapsedRealtime())
                         marketActive = true
@@ -1025,27 +1026,27 @@ class InternalOverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
-        if (!expanded) {
-            // Anchor the mini panel's bottom edge to Stockity's detected chart-top line.
-            // The chart landmark is supplied in screen pixels by the INTERNAL reader.
-            root.post {
-                val chartLineY = nodeChartTopScreen
-                val screenHeight = resources.displayMetrics.heightPixels
-                if (chartLineY > 0 && chartLineY <= screenHeight && root.isAttachedToWindow) {
-                    val liveParams = root.layoutParams as? WindowManager.LayoutParams
-                    if (liveParams != null && root.height > 0) {
-                        liveParams.gravity = Gravity.TOP or Gravity.START
-                        liveParams.y = (chartLineY - root.height).coerceAtLeast(0)
-                        try {
-                            wm.updateViewLayout(root, liveParams)
-                        } catch (e: Exception) {
-                            Log.w("InternalMiniPanel", "Gagal menyelaraskan panel ke garis chart Stockity", e)
-                        }
-                    }
-                }
-            }
-        }
+        if (!expanded) root.post { alignMiniPanelToChartLine() }
         restoreLastScanDisplay()
+    }
+
+    private fun alignMiniPanelToChartLine() {
+        val root = panel ?: return
+        val chartLineY = nodeChartTopScreen
+        val screenHeight = resources.displayMetrics.heightPixels
+        if (expanded || chartLineY <= 0 || chartLineY > screenHeight ||
+            !root.isAttachedToWindow || root.height <= 0
+        ) return
+
+        val params = root.layoutParams as? WindowManager.LayoutParams ?: return
+        // Align the panel's lower edge with the chart's upper horizontal boundary.
+        params.gravity = Gravity.TOP or Gravity.START
+        params.y = (chartLineY - root.height).coerceAtLeast(0)
+        try {
+            wm.updateViewLayout(root, params)
+        } catch (e: Exception) {
+            Log.w("InternalMiniPanel", "Gagal menyelaraskan panel ke garis chart Stockity", e)
+        }
     }
 
     private fun installVersionDebugGesture(versionView: TextView, root: View) {
