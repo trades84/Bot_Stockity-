@@ -3118,7 +3118,7 @@ class InternalOverlayService : Service() {
     }
 
     /**
-     * Ambil frame WebView baru untuk hasil EXP tanpa menjalankan SCAN strategi,
+     * v0.1.503: ambil frame WebView baru untuk hasil EXP tanpa menjalankan SCAN strategi,
      * sehingga tidak membuat baris SCAN tambahan atau mengubah faktor/keputusan.
      */
     private fun captureOutcomeCandleColor(signal: String, offsetSeconds: Int) {
