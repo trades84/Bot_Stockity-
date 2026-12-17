@@ -20,7 +20,7 @@ jobs:
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
       APP_VERSION: "0.1.492"
-      APP_VERSION_CODE: "492
+      APP_VERSION_CODE: "492"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
