@@ -287,6 +287,7 @@ class InternalOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         isRunning = true
         handler = Handler(mainLooper)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -4072,6 +4073,7 @@ class InternalOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         isRunning = false
         try { unregisterReceiver(receiver) } catch (_: Exception) {}
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
@@ -4092,6 +4094,12 @@ class InternalOverlayService : Service() {
         const val KEY_PANEL_ENABLED = "panel_enabled"
         @Volatile var isRunning: Boolean = false
             private set
+        @Volatile private var activeInstance: InternalOverlayService? = null
+
+        /** Updates the in-process panel synchronously from Activity lifecycle callbacks. */
+        fun setHostVisibleImmediately(visible: Boolean) {
+            activeInstance?.panel?.visibility = if (visible) View.VISIBLE else View.GONE
+        }
 
         private val CYAN = Color.rgb(35, 205, 220)
         private val MUTED = Color.rgb(155, 170, 190)
