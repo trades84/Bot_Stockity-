@@ -914,12 +914,13 @@ class InternalOverlayService : Service() {
             }
             compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
                 maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                // Keep both lines readable; allow the view to grow instead of truncating text.
+                ellipsize = null
                 includeFontPadding = false
                 letterSpacing = 0.015f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             }
-            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(28), 1f))
+            infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, -2, 1f))
             compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
@@ -931,7 +932,7 @@ class InternalOverlayService : Service() {
                 else "Countdown AUTO SCAN"
             }
             infoRow.addView(compactCountdownTextView, LinearLayout.LayoutParams(-2, dp(18)))
-            root.addView(infoRow, LinearLayout.LayoutParams(-1, dp(28)))
+            root.addView(infoRow, LinearLayout.LayoutParams(-1, -2))
             compactSignalTextView = text("WAIT", 14, Color.rgb(242, 201, 76)).apply {
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 includeFontPadding = false
@@ -939,7 +940,7 @@ class InternalOverlayService : Service() {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
-            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            root.addView(compactSignalTextView, LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(1)
             })
             root.isClickable = true
@@ -1014,7 +1015,7 @@ class InternalOverlayService : Service() {
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
-            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else dp(58),
+            if (expanded) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
@@ -1024,6 +1025,26 @@ class InternalOverlayService : Service() {
             y = if (expanded) 0 else prefs.getInt("y", dp(36))
         }
         wm.addView(root, params)
+        if (!expanded) {
+            // Anchor the mini panel's bottom edge to Stockity's detected chart-top line.
+            // The chart landmark is supplied in screen pixels by the INTERNAL reader.
+            root.post {
+                val chartLineY = nodeChartTopScreen
+                val screenHeight = resources.displayMetrics.heightPixels
+                if (chartLineY > 0 && chartLineY <= screenHeight && root.isAttachedToWindow) {
+                    val liveParams = root.layoutParams as? WindowManager.LayoutParams
+                    if (liveParams != null && root.height > 0) {
+                        liveParams.gravity = Gravity.TOP or Gravity.START
+                        liveParams.y = (chartLineY - root.height).coerceAtLeast(0)
+                        try {
+                            wm.updateViewLayout(root, liveParams)
+                        } catch (e: Exception) {
+                            Log.w("InternalMiniPanel", "Gagal menyelaraskan panel ke garis chart Stockity", e)
+                        }
+                    }
+                }
+            }
+        }
         restoreLastScanDisplay()
     }
 
