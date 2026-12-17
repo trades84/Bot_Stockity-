@@ -592,13 +592,10 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_UP -> {
                         val dx = event.x - touchDownX
                         val dy = event.y - touchDownY
-                        if (kotlin.math.abs(dx) > dp(72) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
-                            if (dx < 0f) {
-                                if (webView.canGoBack()) webView.goBack()
-                            } else {
-                                if (webView.canGoForward()) webView.goForward()
-                            }
-                        } else if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
+                        // Geser horizontal tidak lagi dipakai untuk navigasi halaman.
+                        // Gestur grafik tetap diteruskan ke WebView; tap tunggal mempertahankan
+                        // perilaku lama untuk menampilkan/menyembunyikan navigasi bawah.
+                        if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
                             toggleStockityNavigation()
                         }
                     }
@@ -749,6 +746,7 @@ class MainActivity : Activity() {
         webView.settings.allowFileAccess = false
         webView.settings.allowContentAccess = false
         webView.settings.setGeolocationEnabled(false)
+        webView.settings.setSupportZoom(false)
         webView.settings.builtInZoomControls = false
         webView.settings.displayZoomControls = false
         CookieManager.getInstance().setAcceptCookie(true)
