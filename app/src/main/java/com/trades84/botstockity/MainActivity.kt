@@ -23,6 +23,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.EditText
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.text.InputType
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -147,6 +149,8 @@ class MainActivity : Activity() {
     private var dashboardAuditValue: TextView? = null
     private var dashboardCancelledValue: TextView? = null
     private var dashboardUnclassifiedValue: TextView? = null
+    private var dashboardModeLabel: TextView? = null
+    private var dashboardModeSpinner: Spinner? = null
     private var stockityWebView: WebView? = null
     private var bottomNavigation: LinearLayout? = null
     private var stockityNavVisible = true
@@ -199,6 +203,30 @@ class MainActivity : Activity() {
         homeSections.add(header)
 
         val statsSection = sectionBox("STATISTIK SINYAL")
+        val statsModePrefs = getSharedPreferences("signal_statistics_mode", MODE_PRIVATE)
+        val statsModeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(9))
+        }
+        statsModeRow.addView(label("SUMBER DATA", 11, muted), LinearLayout.LayoutParams(0, -2, 1f))
+        val statsModeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("EKSTERNAL", "INTERNAL"))
+            val saved = statsModePrefs.getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
+            setSelection(if (saved == "INTERNAL") 1 else 0)
+        }
+        dashboardModeSpinner = statsModeSpinner
+        statsModeRow.addView(statsModeSpinner, LinearLayout.LayoutParams(dp(150), dp(44)))
+        statsSection.addView(statsModeRow)
+        statsModeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val mode = if (position == 1) "INTERNAL" else "EKSTERNAL"
+                val previous = statsModePrefs.getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
+                if (previous != mode) statsModePrefs.edit().putString("mode", mode).apply()
+                refreshDashboardStats()
+            }
+        }
         val resultCards = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(-1, -2)
@@ -928,6 +956,9 @@ class MainActivity : Activity() {
 
     private fun refreshDashboardStats() {
         val stats = readDashboardSignalStats()
+        val mode = getSharedPreferences("signal_statistics_mode", MODE_PRIVATE).getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
+        val sourceName = if (mode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
+        dashboardModeLabel?.text = mode
         dashboardWinValue?.text = stats.wins.toString()
         dashboardLossValue?.text = stats.losses.toString()
         dashboardTotalValue?.text = stats.totalSignals.toString()
@@ -938,14 +969,16 @@ class MainActivity : Activity() {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
         dashboardAuditValue?.text =
-            "Sumber tunggal: stockity_signal_log.csv • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
+            "Mode $mode • Sumber: $sourceName • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
             "Statistik lama yang tidak memiliki pasangan scanId tidak dicampurkan ke laporan." +
             if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
     }
 
     private fun readDashboardSignalStats(): DashboardSignalStats {
         return try {
-            val file = File(filesDir, "stockity_signal_log.csv")
+            val mode = getSharedPreferences("signal_statistics_mode", MODE_PRIVATE).getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
+            val fileName = if (mode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
+            val file = File(filesDir, fileName)
             val records = if (file.exists() && file.length() > 0L) {
                 parseDashboardCsv(file.readText(Charsets.UTF_8))
             } else emptyList()
