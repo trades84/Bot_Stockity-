@@ -2770,6 +2770,7 @@ class InternalOverlayService : Service() {
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
             "Faktor searah $directionLabel: $alignedCount/${selectedFactorNames().size}"
+        if (!expanded) refreshCompactBar()
     }
 
     private fun Float?.orZero(): Float = this ?: 0f
