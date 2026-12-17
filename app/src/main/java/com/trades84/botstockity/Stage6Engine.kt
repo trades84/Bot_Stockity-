@@ -28,11 +28,13 @@ object Stage6Engine {
         strengths: List<Double>,
         marketFilterPassed: Boolean,
         buySecondsRemaining: Int?,
-        minimumDifferencePoints: Int = DEFAULT_SCORE_DIFFERENCE_POINTS
+        minimumDifferencePoints: Int = DEFAULT_SCORE_DIFFERENCE_POINTS,
+        minimumBuySeconds: Int = MIN_BUY_SECONDS
     ): Stage6Result {
         require(strengths.size == 6) { "Harus ada enam strength faktor" }
         require(strengths.all { it.isFinite() && it in -1.0..1.0 }) { "Strength harus finite dan dalam -1..+1" }
         require(minimumDifferencePoints in 1..50) { "Selisih minimum harus 1 sampai 50 poin" }
+        require(minimumBuySeconds in 0..59) { "Batas minimum waktu beli harus 0 sampai 59 detik" }
         val scoreThreshold = minimumDifferencePoints / 100.0
         val score = strengths.indices.sumOf { WEIGHTS[it] * strengths[it] } / 100.0
         val buy = 50.0 + score * 50.0
@@ -46,7 +48,7 @@ object Stage6Engine {
         when {
             !marketFilterPassed -> { signal = "WAIT"; reason = "Market Filter tidak Lolos" }
             buySecondsRemaining == null -> { signal = "WAIT"; reason = "Waktu beli tidak terbaca" }
-            buySecondsRemaining < MIN_BUY_SECONDS -> { signal = "WAIT"; reason = "Sisa waktu beli < $MIN_BUY_SECONDS dtk (minimum $MIN_BUY_SECONDS dtk)" }
+            minimumBuySeconds > 0 && buySecondsRemaining < minimumBuySeconds -> { signal = "WAIT"; reason = "Sisa waktu beli < $minimumBuySeconds dtk (minimum $minimumBuySeconds dtk)" }
             score >= scoreThreshold && buyAligned < MIN_ALIGNED_FACTORS -> {
                 signal = "WAIT"; reason = "Faktor searah BUY kurang dari $MIN_ALIGNED_FACTORS/6"
             }
