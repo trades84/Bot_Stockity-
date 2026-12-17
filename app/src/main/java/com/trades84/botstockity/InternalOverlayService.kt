@@ -3126,11 +3126,12 @@ class InternalOverlayService : Service() {
             InternalWebViewCapture.request { frame, failure ->
                 handler.post {
                     outcomeCaptureInProgress = false
-                    val bitmap = frame?.bitmap
-                    if (bitmap == null) {
+                    val capturedFrame = frame
+                    if (capturedFrame == null) {
                         Log.w("BotStockityOutcome", "Capture hasil gagal: ${failure ?: "frame kosong"}")
                         return@post
                     }
+                    val bitmap = capturedFrame.bitmap
                     var chartCrop: Bitmap? = null
                     var annotated: Bitmap? = null
                     try {
@@ -3139,7 +3140,7 @@ class InternalOverlayService : Service() {
                             Log.w("BotStockityOutcome", "Frame hasil ditolak: $invalid")
                             return@post
                         }
-                        chartCrop = cropInternalChart(bitmap, frame.webViewHeight)
+                        chartCrop = cropInternalChart(bitmap, capturedFrame.webViewHeight)
                         val source = chartCrop ?: bitmap
                         val detection = if (chartCrop != null) {
                             CandleDetector.detect(
