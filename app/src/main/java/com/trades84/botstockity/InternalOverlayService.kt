@@ -913,23 +913,29 @@ class InternalOverlayService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            compactInfoTextView = text(if (marketActive) "$market  •  PAYOUT $payout  •  ${marketStatusLabel()}" else "Stockity tidak aktif  •  PAYOUT --", 10, Color.rgb(185, 202, 220)).apply {
+            val compactMarketText = if (marketActive) {
+                "$market  •  PAYOUT $payout\\n${marketStatusLabel()}"
+            } else {
+                "Stockity tidak aktif  •  PAYOUT --\\nMenunggu pembacaan"
+            }
+            compactInfoTextView = text(compactMarketText, 10, Color.rgb(185, 202, 220)).apply {
                 maxLines = 2
-                // Keep both lines readable; allow the view to grow instead of truncating text.
                 ellipsize = null
                 includeFontPadding = false
-                letterSpacing = 0.015f
+                gravity = Gravity.CENTER_VERTICAL
+                letterSpacing = 0.01f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                // Remove the generic text helper's vertical padding so both lines fit cleanly.
-                setPadding(dp(1), 0, dp(1), 0)
+                setPadding(dp(1), 0, dp(2), 0)
             }
             infoRow.addView(compactInfoTextView, LinearLayout.LayoutParams(0, dp(28), 1f))
             compactCountdownTextView = text(compactCountdownLabel(), 10, CYAN).apply {
                 maxLines = 1
                 includeFontPadding = false
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+                minWidth = dp(42)
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-                setPadding(dp(5), 0, 0, 0)
+                setPadding(dp(4), 0, 0, 0)
                 contentDescription = if (text == "OFF")
                     "AUTO SCAN OFF; tombol SCAN manual tetap dapat digunakan"
                 else "Countdown AUTO SCAN"
