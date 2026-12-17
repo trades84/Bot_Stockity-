@@ -41,6 +41,10 @@ class PerformanceAnalysisActivity : Activity() {
     private val redColor = Color.rgb(255, 101, 117)
     private val surfaceColor = Color.rgb(29, 45, 67)
     private lateinit var content: LinearLayout
+    private lateinit var modeSpinner: android.widget.Spinner
+    private val modePrefs by lazy { getSharedPreferences("signal_statistics_mode", MODE_PRIVATE) }
+    private fun selectedMode(): String = modePrefs.getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
+    private fun selectedLogFileName(): String = if (selectedMode() == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
     private val factorColumns = linkedMapOf(
         "Trend" to "trend",
         "Price Action" to "priceAction",
@@ -62,9 +66,29 @@ class PerformanceAnalysisActivity : Activity() {
             setPadding(dp(2), dp(4), dp(2), dp(2))
         })
         body.addView(text(
-            "Dashboard evaluasi hasil SCAN  •  READ ONLY\nLaporan lokal dari stockity_signal_log.csv. Tidak mengubah SCAN, faktor, bobot, atau keputusan sinyal.",
+            "Dashboard evaluasi hasil SCAN  •  READ ONLY\nPilih sumber EKSTERNAL atau INTERNAL. Data dipisahkan dan tidak dicampur.",
             12, mutedColor
         ).apply { setPadding(dp(2), dp(4), dp(2), dp(12)) })
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(10))
+        }
+        modeRow.addView(text("SUMBER DATA", 11, mutedColor, true), LinearLayout.LayoutParams(0, -2, 1f))
+        modeSpinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@PerformanceAnalysisActivity, android.R.layout.simple_spinner_dropdown_item, listOf("EKSTERNAL", "INTERNAL"))
+            setSelection(if (selectedMode() == "INTERNAL") 1 else 0)
+        }
+        modeRow.addView(modeSpinner, LinearLayout.LayoutParams(dp(160), dp(44)))
+        modeSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                val next = if (position == 1) "INTERNAL" else "EKSTERNAL"
+                if (selectedMode() != next) modePrefs.edit().putString("mode", next).apply()
+                render()
+            }
+        }
+        body.addView(modeRow)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(actionButton("↻  MUAT ULANG") { render() }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(actionButton("↓  EKSPOR CSV") { exportReport() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
@@ -88,7 +112,7 @@ class PerformanceAnalysisActivity : Activity() {
     }
 
     private fun readSignals(): List<PerformanceSignal> {
-        val file = File(filesDir, "stockity_signal_log.csv")
+        val file = File(filesDir, selectedLogFileName())
         if (!file.exists() || file.length() == 0L) return emptyList()
         val rows = parseCsv(file.readText(Charsets.UTF_8))
         if (rows.size < 2) return emptyList()
@@ -184,14 +208,14 @@ class PerformanceAnalysisActivity : Activity() {
         val signals = readSignals()
         if (signals.isEmpty()) {
             addSection("BELUM ADA DATA", listOf(
-                "Belum ditemukan stockity_signal_log.csv atau file belum berisi catatan SCAN.",
+                "Belum ditemukan ${selectedLogFileName()} atau file belum berisi catatan SCAN.",
                 "Buka panel Bot Stockity dan lakukan SCAN untuk mulai mengumpulkan data."
             ))
             return
         }
         val buySell = signals.filter { it.signal == "BUY" || it.signal == "SELL" }
-        // Semua angka laporan berasal dari satu sumber: baris SCAN/OUTCOME
-        // di stockity_signal_log.csv yang dipasangkan menggunakan scanId.
+        // Semua angka laporan berasal dari sumber mode terpilih: baris SCAN/OUTCOME
+        // pada ${selectedLogFileName()} yang dipasangkan menggunakan scanId.
         // Akumulasi SharedPreferences lama tidak dapat dipetakan ke skor/faktor/arah
         // per sinyal, sehingga tidak boleh dicampur ke tabel analisis.
         val totalBuy = signals.count { it.signal == "BUY" }
@@ -452,7 +476,7 @@ class PerformanceAnalysisActivity : Activity() {
                 item.score?.toString().orEmpty(), item.outcome, item.outcomeMode
             ) + factorColumns.keys.map { item.factors[it]?.toString().orEmpty() }))
         }
-        val filename = "botstockity_performance_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
+        val filename = "botstockity_performance_${selectedMode().lowercase(Locale.US)}_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 val values = ContentValues().apply {
