@@ -1,44 +1,39 @@
-# BOT STOCKITY — PROJECT LOCK / UNLOCK
+BOT STOCKITY — PROJECT LOCK POLICY
 
-## Default state: LOCK ALL
+1. LOCKED COMPONENTS — DO NOT MODIFY
 
-As of the v0.1.475 visual test, the repository is in **LOCK ALL** mode.
+1. Candle reading and detection logic.
+2. Candle count, candle filtering, timer rejection, doji acceptance, and detection results.
+3. Mini Panel appearance, layout, and behavior.
+4. Full Screen Panel appearance, layout, and behavior.
+5. All dialogs belonging to Mini Panel and Full Screen Panel.
 
-No source, strategy, UI, detector, configuration, dependency, workflow, signing, or release change is authorized by default.
+2. PROTECTED BEHAVIOR
 
-## Unlock protocol
+1. EKSTERNAL mode must remain unchanged.
+2. Existing default formulas and weights must remain unchanged.
+3. Existing BUY/SELL/WAIT decision logic must remain unchanged.
 
-A change may proceed only after the repository owner account `trades84` reviews and approves the exact pull-request head commit.
+3. ALLOWED DEVELOPMENT
 
-The owner's APPROVED review must include a scope marker, for example:
+1. INTERNAL factor selector with 4–6 active factors.
+2. Optional RSI (14), MACD (12,26,9), Stochastic (14,3,3), and ADX (14).
+3. Optional factor calculations, diagnostics, and tests.
+4. Other INTERNAL features outside the locked components.
 
-- `[UNLOCK: INTERNAL detector only]`
-- `[UNLOCK: INTERNAL diagnostic UI only]`
-- `[UNLOCK: documentation only]`
+4. DEVELOPMENT RULES
 
-The review must describe the precise allowed files/behavior. A new commit changes the PR head and invalidates the approval; the owner must review the new exact revision again.
+- Never modify locked components.
+- Never change existing default formulas, weights, or signal decisions.
+- Do not commit to main without explicit permission.
+- Do not force push.
+- Do not merge PR without explicit permission.
+- Do not create releases without explicit permission.
+- Build and test through GitHub Actions.
 
-A title marker, an ordinary comment, a request from an assistant, or a green build is **not** permission to unlock.
+5. TESTING REQUIREMENTS
 
-## Lock commands used in project handoffs
-
-- `LOCK ALL` — default; no changes permitted.
-- `UNLOCK <exact scope>` — only after the owner has approved that exact PR revision using the review protocol above.
-- `LOCK ALL` — restore immediately after the approved work and verification.
-
-## Permanent invariants unless explicitly unlocked
-
-- Strategy formulas, factor weights, BUY/SELL/WAIT decision logic.
-- Default `CandleDetector.detect` behavior.
-- External mode and `OverlayService.kt`.
-- Previously accepted panel behavior and passing detector behavior.
-- No merge, release, or production publication without separate explicit owner approval.
-
-## Enforcement notes
-
-- `.github/workflows/project-lock-guard.yml` fails pull-request checks unless an owner APPROVED review exists for the exact current head SHA and includes a non-empty `[UNLOCK: ...]` scope marker.
-- `.github/CODEOWNERS` assigns every repository path to `@trades84`.
-- Existing engine, factor, and UI lock guards remain in place.
-- GitHub branch protection/ruleset must also be enabled on `main`: require pull requests, require the `Require explicit owner approval for every change` status check, require code-owner review, dismiss stale approvals, and restrict direct pushes. This API connection could not configure branch protection; it must be enabled in repository Settings by an administrator.
-
-A passing workflow alone cannot stop an administrator from directly pushing to an unprotected branch. Until the branch protection settings are enabled, treat the repository lock as workflow-enforced for pull requests, not as an absolute server-side write lock.
+- Verify that locked components remain unchanged.
+- Run unit tests and GitHub Actions.
+- Do not claim device verification based only on CI success.
+- Preserve the existing signing certificate.
