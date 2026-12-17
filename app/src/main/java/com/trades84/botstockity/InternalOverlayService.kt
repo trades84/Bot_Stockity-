@@ -1009,7 +1009,7 @@ class InternalOverlayService : Service() {
                 .putBoolean("mini_panel_default_inset_migrated_v292", true)
                 .apply()
         }
-        val compactWidth = (resources.displayMetrics.widthPixels * 0.70f).toInt().coerceAtLeast(dp(120))
+        val compactWidth = (resources.displayMetrics.widthPixels * 0.74f).toInt().coerceAtLeast(dp(120))
         val compactX = prefs.getInt("x", dp(7)).coerceIn(0, (resources.displayMetrics.widthPixels - compactWidth).coerceAtLeast(0))
         val params = WindowManager.LayoutParams(
             if (expanded) WindowManager.LayoutParams.MATCH_PARENT else compactWidth,
