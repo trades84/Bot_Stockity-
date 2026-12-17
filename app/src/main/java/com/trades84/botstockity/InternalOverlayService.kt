@@ -914,9 +914,9 @@ class InternalOverlayService : Service() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             val compactMarketText = if (marketActive) {
-                "$market  •  PAYOUT $payout\\n${marketStatusLabel()}"
+                "$market  •  PAYOUT $payout\n${marketStatusLabel()}"
             } else {
-                "Stockity tidak aktif  •  PAYOUT --\\nMenunggu pembacaan"
+                "Stockity tidak aktif  •  PAYOUT --\nMenunggu pembacaan"
             }
             compactInfoTextView = text(compactMarketText, 10, Color.rgb(185, 202, 220)).apply {
                 maxLines = 2
@@ -2396,8 +2396,8 @@ class InternalOverlayService : Service() {
         factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
         factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
         val weight = lastStage6Result?.factorWeights?.get(name)
-        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
-            (weight?.let { "\\nBobot aktif: ${"%.2f".format(Locale.US, it)}%" } ?: "")
+        factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
+            (weight?.let { "\nBobot aktif: ${"%.2f".format(Locale.US, it)}%" } ?: "")
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
