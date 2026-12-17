@@ -83,6 +83,17 @@ class InternalOverlayService : Service() {
     private val factorLabelViews = mutableMapOf<String, TextView>()
     private val factorDetails = mutableMapOf<String, String>()
     private val factorProgressViews = mutableMapOf<String, SplitProgressView>()
+    private val factorSelectionPrefs by lazy { getSharedPreferences("internal_panel_factor_selection", MODE_PRIVATE) }
+    private val defaultFactorNames = listOf("Trend", "Price Action", "Support / Resistance", "Momentum", "Candlestick", "Bollinger + EMA")
+    private val allFactorNames = defaultFactorNames + listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)")
+    private fun selectedFactorNames(): List<String> {
+        val raw = factorSelectionPrefs.getString("selected_factors", null) ?: return defaultFactorNames
+        return try {
+            val parsed = JSONArray(raw).let { array -> (0 until array.length()).map { array.getString(it) } }
+            parsed.takeIf { it.size in 4..6 && it.distinct().size == it.size && it.all { name -> name in allFactorNames } }
+                ?: defaultFactorNames
+        } catch (_: Exception) { defaultFactorNames }
+    }
     private val signalValueViews = mutableMapOf<String, TextView>()
     private val signalProgressViews = mutableMapOf<String, SplitProgressView>()
     private var signalReasonView: TextView? = null
@@ -389,7 +400,8 @@ class InternalOverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to true, "Bollinger + EMA" to true)
+                getChildAt(0)?.setOnClickListener { showFactorSelectionDialog() }
+                val factors = selectedFactorNames().map { it to true }
                 factors.chunked(2).forEach { pair ->
                     val row = horizontalRow()
                     pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
@@ -1786,6 +1798,45 @@ class InternalOverlayService : Service() {
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(),
             (resources.displayMetrics.heightPixels * 0.78f).toInt())
         close.setOnClickListener { dialog.dismiss() }
+    }
+
+    private fun showFactorSelectionDialog() {
+        val selected = selectedFactorNames().toMutableSet()
+        val checked = BooleanArray(allFactorNames.size) { allFactorNames[it] in selected }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle("PILIH 4–6 FAKTOR")
+            .setMultiChoiceItems(allFactorNames.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        dialog.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(allFactorNames[which])
+                } else {
+                    if (selected.size <= 4) {
+                        dialog.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(allFactorNames[which])
+                }
+            }
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("SIMPAN", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.size !in 4..6) {
+                    android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                factorSelectionPrefs.edit()
+                    .putString("selected_factors", JSONArray(allFactorNames.filter { it in selected }).toString())
+                    .apply()
+                dialog.dismiss()
+                render()
+            }
+        }
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
     }
 
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
