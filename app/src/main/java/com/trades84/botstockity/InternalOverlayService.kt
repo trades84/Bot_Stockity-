@@ -717,7 +717,11 @@ class InternalOverlayService : Service() {
                                 lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)
                                 factorDetails["Candlestick"] = stage5cCandlestick.detail
                                 factorDetails["Bollinger + EMA"] = stage5cBollinger.detail
-                                val optionalReadings = OptionalFactorAnalysis.evaluate(factorCandles)
+                                val indicatorCandles = factorCandles.filterIndexed { index, candle ->
+                                    !(candle.temporary && index == factorCandles.lastIndex) ||
+                                        lastAnalysis!!.temporaryDecision.contains("ikut")
+                                }
+                                val optionalReadings = OptionalFactorAnalysis.evaluate(indicatorCandles)
                                 lastOptionalFactorReadings.clear()
                                 lastOptionalFactorReadings.putAll(optionalReadings)
                                 optionalReadings.forEach { (name, reading) ->
@@ -2283,7 +2287,9 @@ class InternalOverlayService : Service() {
         factorLabelViews[name]?.text = reading.label
         factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
         factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
-        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}"
+        val weight = lastStage6Result?.factorWeights?.get(name)
+        factorDetails[name] = reading.detail + "\\nStrength: ${"%.3f".format(Locale.US, reading.strength)}" +
+            (weight?.let { "\\nBobot aktif: ${"%.2f".format(Locale.US, it)}%" } ?: "")
     }
 
     private fun updateStage5CTile(name: String, reading: Stage5CReading) {
@@ -2724,12 +2730,15 @@ class InternalOverlayService : Service() {
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
-            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14"
+            val ageCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
+            val optionalCsvColumns = ",rsi14,macd12269,stochastic1433,adx14"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
                 val firstLine = existingCsv.substringBefore("\n")
-                if (!firstLine.contains("candleAgePhoneSeconds")) {
-                    val migratedCsv = firstLine + addedCsvColumns + existingCsv.removePrefix(firstLine)
+                val missingColumns = (if (firstLine.contains("candleAgePhoneSeconds")) "" else ageCsvColumns) +
+                    (if (firstLine.contains("rsi14")) "" else optionalCsvColumns)
+                if (missingColumns.isNotEmpty()) {
+                    val migratedCsv = firstLine + missingColumns + existingCsv.removePrefix(firstLine)
                     file.writeText(migratedCsv, Charsets.UTF_8)
                 }
             }
