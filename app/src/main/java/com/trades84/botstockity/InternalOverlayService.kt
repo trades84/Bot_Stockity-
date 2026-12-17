@@ -154,6 +154,8 @@ class InternalOverlayService : Service() {
     private var pendingManualReady = false
     private var pendingManualOnly = false
     private var pendingOutcomeRecorded = false
+    private var outcomeCaptureInProgress = false
+    private var outcomeCaptureLastAttemptAt = 0L
     private val pendingOutcomePrefs by lazy { getSharedPreferences("internal_panel_pending_signal_outcome", MODE_PRIVATE) }
     private var lastOutcomeDisplay = ""
     private var lastAnalysis: MarketAnalysisResult? = null
@@ -214,7 +216,8 @@ class InternalOverlayService : Service() {
             checkPendingSignalExpiry()
             checkAutoScanSchedule()
             refreshLastScanDisplayAge()
-            handler.postDelayed(this, 1000L)
+            val pending = pendingSignal == "BUY" || pendingSignal == "SELL"
+            handler.postDelayed(this, if (pending) 200L else 1000L)
         }
     }
 
@@ -3069,6 +3072,8 @@ class InternalOverlayService : Service() {
         pendingExpiryWallAt = 0L
         pendingManualOnly = false
         pendingOutcomeRecorded = false
+        outcomeCaptureInProgress = false
+        outcomeCaptureLastAttemptAt = 0L
     }
 
     private fun isAnalysisLocked(): Boolean {
@@ -3097,29 +3102,84 @@ class InternalOverlayService : Service() {
         if (pendingExpiryAt <= 0L || pendingManualOnly || pendingManualReady) return
         val offsetSeconds = getSharedPreferences("internal_panel_outcome_timing", MODE_PRIVATE)
             .getInt("record_before_expiry_seconds", 2).coerceIn(1, 10)
-        val remainingMs = pendingExpiryAt - SystemClock.elapsedRealtime()
+        val now = SystemClock.elapsedRealtime()
+        val remainingMs = pendingExpiryAt - now
         if (remainingMs > offsetSeconds * 1000L) return
         if (remainingMs <= 0L) {
             pendingManualReady = true
             persistPendingSignal()
-            Log.w("BotStockityOutcome", "Pemicu warna candle terlewat; menunggu hasil manual.")
+            Log.w("BotStockityOutcome", "Capture warna candle tidak berhasil sebelum EXP; menunggu hasil manual.")
             return
         }
-        val color = lastDetectedCandles.lastOrNull()?.direction?.trim()?.lowercase(Locale.US)
-        val outcome = when {
-            signal == "BUY" && color == "hijau" -> "MENANG"
-            signal == "BUY" && color == "merah" -> "KALAH"
-            signal == "SELL" && color == "merah" -> "MENANG"
-            signal == "SELL" && color == "hijau" -> "KALAH"
-            else -> null
-        }
-        if (outcome != null) {
-            recordSignalOutcome(outcome, "warna_candle_otomatis_sisa_${offsetSeconds}_detik")
-            Log.i("InternalOverlayService", "Sinyal ${signal} tercatat ${outcome} pada sisa EXP ${offsetSeconds} detik; candle=${color}.")
-        } else {
-            pendingManualReady = true
-            persistPendingSignal()
-            Log.w("BotStockityOutcome", "Warna candle tidak valid pada pemicu otomatis; hasil menunggu konfirmasi manual.")
+        if (outcomeCaptureInProgress || now - outcomeCaptureLastAttemptAt < 350L) return
+        outcomeCaptureInProgress = true
+        outcomeCaptureLastAttemptAt = now
+        captureOutcomeCandleColor(signal, offsetSeconds)
+    }
+
+    /**
+     * Ambil frame WebView baru untuk hasil EXP tanpa menjalankan SCAN strategi,
+     * sehingga tidak membuat baris SCAN tambahan atau mengubah faktor/keputusan.
+     */
+    private fun captureOutcomeCandleColor(signal: String, offsetSeconds: Int) {
+        try {
+            InternalWebViewCapture.request { frame, failure ->
+                handler.post {
+                    outcomeCaptureInProgress = false
+                    val bitmap = frame?.bitmap
+                    if (bitmap == null) {
+                        Log.w("BotStockityOutcome", "Capture hasil gagal: ${failure ?: "frame kosong"}")
+                        return@post
+                    }
+                    var chartCrop: Bitmap? = null
+                    var annotated: Bitmap? = null
+                    try {
+                        val invalid = validateCaptureBitmap(bitmap)
+                        if (invalid != null) {
+                            Log.w("BotStockityOutcome", "Frame hasil ditolak: $invalid")
+                            return@post
+                        }
+                        chartCrop = cropInternalChart(bitmap, frame.webViewHeight)
+                        val source = chartCrop ?: bitmap
+                        val detection = if (chartCrop != null) {
+                            CandleDetector.detect(
+                                source, scanBuyTime, 0, source.height - 1, "proporsi",
+                                lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan, true
+                            )
+                        } else {
+                            CandleDetector.detect(
+                                source, scanBuyTime, null, null, "proporsi",
+                                lastScanCandlePeriodSeconds, lastTemporaryAgeAtScan, true
+                            )
+                        }
+                        annotated = detection.annotated
+                        val candle = detection.candles.lastOrNull()
+                        val color = candle?.direction?.trim()?.lowercase(Locale.US)
+                        val outcome = when {
+                            signal == "BUY" && color == "hijau" -> "MENANG"
+                            signal == "BUY" && color == "merah" -> "KALAH"
+                            signal == "SELL" && color == "merah" -> "MENANG"
+                            signal == "SELL" && color == "hijau" -> "KALAH"
+                            else -> null
+                        }
+                        if (outcome != null && pendingSignal == signal && !pendingOutcomeRecorded) {
+                            recordSignalOutcome(outcome, "warna_candle_capture_sisa_${offsetSeconds}_detik")
+                            Log.i("BotStockityOutcome", "Hasil ${outcome} tersimpan untuk ${signal}; warna=$color, candleTemporary=${candle?.temporary}, scanId=$pendingScanId.")
+                        } else {
+                            Log.w("BotStockityOutcome", "Warna candle belum valid pada capture terbaru; akan mencoba ulang sebelum EXP. color=$color, jumlahCandle=${detection.candles.size}.")
+                        }
+                    } catch (e: Exception) {
+                        Log.e("BotStockityOutcome", "Evaluasi warna candle gagal: ${e.message}", e)
+                    } finally {
+                        chartCrop?.takeUnless { it.isRecycled }?.recycle()
+                        annotated?.takeUnless { it.isRecycled || it === bitmap || it === chartCrop }?.recycle()
+                        bitmap.takeUnless { it.isRecycled }?.recycle()
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            outcomeCaptureInProgress = false
+            Log.e("BotStockityOutcome", "Permintaan capture hasil gagal: ${e.message}", e)
         }
     }
 
