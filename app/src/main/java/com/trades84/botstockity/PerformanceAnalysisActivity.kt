@@ -45,7 +45,7 @@ class PerformanceAnalysisActivity : Activity() {
     private val modePrefs by lazy { getSharedPreferences("signal_statistics_mode", MODE_PRIVATE) }
     private fun selectedMode(): String = modePrefs.getString("mode", "EKSTERNAL") ?: "EKSTERNAL"
     private fun selectedLogFileName(): String = if (selectedMode() == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"
-    private val factorColumns = linkedMapOf(
+    private val externalFactorColumns = linkedMapOf(
         "Trend" to "trend",
         "Price Action" to "priceAction",
         "Support / Resistance" to "supportResistance",
@@ -53,6 +53,20 @@ class PerformanceAnalysisActivity : Activity() {
         "Candlestick" to "candlestick",
         "Bollinger + EMA" to "bollingerEma"
     )
+    private val internalFactorColumns = linkedMapOf(
+        "Trend" to "trend",
+        "Price Action" to "priceAction",
+        "Support / Resistance" to "supportResistance",
+        "Momentum" to "momentum",
+        "Candlestick" to "candlestick",
+        "Bollinger + EMA" to "bollingerEma",
+        "RSI (14)" to "rsi14",
+        "MACD (12,26,9)" to "macd12269",
+        "Stochastic (14,3,3)" to "stochastic1433",
+        "ADX (14)" to "adx14"
+    )
+    private fun selectedFactorColumns(): Map<String, String> =
+        if (selectedMode() == "INTERNAL") internalFactorColumns else externalFactorColumns
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -134,7 +148,7 @@ class PerformanceAnalysisActivity : Activity() {
                         signal = value(row, "signal").uppercase(Locale.US),
                         score = value(row, "score").toDoubleOrNull()
                     )
-                    factorColumns.forEach { (name, column) ->
+                    selectedFactorColumns().forEach { (name, column) ->
                         value(row, column).toDoubleOrNull()?.let { signal.factors[name] = it }
                     }
                     val previous = byId[id]
@@ -266,7 +280,7 @@ class PerformanceAnalysisActivity : Activity() {
                 listOf(label, values?.groupValues?.get(1) ?: "0", values?.groupValues?.get(2) ?: "0",
                     values?.groupValues?.get(3) ?: "—", values?.groupValues?.get(4) ?: "0")
             }, "Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
-        val factorLines = factorColumns.keys.map { name ->
+        val factorLines = selectedFactorColumns().keys.map { name ->
             val w = completedSignals.filter { it.outcome == "MENANG" && isAligned(it, name) }
             val l = completedSignals.filter { it.outcome == "KALAH" && isAligned(it, name) }
             val winTotal = completedSignals.count { it.outcome == "MENANG" }
@@ -275,7 +289,7 @@ class PerformanceAnalysisActivity : Activity() {
             val lp = if (lossTotal > 0) "%.1f%%".format(Locale.US, l.size * 100.0 / lossTotal) else "—"
             "$name: searah pada WIN $wp • searah pada LOSS $lp"
         } + listOf("Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
-        addTableSection("ENAM FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
+        addTableSection(if (selectedMode() == "INTERNAL") "SEPULUH FAKTOR VS HASIL" else "ENAM FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
             factorLines.filter { it.contains(": searah pada WIN ") }.map { line ->
                 val label = line.substringBefore(": ")
                 val values = Regex("""searah pada WIN ([^ ]+) • searah pada LOSS ([^ ]+)""").find(line)
@@ -295,7 +309,7 @@ class PerformanceAnalysisActivity : Activity() {
         addSection("CATATAN DATA", listOf(
             "Data dibaca dari file lokal aplikasi dan tidak dikirim ke Stockity.",
             "SCAN dan OUTCOME dipasangkan menggunakan scanId. Baris lama dengan jumlah kolom berbeda dibaca berdasarkan nama kolom header.",
-            "Hasil otomatis tetap merupakan klasifikasi berdasarkan harga yang tercatat; bukan konfirmasi order sungguhan.",
+            if (selectedMode() == "INTERNAL") "Faktor INTERNAL: enam faktor utama ditambah RSI, MACD, Stochastic, dan ADX; nilai dibaca dari kolom SCAN pada CSV INTERNAL." else "Faktor EKSTERNAL mengikuti enam kolom faktor yang dicatat oleh mode EKSTERNAL.",
             "Analisis ini tidak mengubah formula faktor, bobot, ambang, keputusan BUY/SELL/WAIT, atau proses SCAN."
         ))
     }
