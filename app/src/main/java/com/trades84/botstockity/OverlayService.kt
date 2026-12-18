@@ -1382,7 +1382,8 @@ class OverlayService : Service() {
     }
 
     private fun captureSavingEnabled(): Boolean =
-        getSharedPreferences("capture_settings", MODE_PRIVATE).getBoolean("save_capture_images", false)
+        getSharedPreferences("external_panel_capture_settings", MODE_PRIVATE)
+            .getBoolean("save_capture_images", false)
 
     private fun saveCaptureToGallery(bitmap: Bitmap): Pair<String?, String?> {
         if (Build.VERSION.SDK_INT < 29) return null to "penyimpanan Galeri tanpa izin tambahan memerlukan Android 10+"
@@ -1464,9 +1465,52 @@ class OverlayService : Service() {
             adjustViewBounds = true
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+        val prefs = getSharedPreferences("external_panel_capture_settings", MODE_PRIVATE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+        content.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val saveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
+            }
+        }
+        val saveLabel = TextView(this).apply {
+            text = "SIMPAN"
+            textSize = 13f
+            letterSpacing = 0.06f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(CYAN)
+            contentDescription = "Pengaturan simpan bukti deteksi candle EKSTERNAL"
+        }
+        val saveToggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean("save_capture_images", false)
+            contentDescription = "Simpan bukti deteksi candle EKSTERNAL ke galeri"
+            if (Build.VERSION.SDK_INT >= 21) {
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                trackTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            }
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("save_capture_images", checked).apply()
+                android.widget.Toast.makeText(
+                    this@OverlayService,
+                    if (checked) "Simpan bukti EKSTERNAL aktif untuk SCAN berikutnya" else "Simpan bukti EKSTERNAL nonaktif",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        saveRow.addView(saveLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        saveRow.addView(saveToggle, LinearLayout.LayoutParams(-2, -2))
+        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val dialog = AlertDialog.Builder(this)
             .setTitle("Bukti deteksi candle")
-            .setView(image)
+            .setView(content)
             .setPositiveButton("Tutup", null)
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
