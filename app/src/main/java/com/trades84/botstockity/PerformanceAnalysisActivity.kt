@@ -47,10 +47,14 @@ class PerformanceAnalysisActivity : Activity() {
     private lateinit var sourceSpinner: Spinner
     private val sourcePrefs by lazy { getSharedPreferences("performance_analysis_settings", MODE_PRIVATE) }
     private var selectedSourceMode: String = "EKSTERNAL"
+    // EKSTERNAL menampilkan seluruh 10 faktor strategi. activeFactors menentukan
+    // faktor mana yang benar-benar dipakai pada masing-masing SCAN.
     private val externalFactorColumns = linkedMapOf(
         "Trend" to "trend", "Price Action" to "priceAction",
         "Support / Resistance" to "supportResistance", "Momentum" to "momentum",
-        "Candlestick" to "candlestick", "Bollinger + EMA" to "bollingerEma"
+        "Candlestick" to "candlestick", "Bollinger + EMA" to "bollingerEma",
+        "RSI (14)" to "rsi14", "MACD (12,26,9)" to "macd12269",
+        "Stochastic (14,3,3)" to "stochastic1433", "ADX (14)" to "adx14"
     )
     private val internalFactorColumns = linkedMapOf(
         "Trend" to "trend", "Price Action" to "priceAction",
@@ -277,17 +281,15 @@ class PerformanceAnalysisActivity : Activity() {
                     values?.groupValues?.get(3) ?: "—", values?.groupValues?.get(4) ?: "0")
             }, "Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
         val factorRows = factorColumns.keys.map { name ->
-            val eligible = if (selectedSourceMode == "INTERNAL") {
-                completedSignals.filter { it.activeFactors?.contains(name) == true }
-            } else completedSignals
+            // Kedua sumber memakai aturan yang sama: hanya SCAN yang mencatat faktor
+            // aktif yang masuk penyebut WIN/LOSS. Tidak aktif = Belum digunakan.
+            val eligible = completedSignals.filter { it.activeFactors?.contains(name) == true }
             val winTotal = eligible.count { it.outcome == "MENANG" }
             val lossTotal = eligible.count { it.outcome == "KALAH" }
             val w = eligible.count { it.outcome == "MENANG" && isAligned(it, name) }
             val l = eligible.count { it.outcome == "KALAH" && isAligned(it, name) }
-            val unknownActivation = selectedSourceMode == "INTERNAL" &&
-                completedSignals.any { it.activeFactors == null } && eligible.isEmpty()
-            val notUsed = selectedSourceMode == "INTERNAL" &&
-                completedSignals.isNotEmpty() && eligible.isEmpty() && !unknownActivation
+            val unknownActivation = completedSignals.any { it.activeFactors == null } && eligible.isEmpty()
+            val notUsed = completedSignals.isNotEmpty() && eligible.isEmpty() && !unknownActivation
             val wp = when {
                 unknownActivation -> "Data lama"
                 notUsed -> "Belum digunakan"
@@ -309,9 +311,7 @@ class PerformanceAnalysisActivity : Activity() {
                 val values = Regex("""searah pada WIN (.*?) • searah pada LOSS (.*)""").find(line)
                 listOf(label, values?.groupValues?.get(1) ?: "—", values?.groupValues?.get(2) ?: "—")
             },
-            if (selectedSourceMode == "INTERNAL")
-                "INTERNAL hanya menghitung faktor yang tercatat aktif pada SCAN terkait. 'Belum digunakan' berarti tidak masuk faktor aktif; 'Data lama' berarti catatan aktivasi belum tersedia."
-            else "Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
+            "Hanya SCAN yang mencatat faktor aktif dihitung. 'Belum digunakan' berarti faktor tidak dipakai pada hasil SCAN yang tersedia; 'Data lama' berarti catatan aktivasi belum tersedia. Persentase menunjukkan frekuensi faktor searah sinyal, bukan kontribusi kausal.")
         val history = signals.asReversed().take(30).map { item ->
             val score = item.score?.let { "%+.4f".format(Locale.US, it) } ?: "—"
             val result = item.outcome.ifBlank { if (item.signal == "WAIT") "WAIT" else "MENUNGGU" }
