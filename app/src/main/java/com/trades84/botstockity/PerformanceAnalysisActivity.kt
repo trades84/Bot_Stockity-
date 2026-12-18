@@ -542,6 +542,15 @@ class PerformanceAnalysisActivity : Activity() {
             cornerRadius = dp(12).toFloat()
             setStroke(dp(1), Color.argb(45, 100, 225, 235))
         }
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> view.animate()
+                    .scaleX(0.975f).scaleY(0.975f).alpha(0.92f).setDuration(75L).start()
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> view.animate()
+                    .scaleX(1f).scaleY(1f).alpha(1f).setDuration(130L).start()
+            }
+            false
+        }
         setOnClickListener { action() }
         layoutParams = LinearLayout.LayoutParams(-1, dp(48))
     }
