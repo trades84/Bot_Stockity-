@@ -532,7 +532,7 @@ class MainActivity : Activity() {
         settingsSections.add(validitySection)
 
         val panelSection = sectionBox("PANEL ANALISIS")
-        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG EKSTERNAL") {
+        panelSection.addView(actionButton("PANEL EKSTERNAL") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 startService(Intent(this@MainActivity, OverlayService::class.java))
             } else {
@@ -540,7 +540,7 @@ class MainActivity : Activity() {
                     Uri.parse("package:" + packageName)))
             }
         })
-        panelSection.addView(actionButton("TAMPILKAN PANEL MENGAMBANG INTERNAL") {
+        panelSection.addView(actionButton("PANEL INTERNAL") {
             if (Settings.canDrawOverlays(this@MainActivity)) {
                 // Masuk ke tab Stockity Browser internal terlebih dahulu.
                 // WebView persisten akan dipakai pembaca DOM/OCR yang sama.
@@ -571,7 +571,7 @@ class MainActivity : Activity() {
         historySections.add(historySection)
 
         val pages = listOf(homeSections, emptyList(), analysisSections, historySections, settingsSections)
-        val navLabels = listOf("BERANDA", "STOCKITY", "ANALISIS", "RIWAYAT", "PENGATURAN")
+        val navLabels = listOf("BERANDA", "STOCKITY", "STRATEGI", "RIWAYAT", "PENGATURAN")
         scroll.addView(body)
         val webView = createPersistentStockityWebView()
         stockityWebView = webView
