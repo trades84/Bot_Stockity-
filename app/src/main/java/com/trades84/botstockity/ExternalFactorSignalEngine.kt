@@ -35,6 +35,7 @@ object ExternalFactorSignalEngine {
         val weights = selected.map { priors.getValue(it) }
         val total = weights.sum()
         val normalized = weights.map { it * 100.0 / total }
+        val normalizedWeightMap = selected.indices.associate { selected[it] to normalized[it] }
         val score = values.indices.sumOf { normalized[it] * values[it] } / 100.0
         val buy = 50.0 + score * 50.0
         val sell = 100.0 - buy
@@ -54,6 +55,6 @@ object ExternalFactorSignalEngine {
             score <= -threshold -> { signal = "SELL"; reason = "" }
             else -> { signal = "WAIT"; reason = "Score belum mencapai ambang BUY/SELL (±${"%.2f".format(java.util.Locale.US, threshold)})" }
         }
-        return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason, buyAligned, sellAligned, buyAligned + sellAligned)
+        return Stage6Result(score, buy, sell, abs(buy - sell), signal, reason, buyAligned, sellAligned, buyAligned + sellAligned, normalizedWeightMap)
     }
 }
