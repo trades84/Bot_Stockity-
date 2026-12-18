@@ -303,56 +303,18 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
         settingsSections.add(accessSection)
-        val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        val autoSection = sectionBox("PENGATURAN AUTO SCAN")
-        val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
-        val autoControls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        fun updateAutoModeStatus() {
-            val m1 = autoPrefs.getBoolean("enabled", false)
-            val m5 = autoPrefs.getBoolean("enabled_m5", false)
-            statusView?.text = when {
-                m1 -> "Status: Auto Scan M1 aktif"
-                m5 -> "Status: Auto Scan M5 dipilih — menunggu pembacaan countdown candle M5"
-                else -> "Status: Auto Scan nonaktif"
-            }
-        }
-        lateinit var m1Toggle: Button
-        lateinit var m5Toggle: Button
-        fun refreshAutoButtons() {
-            m1Toggle.text = if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN M1: ON" else "AUTO SCAN M1: OFF"
-            m5Toggle.text = if (autoPrefs.getBoolean("enabled_m5", false)) "AUTO SCAN M5: ON" else "AUTO SCAN M5: OFF"
-        }
-        m1Toggle = actionButton("AUTO SCAN M1: OFF") {
-            val enable = !autoPrefs.getBoolean("enabled", false)
-            autoPrefs.edit().putBoolean("enabled", enable).putBoolean("enabled_m5", false).apply()
-            refreshAutoButtons(); updateAutoModeStatus()
-        }
-        autoControls.addView(m1Toggle)
-        m5Toggle = actionButton("AUTO SCAN M5: OFF") {
-            val enable = !autoPrefs.getBoolean("enabled_m5", false)
-            autoPrefs.edit().putBoolean("enabled_m5", enable).putBoolean("enabled", false).apply()
-            refreshAutoButtons(); updateAutoModeStatus()
-        }
-        autoControls.addView(m5Toggle)
+        val soundPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val soundSection = sectionBox("SUARA SINYAL")
         lateinit var soundToggle: Button
         soundToggle = actionButton("SUARA SINYAL: ON") {
-            val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
-            autoPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
+            val enabled = !soundPrefs.getBoolean("signal_sound_enabled", true)
+            soundPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
             soundToggle.text = if (enabled) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
             statusView?.text = if (enabled) "Status: Nada sinyal diaktifkan" else "Status: Nada sinyal dimatikan"
         }
-        soundToggle.text = if (autoPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
-        autoControls.addView(soundToggle)
-        autoControls.addView(label("M1 mengikuti siklus M1. M5 mengikuti pergantian candle M5 dan masa berlaku sinyal 1 menit. Hanya satu mode dapat aktif. Countdown candle M5 belum tersedia pada pembaca saat ini; mode M5 belum memicu SCAN otomatis.", 11, muted))
-        refreshAutoButtons()
-        autoMenuButton.setOnClickListener {
-            val show = autoControls.visibility != android.view.View.VISIBLE
-            autoControls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
-            autoMenuButton.text = if (show) "TUTUP PENGATURAN AUTO SCAN  ▴" else "BUKA PENGATURAN AUTO SCAN  ▾"
-        }
-        autoSection.addView(autoMenuButton)
-        autoSection.addView(autoControls)
-        settingsSections.add(autoSection)
+        soundToggle.text = if (soundPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+        soundSection.addView(soundToggle)
+        settingsSections.add(soundSection)
 
         val capturePrefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
         val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
