@@ -146,7 +146,6 @@ class MainActivity : Activity() {
     private var dashboardLossValue: TextView? = null
     private var dashboardTotalValue: TextView? = null
     private var dashboardWinRateValue: TextView? = null
-    private var dashboardAuditValue: TextView? = null
     private var dashboardCancelledValue: TextView? = null
     private var dashboardUnclassifiedValue: TextView? = null
     private val dashboardSourcePrefs by lazy { getSharedPreferences("dashboard_signal_stats_settings", MODE_PRIVATE) }
@@ -195,9 +194,7 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(4), dp(12))
         }
         header.addView(label("BOT STOCKITY", 27, cyan))
-        header.addView(label("Dashboard kontrol dan analisis Stockity", 14, Color.rgb(205, 216, 230)))
         statusView = label("●  SIAP DIGUNAKAN", 13, cyan)
-        header.addView(statusView)
         header.addView(label("VERSI " + (packageManager.getPackageInfo(packageName, 0).versionName ?: "--"), 11, muted))
         homeSections.add(header)
 
@@ -280,20 +277,12 @@ class MainActivity : Activity() {
         auditCards.addView(cancelCard, LinearLayout.LayoutParams(0, dp(82), 1f).apply { marginEnd = dp(6) })
         auditCards.addView(unknownCard, LinearLayout.LayoutParams(0, dp(82), 1f).apply { marginStart = dp(6) })
         statsSection.addView(auditCards)
-        val auditValue = label("Audit CSV dan akumulasi lama sedang dimuat…", 10, muted)
-        auditValue.setPadding(0, dp(7), 0, 0)
-        statsSection.addView(auditValue)
-        statsSection.addView(label(
-            "WAIT dan SCAN gagal tidak dihitung sebagai total sinyal. Sinyal tanpa hasil tetap masuk total. BELUM TERKLASIFIKASI adalah sisa yang belum dapat dipastikan sebagai pending.",
-            10, muted
-        ))
         dashboardWinValue = winValue
         dashboardLossValue = lossValue
         dashboardTotalValue = totalValue
         dashboardWinRateValue = winRateValue
         dashboardCancelledValue = cancelValue
         dashboardUnclassifiedValue = unknownValue
-        dashboardAuditValue = auditValue
         homeSections.add(statsSection)
         refreshDashboardStats()
 
@@ -957,10 +946,7 @@ class MainActivity : Activity() {
         dashboardWinRateValue?.text = if (completed > 0) {
             "%.1f%%".format(java.util.Locale.US, stats.wins * 100.0 / completed)
         } else "—"
-        dashboardAuditValue?.text =
-            "Sumber tunggal: ${if (mode == "INTERNAL") "internal_stockity_signal_log.csv" else "stockity_signal_log.csv"} • ${stats.csvTotalSignals} sinyal • WIN ${stats.csvWins}, LOSS ${stats.csvLosses}, BATAL ${stats.csvCancelled}\n" +
-            "Statistik lama yang tidak memiliki pasangan scanId tidak dicampurkan ke laporan." +
-            if (stats.overCount) "\nPERIKSA: jumlah hasil melebihi total sinyal." else ""
+
     }
 
     private fun readDashboardSignalStats(mode: String): DashboardSignalStats {
