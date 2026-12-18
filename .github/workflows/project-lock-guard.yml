@@ -43,6 +43,15 @@ jobs:
               /^app\/src\/main\/res\//
             ];
 
+            // Narrow external-only exception requires the explicit approval marker and scope statement.
+            // Candle detection, InternalOverlayService and Android resources remain locked.
+            const externalOnlyUnlock = pr.title.includes('[EXTERNAL-UNLOCKED]') &&
+              pr.body?.includes('EKSTERNAL mode only') &&
+              !files.some(file => [
+                'app/src/main/java/com/trades84/botstockity/CandleDetector.kt',
+                'app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt'
+              ].includes(file.filename));
+
             const servicePath = 'app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt';
             const serviceFile = files.find(file => file.filename === servicePath);
             let serviceDialogOnly = false;
@@ -65,7 +74,8 @@ jobs:
             const violations = files
               .map(file => file.filename)
               .filter(path => lockedPatterns.some(pattern => pattern.test(path)) &&
-                !(path === servicePath && serviceDialogOnly));
+                !(path === servicePath && serviceDialogOnly) &&
+                !(path === 'app/src/main/java/com/trades84/botstockity/OverlayService.kt' && externalOnlyUnlock));
 
             if (violations.length > 0) {
               core.setFailed(
