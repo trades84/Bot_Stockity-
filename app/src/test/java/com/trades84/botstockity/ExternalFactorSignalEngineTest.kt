@@ -30,6 +30,10 @@ class ExternalFactorSignalEngineTest {
         assertEquals("BUY", result.signal)
         assertEquals(1.0, result.score, 1e-12)
         assertEquals(4, result.buyAlignedFactors)
+        assertEquals(setOf("Trend", "Price Action", "RSI (14)", "MACD (12,26,9)"), result.factorWeights.keys)
+        assertEquals(100.0, result.factorWeights.values.sum(), 1e-10)
+        assertEquals(33.3333333333, result.factorWeights.getValue("Trend"), 1e-8)
+        assertEquals(20.0, result.factorWeights.getValue("RSI (14)"), 1e-10)
     }
 
     @Test fun selectedFactorsStillRespectMarketFilterAndTimer() {
@@ -48,6 +52,8 @@ class ExternalFactorSignalEngineTest {
             val result = ExternalFactorSignalEngine.evaluateSelected(values, selected, true, 30, 15)
             assertEquals(count, result.buyAlignedFactors)
             assertEquals("BUY", result.signal)
+            assertEquals(count, result.factorWeights.size)
+            assertEquals(100.0, result.factorWeights.values.sum(), 1e-10)
         }
     }
 
