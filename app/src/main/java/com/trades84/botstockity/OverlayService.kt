@@ -2767,18 +2767,67 @@ class OverlayService : Service() {
         }
         val statusCard = panel()
         statusCard.addView(heading("STATUS HASIL SCAN"))
-        val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
-            val scoreText = "%.4f".format(Locale.US, result.score)
-            val buyText = "%.1f".format(Locale.US, result.buy)
-            val differenceText = "%.1f".format(Locale.US, result.difference)
-            val sellText = "%.1f".format(Locale.US, result.sell)
-            val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-            "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+        val reasonText = result?.waitReason?.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            ?: "Belum ada hasil SCAN."
+        fun metricCard(caption: String, value: String, valueColor: Int): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(10), dp(8), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(29, 48, 72))
+                    cornerRadius = dp(11).toFloat()
+                }
+                addView(text(value, 17, valueColor).apply {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(text(caption, 9, MUTED).apply { setPadding(0, dp(7), 0, 0) })
+            }
+        val signalValue = result?.signal ?: "WAIT"
+        val signalColor = when (signalValue) { "BUY" -> GREEN; "SELL" -> Color.rgb(255, 112, 112); else -> Color.rgb(255, 198, 86) }
+        statusCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(29, 48, 72))
+                cornerRadius = dp(11).toFloat()
+            }
+            addView(text("SIGNAL", 10, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(signalValue, 17, signalColor).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(8) })
+        val metrics = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        statusCard.addView(text(signalSummary, 12, Color.WHITE).apply {
-            setPadding(0, dp(9), 0, 0)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        })
+        val metricTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val metricBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val metricGap = dp(6)
+        metricTop.addView(metricCard("SCORE", result?.let { "%.4f".format(Locale.US, it.score) } ?: "—", Color.WHITE),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
+        metricTop.addView(metricCard("BUY", result?.let { "%.1f%%".format(Locale.US, it.buy) } ?: "—", GREEN),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        metricBottom.addView(metricCard("SELISIH", result?.let { "%.1f%%".format(Locale.US, it.difference) } ?: "—", CYAN),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
+        metricBottom.addView(metricCard("SELL", result?.let { "%.1f%%".format(Locale.US, it.sell) } ?: "—", Color.rgb(255, 112, 112)),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        metrics.addView(metricTop, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = metricGap })
+        metrics.addView(metricBottom, LinearLayout.LayoutParams(-1, -2))
+        statusCard.addView(metrics)
+        val reasonCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 30, 47))
+                cornerRadius = dp(10).toFloat()
+            }
+            addView(heading("ALASAN KEPUTUSAN"))
+            addView(text(reasonText, 11, Color.WHITE).apply {
+                setPadding(0, dp(8), 0, 0)
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+        }
+        statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
         if (lastOutcomeDisplay.isNotBlank()) {
             statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
                 setPadding(0, dp(8), 0, 0)
@@ -2897,12 +2946,19 @@ class OverlayService : Service() {
             setOnClickListener { showSignalStatsDialog() }
         }
         content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(scroll)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun exportSignalCsvToDownloads(): String {
