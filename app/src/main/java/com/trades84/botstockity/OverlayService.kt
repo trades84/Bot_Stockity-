@@ -706,6 +706,16 @@ class OverlayService : Service() {
                                     allStrengths, selectedFactors, lastAnalysis!!.filterPassed,
                                     parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints()
                                 )
+                                val externalBuyTimePrefs = getSharedPreferences("external_panel_buy_time_settings", MODE_PRIVATE)
+                                val minimumBuyTimeEnabled = externalBuyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
+                                val minimumBuyTimeSeconds = externalBuyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59)
+                                val remainingBuySeconds = parseTimerSeconds(scanBuyTime)
+                                if (minimumBuyTimeEnabled && remainingBuySeconds != null && remainingBuySeconds < minimumBuyTimeSeconds) {
+                                    lastStage6Result = lastStage6Result!!.copy(
+                                        signal = "WAIT",
+                                        waitReason = "Sisa waktu beli di bawah batas minimum ($minimumBuyTimeSeconds detik)"
+                                    )
+                                }
                                 val stage6Strengths = ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES.map { allStrengths[it] ?: 0.0 }
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
@@ -2890,6 +2900,75 @@ class OverlayService : Service() {
         scoreSettingsCard.addView(scoreSettingRow)
         content.addView(scoreSettingsCard)
 
+        val buyTimePrefs = getSharedPreferences("external_panel_buy_time_settings", MODE_PRIVATE)
+        val buyTimeSettingsCard = panel()
+        buyTimeSettingsCard.addView(heading("BATAS MINIMUM WAKTU BELI"))
+        buyTimeSettingsCard.addView(text(
+            "Jika ON, sinyal WAIT saat sisa waktu beli di bawah batas. Jika OFF, syarat waktu minimum dilewati; syarat sinyal lainnya tetap berlaku.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val buyTimeEnabled = android.widget.CheckBox(this).apply {
+            text = "Aktifkan batas waktu minimum"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            isChecked = buyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
+        }
+        buyTimeSettingsCard.addView(buyTimeEnabled)
+        val buyTimeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, 0)
+        }
+        val buyTimeInput = android.widget.EditText(this).apply {
+            setText(buyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59).toString())
+            hint = "1"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 25, 40))
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), Color.rgb(54, 91, 119))
+            }
+        }
+        buyTimeRow.addView(buyTimeInput, LinearLayout.LayoutParams(dp(82), dp(46)))
+        buyTimeRow.addView(text("detik (1–59)", 11, MUTED).apply {
+            setPadding(dp(9), 0, dp(8), 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val saveBuyTimeButton = Button(this).apply {
+            text = "SIMPAN"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(9).toFloat()
+            }
+            setOnClickListener {
+                val value = buyTimeInput.text?.toString()?.toIntOrNull()
+                if (value == null || value !in 1..59) {
+                    android.widget.Toast.makeText(this@OverlayService, "Masukkan nilai 1 sampai 59 detik.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    buyTimePrefs.edit()
+                        .putBoolean("minimum_buy_time_enabled", buyTimeEnabled.isChecked)
+                        .putInt("minimum_buy_time_seconds", value)
+                        .apply()
+                    val status = if (buyTimeEnabled.isChecked) "ON: minimum $value detik" else "OFF: batas waktu minimum dinonaktifkan"
+                    android.widget.Toast.makeText(this@OverlayService, "$status. Berlaku pada SCAN berikutnya.", android.widget.Toast.LENGTH_SHORT).show()
+                    dialogSafeDismiss()
+                    showSignalDialog()
+                }
+            }
+        }
+        buyTimeRow.addView(saveBuyTimeButton, LinearLayout.LayoutParams(dp(104), dp(46)))
+        buyTimeSettingsCard.addView(buyTimeRow)
+        content.addView(buyTimeSettingsCard)
+
         if (pendingSignal != null) {
             val pendingCard = panel()
             pendingCard.addView(heading("STATUS EXP"))
@@ -2933,6 +3012,112 @@ class OverlayService : Service() {
             }
             content.addView(pendingCard)
         }
+
+
+        val autoScanCard = panel()
+        autoScanCard.addView(heading("AUTO SCAN"))
+        autoScanCard.addView(text(
+            "Pilih satu timeframe. Countdown tetap mengikuti jam HP; Auto Scan hanya mengatur pemicu SCAN otomatis.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val autoScanPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val autoScanStatus = text("", 12, CYAN).apply { setPadding(0, 0, 0, dp(8)) }
+        fun autoScanSecondSettingRow(timeframe: String, preferenceKey: String): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(7))
+            }
+            row.addView(text("$timeframe • Mulai saat sisa", 11, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            val secondInput = android.widget.EditText(this).apply {
+                setText(autoScanPrefs.getInt(preferenceKey, 40).coerceIn(1, 59).toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(13, 25, 40))
+                    cornerRadius = dp(8).toFloat()
+                    setStroke(dp(1), Color.rgb(54, 91, 119))
+                }
+            }
+            row.addView(secondInput, LinearLayout.LayoutParams(dp(58), dp(40)))
+            row.addView(text("detik", 10, MUTED).apply { setPadding(dp(6), 0, dp(6), 0) })
+            row.addView(Button(this).apply {
+                text = "SIMPAN"
+                textSize = 10f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(8, 126, 151))
+                    cornerRadius = dp(8).toFloat()
+                }
+                setOnClickListener {
+                    val seconds = secondInput.text?.toString()?.toIntOrNull()
+                    if (seconds == null || seconds !in 1..59) {
+                        android.widget.Toast.makeText(this@OverlayService, "Masukkan detik 1 sampai 59.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        autoScanPrefs.edit().putInt(preferenceKey, seconds).apply()
+                        lastAutoScanAttemptAt = 0L
+                        android.widget.Toast.makeText(this@OverlayService, "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(82), dp(40)))
+            return row
+        }
+        autoScanCard.addView(autoScanSecondSettingRow("M1", "scan_second"))
+        autoScanCard.addView(autoScanSecondSettingRow("M5", "scan_second_m5"))
+        val autoScanButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun refreshAutoScanControls() {
+            val m1Enabled = autoScanPrefs.getBoolean("enabled", false)
+            val m5Enabled = autoScanPrefs.getBoolean("enabled_m5", false)
+            autoScanStatus.text = when {
+                m1Enabled -> "Status: AUTO SCAN M1 AKTIF"
+                m5Enabled -> "Status: AUTO SCAN M5 AKTIF"
+                else -> "Status: AUTO SCAN NONAKTIF"
+            }
+            autoScanButtons.removeAllViews()
+            listOf("M1", "M5").forEach { timeframe ->
+                val isM1 = timeframe == "M1"
+                val enabled = if (isM1) m1Enabled else m5Enabled
+                autoScanButtons.addView(Button(this@OverlayService).apply {
+                    text = "AUTO SCAN $timeframe: " + if (enabled) "ON" else "OFF"
+                    textSize = 11f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(if (enabled) Color.rgb(8, 126, 151) else Color.rgb(35, 51, 70))
+                        cornerRadius = dp(9).toFloat()
+                        setStroke(dp(1), if (enabled) CYAN else Color.rgb(65, 83, 103))
+                    }
+                    setOnClickListener {
+                        val turnOn = !(if (isM1) autoScanPrefs.getBoolean("enabled", false) else autoScanPrefs.getBoolean("enabled_m5", false))
+                        autoScanPrefs.edit()
+                            .putBoolean("enabled", if (isM1) turnOn else false)
+                            .putBoolean("enabled_m5", if (isM1) false else turnOn)
+                            .apply()
+                        lastAutoScanAttemptAt = 0L
+                        refreshAutoScanControls()
+                        refreshCompactBar()
+                        android.widget.Toast.makeText(this@OverlayService,
+                            if (turnOn) "Auto Scan $timeframe diaktifkan." else "Auto Scan $timeframe dimatikan.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    if (isM1) marginEnd = dp(6) else marginStart = dp(6)
+                })
+            }
+        }
+        autoScanCard.addView(autoScanStatus)
+        autoScanCard.addView(autoScanButtons, LinearLayout.LayoutParams(-1, -2))
+        refreshAutoScanControls()
+        content.addView(autoScanCard)
 
         val statsButton = Button(this).apply {
             text = "STATISTIK SINYAL"
