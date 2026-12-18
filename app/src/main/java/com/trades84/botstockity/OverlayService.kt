@@ -56,6 +56,7 @@ class OverlayService : Service() {
     private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
+    private var marketRegimeTextView: TextView? = null
     private var compactInfoTextView: TextView? = null
     private var compactSignalTextView: TextView? = null
     private var compactCountdownTextView: TextView? = null
@@ -90,6 +91,19 @@ class OverlayService : Service() {
     private val payoutReferencePrefs by lazy { getSharedPreferences("stockity_payout_reference", MODE_PRIVATE) }
     private val marketFilterPrefs by lazy { getSharedPreferences("market_filter_settings", MODE_PRIVATE) }
     private val signalScorePrefs by lazy { getSharedPreferences("signal_score_settings", MODE_PRIVATE) }
+    private val externalFactorSelectionPrefs by lazy { getSharedPreferences("external_panel_factor_selection", MODE_PRIVATE) }
+    private fun selectedExternalFactorNames(): List<String> {
+        val raw = externalFactorSelectionPrefs.getString("selected_factors", null) ?: return ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES
+        return try {
+            val parsed = JSONArray(raw).let { a -> (0 until a.length()).map { a.getString(it) } }
+            parsed.takeIf { it.size in 4..6 && it.distinct().size == it.size && it.all { name -> name in ExternalFactorSignalEngine.ALL_FACTOR_NAMES } }
+                ?: ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES
+        } catch (_: Exception) { ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES }
+    }
+    private fun saveSelectedExternalFactorNames(names: List<String>) {
+        externalFactorSelectionPrefs.edit().putString("selected_factors", JSONArray(names).toString()).apply()
+    }
+    private val lastExternalOptionalReadings = mutableMapOf<String, FactorReading>()
     private fun minimumSignalDifferencePoints(): Int = signalScorePrefs.getInt("minimum_difference_points", Stage6Engine.DEFAULT_SCORE_DIFFERENCE_POINTS).coerceIn(1, 50)
     private fun isSidewaysFilterEnabled(): Boolean = marketFilterPrefs.getBoolean("sideways_filter_enabled", true)
     private fun payoutReference(marketName: String = market): String = payoutReferencePrefs.getString("reference:$marketName", "").orEmpty()
@@ -342,8 +356,16 @@ class OverlayService : Service() {
                         cornerRadius = dp(20).toFloat()
                     }
                 }
+                marketRegimeTextView = text(marketRegimeLabel(), 9, marketRegimeColor()).apply {
+                    gravity = Gravity.START
+                    maxLines = 1
+                    includeFontPadding = false
+                    letterSpacing = 0.01f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                identity.addView(marketRegimeTextView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
                 val payoutPanel = LinearLayout(this@OverlayService).apply {
                     orientation = LinearLayout.VERTICAL
@@ -389,10 +411,19 @@ class OverlayService : Service() {
             }
             addWeightedCard(body, signalCard, 1.7f, gap)
             val factorCard = card("FAKTOR").apply {
-                val factors = listOf("Trend" to true, "Price Action" to true, "Support / Resistance" to true, "Momentum" to true, "Candlestick" to true, "Bollinger + EMA" to true)
-                factors.chunked(2).forEach { pair ->
+                val selector = Button(this@OverlayService).apply {
+                    text = "ATUR 4–6 FAKTOR AKTIF"
+                    textSize = 10f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { setColor(Color.rgb(8, 105, 137)); cornerRadius = dp(9).toFloat() }
+                    setOnClickListener { showExternalFactorSelectionDialog() }
+                }
+                addView(selector, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(4) })
+                selectedExternalFactorNames().chunked(2).forEach { pair ->
                     val row = horizontalRow()
-                    pair.forEach { (name, active) -> row.addView(factorTile(name, compact, active), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    pair.forEach { name -> row.addView(factorTile(name, compact, true), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(3); marginEnd = dp(3) }) }
+                    if (pair.size == 1) row.addView(View(this@OverlayService), LinearLayout.LayoutParams(0, -1, 1f))
                     addView(row, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }
             }
@@ -662,15 +693,39 @@ class OverlayService : Service() {
                                 lastStage5CDiagnostics = mapOf("candlestick" to stage5cCandlestick.diagnostics, "bollingerEma" to stage5cBollinger.diagnostics)
                                 factorDetails["Candlestick"] = stage5cCandlestick.detail
                                 factorDetails["Bollinger + EMA"] = stage5cBollinger.detail
-                                val stage6Strengths = listOf(
-                                    lastAnalysis!!.trend?.strength ?: 0.0,
-                                    stage5b.priceAction.strength,
-                                    stage5b.supportResistance.strength,
-                                    lastAnalysis!!.momentum?.strength ?: 0.0,
-                                    stage5cCandlestick.strength,
-                                    stage5cBollinger.strength
+                                val indicatorCandles = factorCandles.filterIndexed { index, candle ->
+                                    !(candle.temporary && index == factorCandles.lastIndex) ||
+                                        lastAnalysis!!.temporaryDecision.contains("ikut")
+                                }
+                                val optionalReadings = ExternalOptionalFactorAnalysis.evaluate(indicatorCandles)
+                                lastExternalOptionalReadings.clear()
+                                lastExternalOptionalReadings.putAll(optionalReadings)
+                                optionalReadings.forEach { (name, reading) -> updateExternalOptionalTile(name, reading) }
+                                val allStrengths = linkedMapOf(
+                                    "Trend" to (lastAnalysis!!.trend?.strength ?: 0.0),
+                                    "Price Action" to stage5b.priceAction.strength,
+                                    "Support / Resistance" to stage5b.supportResistance.strength,
+                                    "Momentum" to (lastAnalysis!!.momentum?.strength ?: 0.0),
+                                    "Candlestick" to stage5cCandlestick.strength,
+                                    "Bollinger + EMA" to stage5cBollinger.strength
                                 )
-                                lastStage6Result = Stage6Engine.evaluate(stage6Strengths, lastAnalysis!!.filterPassed, parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints())
+                                optionalReadings.forEach { (name, reading) -> allStrengths[name] = reading.strength }
+                                val selectedFactors = selectedExternalFactorNames()
+                                lastStage6Result = ExternalFactorSignalEngine.evaluateSelected(
+                                    allStrengths, selectedFactors, lastAnalysis!!.filterPassed,
+                                    parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints()
+                                )
+                                val externalBuyTimePrefs = getSharedPreferences("external_panel_buy_time_settings", MODE_PRIVATE)
+                                val minimumBuyTimeEnabled = externalBuyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
+                                val minimumBuyTimeSeconds = externalBuyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59)
+                                val remainingBuySeconds = parseTimerSeconds(scanBuyTime)
+                                if (minimumBuyTimeEnabled && remainingBuySeconds != null && remainingBuySeconds < minimumBuyTimeSeconds) {
+                                    lastStage6Result = lastStage6Result!!.copy(
+                                        signal = "WAIT",
+                                        waitReason = "Sisa waktu beli di bawah batas minimum ($minimumBuyTimeSeconds detik)"
+                                    )
+                                }
+                                val stage6Strengths = ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES.map { allStrengths[it] ?: 0.0 }
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -704,6 +759,10 @@ class OverlayService : Service() {
                                 listOf("Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).forEach { (name, strength) ->
                                     factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
                                     if (strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
+                                }
+                                optionalReadings.forEach { (name, reading) ->
+                                    factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
+                                    if (reading.strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                 }
                                 saveCumulativeStats()
                                 Log.i("BotStockityStage5C", "netralPerScan=" + listOf("Trend" to (lastAnalysis!!.trend?.strength ?: 0.0), "Momentum" to (lastAnalysis!!.momentum?.strength ?: 0.0), "Price Action" to (lastAnalysis!!.priceAction?.strength ?: 0.0), "Support / Resistance" to (lastAnalysis!!.supportResistance?.strength ?: 0.0), "Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + if (it.second == 0.0) "100%" else "0%" } + " | kumulatif=" + factorNeutralStats())
@@ -1301,7 +1360,44 @@ class OverlayService : Service() {
         lastMarketReadAt > 0L -> "Data usang"
         market.contains("Stockity tidak aktif", true) -> "Stockity tidak aktif"
         else -> "Menunggu pembacaan"
+    }    
+    // Klasifikasi tampilan disamakan dengan INTERNAL; hanya membaca hasil analisis terakhir.
+    // Tidak ikut mengubah Stage 6, bobot, atau keputusan sinyal.
+    private fun marketRegimeLabel(): String {
+        val analysis = lastAnalysis ?: return "KONDISI: MENUNGGU SCAN"
+        if (analysis.candleCount < 25 || analysis.trend == null) return "KONDISI: DATA BELUM CUKUP"
+        val atrRatio = if (analysis.medianAtr > 0.0) analysis.atr / analysis.medianAtr else 1.0
+        val flatSlope = kotlin.math.abs(analysis.emaSlopeAtr) <= analysis.emaFlatSlopeAtrThreshold
+        val weakTrend = kotlin.math.abs(analysis.trend.strength) < 0.15
+        val directionConflict = (analysis.trend.strength > 0.0 && analysis.emaSlopeAtr < -analysis.emaFlatSlopeAtrThreshold) ||
+            (analysis.trend.strength < 0.0 && analysis.emaSlopeAtr > analysis.emaFlatSlopeAtrThreshold)
+        return when {
+            atrRatio >= 2.5 -> "KONDISI: VOLATILE"
+            analysis.adx != null && analysis.adx < analysis.adxSidewaysThreshold && flatSlope -> "KONDISI: SIDEWAYS"
+            directionConflict || weakTrend -> "KONDISI: TRANSISI"
+            analysis.trend.strength > 0.0 -> "KONDISI: UPTREND"
+            analysis.trend.strength < 0.0 -> "KONDISI: DOWNTREND"
+            else -> "KONDISI: TRANSISI"
+        }
     }
+
+    private fun marketRegimeColor(): Int = when {
+        marketRegimeLabel().endsWith("UPTREND") -> GREEN
+        marketRegimeLabel().endsWith("DOWNTREND") -> RED
+        marketRegimeLabel().endsWith("SIDEWAYS") -> Color.rgb(242, 201, 76)
+        marketRegimeLabel().endsWith("VOLATILE") -> Color.rgb(255, 170, 70)
+        marketRegimeLabel().endsWith("TRANSISI") -> Color.rgb(150, 170, 210)
+        else -> MUTED
+    }
+
+    private fun updateMarketRegimeView() {
+        marketRegimeTextView?.apply {
+            text = marketRegimeLabel()
+            setTextColor(marketRegimeColor())
+            visibility = View.VISIBLE
+        }
+    }
+
 
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
@@ -1332,7 +1428,8 @@ class OverlayService : Service() {
     }
 
     private fun captureSavingEnabled(): Boolean =
-        getSharedPreferences("capture_settings", MODE_PRIVATE).getBoolean("save_capture_images", false)
+        getSharedPreferences("external_panel_capture_settings", MODE_PRIVATE)
+            .getBoolean("save_capture_images", false)
 
     private fun saveCaptureToGallery(bitmap: Bitmap): Pair<String?, String?> {
         if (Build.VERSION.SDK_INT < 29) return null to "penyimpanan Galeri tanpa izin tambahan memerlukan Android 10+"
@@ -1414,9 +1511,52 @@ class OverlayService : Service() {
             adjustViewBounds = true
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
+        val prefs = getSharedPreferences("external_panel_capture_settings", MODE_PRIVATE)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(8))
+        }
+        content.addView(image, LinearLayout.LayoutParams(-1, 0, 1f))
+        val saveRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(11), dp(12), dp(11))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 36, 54))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(47, 70, 94))
+            }
+        }
+        val saveLabel = TextView(this).apply {
+            text = "SIMPAN"
+            textSize = 13f
+            letterSpacing = 0.06f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            setTextColor(CYAN)
+            contentDescription = "Pengaturan simpan bukti deteksi candle EKSTERNAL"
+        }
+        val saveToggle = android.widget.Switch(this).apply {
+            isChecked = prefs.getBoolean("save_capture_images", false)
+            contentDescription = "Simpan bukti deteksi candle EKSTERNAL ke galeri"
+            if (Build.VERSION.SDK_INT >= 21) {
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                trackTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            }
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("save_capture_images", checked).apply()
+                android.widget.Toast.makeText(
+                    this@OverlayService,
+                    if (checked) "Simpan bukti EKSTERNAL aktif untuk SCAN berikutnya" else "Simpan bukti EKSTERNAL nonaktif",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        saveRow.addView(saveLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        saveRow.addView(saveToggle, LinearLayout.LayoutParams(-2, -2))
+        content.addView(saveRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val dialog = AlertDialog.Builder(this)
             .setTitle("Bukti deteksi candle")
-            .setView(image)
+            .setView(content)
             .setPositiveButton("Tutup", null)
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
@@ -1820,6 +1960,10 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
+            // Hilangkan padding vertikal bawaan text() agar keterangan di bawah bar
+            // tetap berada sepenuhnya di dalam kartu pada layar yang lebih pendek.
+            setPadding(0, 0, 0, 0)
+            minimumHeight = dp(14)
             if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE
         }
@@ -1835,6 +1979,7 @@ class OverlayService : Service() {
         if (active) {
             updateFactorTile(name, lastAnalysis)
             lastStage5CReadings[name]?.let { updateStage5CTile(name, it) }
+            lastExternalOptionalReadings[name]?.let { updateExternalOptionalTile(name, it) }
         }
         // Entrance animation only; factor values and evaluation are untouched.
         alpha = 0f
@@ -1843,6 +1988,52 @@ class OverlayService : Service() {
         setOnClickListener {
             if (active) showFactorDetailDialog(name, factorDetails[name] ?: "Belum ada hasil. Tekan SCAN.")
         }
+    }
+
+    private fun showExternalFactorSelectionDialog() {
+        val names = ExternalFactorSignalEngine.ALL_FACTOR_NAMES
+        val selected = selectedExternalFactorNames().toMutableSet()
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle("PILIH 4–6 FAKTOR")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        dialog.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        dialog.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("SIMPAN", null)
+            .create()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.size !in 4..6) {
+                    android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                saveSelectedExternalFactorNames(names.filter { it in selected })
+                dialog.dismiss()
+                render()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun updateExternalOptionalTile(name: String, reading: FactorReading) {
+        factorValueViews[name]?.text = "BUY ${reading.buy} | SELL ${reading.sell}"
+        factorLabelViews[name]?.text = reading.label
+        factorLabelViews[name]?.setTextColor(directionColor(reading.label, reading.strength))
+        factorProgressViews[name]?.setSplit(reading.buy.toFloat(), reading.sell.toFloat())
+        factorDetails[name] = reading.detail + "\nStrength: ${"%.3f".format(Locale.US, reading.strength)}\nRumus: ${name} sesuai indikator INTERNAL."
     }
 
     private fun showFactorDetailDialog(name: String, rawDetail: String) {
@@ -1896,10 +2087,29 @@ class OverlayService : Service() {
             separator <= 0 || separator >= line.lastIndex
         }
 
-        if (entries.isNotEmpty()) {
+        // Bobot aktif hasil normalisasi pilihan 4–6 faktor EKSTERNAL.
+        val activeWeight = lastStage6Result?.factorWeights?.get(name)
+        val displayedEntries = mutableListOf<Pair<String, String>>()
+        val seenKeys = mutableSetOf<String>()
+        entries.forEach { entry ->
+            val key = entry.first.trim().lowercase(Locale.US)
+            if (key == "bobot" || key == "bobot aktif") {
+                if (activeWeight != null && "bobot" !in seenKeys) {
+                    displayedEntries.add("Bobot aktif" to String.format(Locale.US, "%.2f%%", activeWeight))
+                    seenKeys.add("bobot")
+                }
+            } else if (seenKeys.add(key)) {
+                displayedEntries.add(entry)
+            }
+        }
+        if (activeWeight != null && "bobot" !in seenKeys) {
+            displayedEntries.add("Bobot aktif" to String.format(Locale.US, "%.2f%%", activeWeight))
+        }
+
+        if (displayedEntries.isNotEmpty()) {
             val indicatorCard = detailCard()
             indicatorCard.addView(makeText("INDIKATOR", 10f, cyan, true))
-            entries.forEachIndexed { index, entry ->
+            displayedEntries.forEachIndexed { index, entry ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1911,7 +2121,7 @@ class OverlayService : Service() {
                     maxWidth = dp(190)
                 })
                 indicatorCard.addView(row)
-                if (index < entries.lastIndex) indicatorCard.addView(View(this).apply {
+                if (index < displayedEntries.lastIndex) indicatorCard.addView(View(this).apply {
                     setBackgroundColor(Color.rgb(43, 60, 79))
                 }, LinearLayout.LayoutParams(-1, dp(1)))
             }
@@ -2003,6 +2213,8 @@ class OverlayService : Service() {
     private fun applyStage5A(result: MarketAnalysisResult) {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
         updateFactorTile("Price Action", result); updateFactorTile("Support / Resistance", result)
+        lastExternalOptionalReadings.forEach { (name, reading) -> updateExternalOptionalTile(name, reading) }
+        updateMarketRegimeView()
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
         val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
         marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
@@ -2346,7 +2558,7 @@ class OverlayService : Service() {
         val directionLabel = if (r.signal == "BUY") "BUY" else "SELL"
         val alignedCount = if (r.signal == "BUY") r.buyAlignedFactors else r.sellAlignedFactors
         signalReasonView?.text = if (r.signal == "WAIT") r.waitReason else
-            "Faktor searah $directionLabel: $alignedCount/6"
+            "Faktor searah $directionLabel: $alignedCount/${selectedExternalFactorNames().size}"
     }
 
     private fun Float?.orZero(): Float = this ?: 0f
@@ -2428,18 +2640,23 @@ class OverlayService : Service() {
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
-            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
+            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
                 val firstLine = existingCsv.substringBefore("\n")
-                if (!firstLine.contains("candleAgePhoneSeconds")) {
-                    val migratedCsv = firstLine + addedCsvColumns + existingCsv.removePrefix(firstLine)
-                    file.writeText(migratedCsv, Charsets.UTF_8)
+                var migratedHeader = firstLine
+                var migratedRows = existingCsv.removePrefix(firstLine)
+                if (!migratedHeader.contains("candleAgePhoneSeconds")) {
+                    migratedHeader += ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
                 }
+                if (!migratedHeader.contains("rsi14")) {
+                    migratedHeader += ",rsi14,macd12269,stochastic1433,adx14,activeFactors"
+                }
+                if (migratedHeader != firstLine) file.writeText(migratedHeader + migratedRows, Charsets.UTF_8)
             }
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
@@ -2448,7 +2665,12 @@ class OverlayService : Service() {
                 val stockityAge = lastStockityTimerAgeAtScan?.toString() ?: ""
                 val ageDifference = if (phoneAge.isNotBlank() && stockityAge.isNotBlank()) kotlin.math.abs(phoneAge.toInt() - stockityAge.toInt()).toString() else ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
-                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
+                val optionalValues = if (values.firstOrNull() == "SCAN") {
+                    listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)")
+                        .map { lastExternalOptionalReadings[it]?.strength?.toString().orEmpty() } +
+                        selectedExternalFactorNames().joinToString("|")
+                } else listOf("", "", "", "", "")
+                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
             }
         } catch (e: Exception) {
@@ -2457,6 +2679,7 @@ class OverlayService : Service() {
     }
 
     private fun recordRejectedScan(reason: String) {
+        lastExternalOptionalReadings.clear()
         lastTemporaryAgeAtScan = null
         lastStockityTimerAgeAtScan = null
         lastPhoneClockAtScanMillis = null
@@ -2664,18 +2887,67 @@ class OverlayService : Service() {
         }
         val statusCard = panel()
         statusCard.addView(heading("STATUS HASIL SCAN"))
-        val signalSummary = if (result == null) "Belum ada hasil SCAN." else {
-            val scoreText = "%.4f".format(Locale.US, result.score)
-            val buyText = "%.1f".format(Locale.US, result.buy)
-            val differenceText = "%.1f".format(Locale.US, result.difference)
-            val sellText = "%.1f".format(Locale.US, result.sell)
-            val reasonText = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-            "Sinyal: ${result.signal}\nScore: $scoreText\nBUY: $buyText • SELISIH: $differenceText • SELL: $sellText\nAlasan: $reasonText"
+        val reasonText = result?.waitReason?.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            ?: "Belum ada hasil SCAN."
+        fun metricCard(caption: String, value: String, valueColor: Int): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(10), dp(8), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(29, 48, 72))
+                    cornerRadius = dp(11).toFloat()
+                }
+                addView(text(value, 17, valueColor).apply {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(text(caption, 9, MUTED).apply { setPadding(0, dp(7), 0, 0) })
+            }
+        val signalValue = result?.signal ?: "WAIT"
+        val signalColor = when (signalValue) { "BUY" -> GREEN; "SELL" -> Color.rgb(255, 112, 112); else -> Color.rgb(255, 198, 86) }
+        statusCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(10), dp(11), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(29, 48, 72))
+                cornerRadius = dp(11).toFloat()
+            }
+            addView(text("SIGNAL", 10, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(signalValue, 17, signalColor).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(8) })
+        val metrics = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        statusCard.addView(text(signalSummary, 12, Color.WHITE).apply {
-            setPadding(0, dp(9), 0, 0)
-            setLineSpacing(dp(3).toFloat(), 1f)
-        })
+        val metricTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val metricBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val metricGap = dp(6)
+        metricTop.addView(metricCard("SCORE", result?.let { "%.4f".format(Locale.US, it.score) } ?: "—", Color.WHITE),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
+        metricTop.addView(metricCard("BUY", result?.let { "%.1f%%".format(Locale.US, it.buy) } ?: "—", GREEN),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        metricBottom.addView(metricCard("SELISIH", result?.let { "%.1f%%".format(Locale.US, it.difference) } ?: "—", CYAN),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
+        metricBottom.addView(metricCard("SELL", result?.let { "%.1f%%".format(Locale.US, it.sell) } ?: "—", Color.rgb(255, 112, 112)),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        metrics.addView(metricTop, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = metricGap })
+        metrics.addView(metricBottom, LinearLayout.LayoutParams(-1, -2))
+        statusCard.addView(metrics)
+        val reasonCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(17, 30, 47))
+                cornerRadius = dp(10).toFloat()
+            }
+            addView(heading("ALASAN KEPUTUSAN"))
+            addView(text(reasonText, 11, Color.WHITE).apply {
+                setPadding(0, dp(8), 0, 0)
+                setLineSpacing(dp(2).toFloat(), 1f)
+            })
+        }
+        statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
         if (lastOutcomeDisplay.isNotBlank()) {
             statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
                 setPadding(0, dp(8), 0, 0)
@@ -2738,6 +3010,75 @@ class OverlayService : Service() {
         scoreSettingsCard.addView(scoreSettingRow)
         content.addView(scoreSettingsCard)
 
+        val buyTimePrefs = getSharedPreferences("external_panel_buy_time_settings", MODE_PRIVATE)
+        val buyTimeSettingsCard = panel()
+        buyTimeSettingsCard.addView(heading("BATAS MINIMUM WAKTU BELI"))
+        buyTimeSettingsCard.addView(text(
+            "Jika ON, sinyal WAIT saat sisa waktu beli di bawah batas. Jika OFF, syarat waktu minimum dilewati; syarat sinyal lainnya tetap berlaku.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val buyTimeEnabled = android.widget.CheckBox(this).apply {
+            text = "Aktifkan batas waktu minimum"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            buttonTintList = android.content.res.ColorStateList.valueOf(CYAN)
+            isChecked = buyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
+        }
+        buyTimeSettingsCard.addView(buyTimeEnabled)
+        val buyTimeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, 0)
+        }
+        val buyTimeInput = android.widget.EditText(this).apply {
+            setText(buyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59).toString())
+            hint = "1"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            gravity = Gravity.CENTER
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(13, 25, 40))
+                cornerRadius = dp(9).toFloat()
+                setStroke(dp(1), Color.rgb(54, 91, 119))
+            }
+        }
+        buyTimeRow.addView(buyTimeInput, LinearLayout.LayoutParams(dp(82), dp(46)))
+        buyTimeRow.addView(text("detik (1–59)", 11, MUTED).apply {
+            setPadding(dp(9), 0, dp(8), 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val saveBuyTimeButton = Button(this).apply {
+            text = "SIMPAN"
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(8, 126, 151))
+                cornerRadius = dp(9).toFloat()
+            }
+            setOnClickListener {
+                val value = buyTimeInput.text?.toString()?.toIntOrNull()
+                if (value == null || value !in 1..59) {
+                    android.widget.Toast.makeText(this@OverlayService, "Masukkan nilai 1 sampai 59 detik.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    buyTimePrefs.edit()
+                        .putBoolean("minimum_buy_time_enabled", buyTimeEnabled.isChecked)
+                        .putInt("minimum_buy_time_seconds", value)
+                        .apply()
+                    val status = if (buyTimeEnabled.isChecked) "ON: minimum $value detik" else "OFF: batas waktu minimum dinonaktifkan"
+                    android.widget.Toast.makeText(this@OverlayService, "$status. Berlaku pada SCAN berikutnya.", android.widget.Toast.LENGTH_SHORT).show()
+                    dialogSafeDismiss()
+                    showSignalDialog()
+                }
+            }
+        }
+        buyTimeRow.addView(saveBuyTimeButton, LinearLayout.LayoutParams(dp(104), dp(46)))
+        buyTimeSettingsCard.addView(buyTimeRow)
+        content.addView(buyTimeSettingsCard)
+
         if (pendingSignal != null) {
             val pendingCard = panel()
             pendingCard.addView(heading("STATUS EXP"))
@@ -2782,6 +3123,112 @@ class OverlayService : Service() {
             content.addView(pendingCard)
         }
 
+
+        val autoScanCard = panel()
+        autoScanCard.addView(heading("AUTO SCAN"))
+        autoScanCard.addView(text(
+            "Pilih satu timeframe. Countdown tetap mengikuti jam HP; Auto Scan hanya mengatur pemicu SCAN otomatis.",
+            11, MUTED
+        ).apply { setPadding(0, dp(7), 0, dp(9)) })
+        val autoScanPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val autoScanStatus = text("", 12, CYAN).apply { setPadding(0, 0, 0, dp(8)) }
+        fun autoScanSecondSettingRow(timeframe: String, preferenceKey: String): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(7))
+            }
+            row.addView(text("$timeframe • Mulai saat sisa", 11, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
+            val secondInput = android.widget.EditText(this).apply {
+                setText(autoScanPrefs.getInt(preferenceKey, 40).coerceIn(1, 59).toString())
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                setHintTextColor(MUTED)
+                gravity = Gravity.CENTER
+                setSingleLine(true)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(2))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(13, 25, 40))
+                    cornerRadius = dp(8).toFloat()
+                    setStroke(dp(1), Color.rgb(54, 91, 119))
+                }
+            }
+            row.addView(secondInput, LinearLayout.LayoutParams(dp(58), dp(40)))
+            row.addView(text("detik", 10, MUTED).apply { setPadding(dp(6), 0, dp(6), 0) })
+            row.addView(Button(this).apply {
+                text = "SIMPAN"
+                textSize = 10f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(8, 126, 151))
+                    cornerRadius = dp(8).toFloat()
+                }
+                setOnClickListener {
+                    val seconds = secondInput.text?.toString()?.toIntOrNull()
+                    if (seconds == null || seconds !in 1..59) {
+                        android.widget.Toast.makeText(this@OverlayService, "Masukkan detik 1 sampai 59.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        autoScanPrefs.edit().putInt(preferenceKey, seconds).apply()
+                        lastAutoScanAttemptAt = 0L
+                        android.widget.Toast.makeText(this@OverlayService, "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, LinearLayout.LayoutParams(dp(82), dp(40)))
+            return row
+        }
+        autoScanCard.addView(autoScanSecondSettingRow("M1", "scan_second"))
+        autoScanCard.addView(autoScanSecondSettingRow("M5", "scan_second_m5"))
+        val autoScanButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun refreshAutoScanControls() {
+            val m1Enabled = autoScanPrefs.getBoolean("enabled", false)
+            val m5Enabled = autoScanPrefs.getBoolean("enabled_m5", false)
+            autoScanStatus.text = when {
+                m1Enabled -> "Status: AUTO SCAN M1 AKTIF"
+                m5Enabled -> "Status: AUTO SCAN M5 AKTIF"
+                else -> "Status: AUTO SCAN NONAKTIF"
+            }
+            autoScanButtons.removeAllViews()
+            listOf("M1", "M5").forEach { timeframe ->
+                val isM1 = timeframe == "M1"
+                val enabled = if (isM1) m1Enabled else m5Enabled
+                autoScanButtons.addView(Button(this@OverlayService).apply {
+                    text = "AUTO SCAN $timeframe: " + if (enabled) "ON" else "OFF"
+                    textSize = 11f
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        setColor(if (enabled) Color.rgb(8, 126, 151) else Color.rgb(35, 51, 70))
+                        cornerRadius = dp(9).toFloat()
+                        setStroke(dp(1), if (enabled) CYAN else Color.rgb(65, 83, 103))
+                    }
+                    setOnClickListener {
+                        val turnOn = !(if (isM1) autoScanPrefs.getBoolean("enabled", false) else autoScanPrefs.getBoolean("enabled_m5", false))
+                        autoScanPrefs.edit()
+                            .putBoolean("enabled", if (isM1) turnOn else false)
+                            .putBoolean("enabled_m5", if (isM1) false else turnOn)
+                            .apply()
+                        lastAutoScanAttemptAt = 0L
+                        refreshAutoScanControls()
+                        refreshCompactBar()
+                        android.widget.Toast.makeText(this@OverlayService,
+                            if (turnOn) "Auto Scan $timeframe diaktifkan." else "Auto Scan $timeframe dimatikan.",
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                    if (isM1) marginEnd = dp(6) else marginStart = dp(6)
+                })
+            }
+        }
+        autoScanCard.addView(autoScanStatus)
+        autoScanCard.addView(autoScanButtons, LinearLayout.LayoutParams(-1, -2))
+        refreshAutoScanControls()
+        content.addView(autoScanCard)
+
         val statsButton = Button(this).apply {
             text = "STATISTIK SINYAL"
             textSize = 12f
@@ -2794,12 +3241,19 @@ class OverlayService : Service() {
             setOnClickListener { showSignalStatsDialog() }
         }
         content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(content)
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = false
+            addView(content)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(scroll)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun exportSignalCsvToDownloads(): String {
@@ -3164,7 +3618,7 @@ class OverlayService : Service() {
 
     private fun factorNeutralStats(): String {
         if (totalFactorScans == 0) return "belum ada SCAN nyata"
-        return listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").joinToString(", ") { name ->
+        return ExternalFactorSignalEngine.ALL_FACTOR_NAMES.joinToString(", ") { name ->
             val n = factorScanCounts[name] ?: 0
             val zero = factorZeroCounts[name] ?: 0
             "$name ${if (n == 0) "—" else "%.1f".format(Locale.US, zero * 100.0 / n)}% (0 tepat; n=$n)"

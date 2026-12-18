@@ -303,82 +303,22 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
         settingsSections.add(accessSection)
-        val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        val autoSection = sectionBox("PENGATURAN AUTO SCAN")
-        val autoMenuButton = actionButton("BUKA PENGATURAN AUTO SCAN  ▾") { }
-        val autoControls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        fun updateAutoModeStatus() {
-            val m1 = autoPrefs.getBoolean("enabled", false)
-            val m5 = autoPrefs.getBoolean("enabled_m5", false)
-            statusView?.text = when {
-                m1 -> "Status: Auto Scan M1 aktif"
-                m5 -> "Status: Auto Scan M5 dipilih — menunggu pembacaan countdown candle M5"
-                else -> "Status: Auto Scan nonaktif"
-            }
-        }
-        lateinit var m1Toggle: Button
-        lateinit var m5Toggle: Button
-        fun refreshAutoButtons() {
-            m1Toggle.text = if (autoPrefs.getBoolean("enabled", false)) "AUTO SCAN M1: ON" else "AUTO SCAN M1: OFF"
-            m5Toggle.text = if (autoPrefs.getBoolean("enabled_m5", false)) "AUTO SCAN M5: ON" else "AUTO SCAN M5: OFF"
-        }
-        m1Toggle = actionButton("AUTO SCAN M1: OFF") {
-            val enable = !autoPrefs.getBoolean("enabled", false)
-            autoPrefs.edit().putBoolean("enabled", enable).putBoolean("enabled_m5", false).apply()
-            refreshAutoButtons(); updateAutoModeStatus()
-        }
-        autoControls.addView(m1Toggle)
-        m5Toggle = actionButton("AUTO SCAN M5: OFF") {
-            val enable = !autoPrefs.getBoolean("enabled_m5", false)
-            autoPrefs.edit().putBoolean("enabled_m5", enable).putBoolean("enabled", false).apply()
-            refreshAutoButtons(); updateAutoModeStatus()
-        }
-        autoControls.addView(m5Toggle)
+        val soundPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
+        val soundSection = sectionBox("SUARA SINYAL")
         lateinit var soundToggle: Button
         soundToggle = actionButton("SUARA SINYAL: ON") {
-            val enabled = !autoPrefs.getBoolean("signal_sound_enabled", true)
-            autoPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
+            val enabled = !soundPrefs.getBoolean("signal_sound_enabled", true)
+            soundPrefs.edit().putBoolean("signal_sound_enabled", enabled).apply()
             soundToggle.text = if (enabled) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
             statusView?.text = if (enabled) "Status: Nada sinyal diaktifkan" else "Status: Nada sinyal dimatikan"
         }
-        soundToggle.text = if (autoPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
-        autoControls.addView(soundToggle)
-        autoControls.addView(label("M1 mengikuti siklus M1. M5 mengikuti pergantian candle M5 dan masa berlaku sinyal 1 menit. Hanya satu mode dapat aktif. Countdown candle M5 belum tersedia pada pembaca saat ini; mode M5 belum memicu SCAN otomatis.", 11, muted))
-        refreshAutoButtons()
-        autoMenuButton.setOnClickListener {
-            val show = autoControls.visibility != android.view.View.VISIBLE
-            autoControls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
-            autoMenuButton.text = if (show) "TUTUP PENGATURAN AUTO SCAN  ▴" else "BUKA PENGATURAN AUTO SCAN  ▾"
-        }
-        autoSection.addView(autoMenuButton)
-        autoSection.addView(autoControls)
-        settingsSections.add(autoSection)
+        soundToggle.text = if (soundPrefs.getBoolean("signal_sound_enabled", true)) "SUARA SINYAL: ON" else "SUARA SINYAL: OFF"
+        soundSection.addView(soundToggle)
+        settingsSections.add(soundSection)
 
-        val capturePrefs = getSharedPreferences("internal_panel_capture_settings", MODE_PRIVATE)
-        val captureSection = sectionBox("PENYIMPANAN HASIL TANGKAPAN")
-        lateinit var captureSaveToggle: Button
-        fun refreshCaptureSaveToggle() {
-            captureSaveToggle.text = if (capturePrefs.getBoolean("save_capture_images", false))
-                "SIMPAN HASIL TANGKAPAN: ON" else "SIMPAN HASIL TANGKAPAN: OFF"
-        }
-        captureSaveToggle = actionButton("SIMPAN HASIL TANGKAPAN: OFF") {
-            val enabled = !capturePrefs.getBoolean("save_capture_images", false)
-            capturePrefs.edit().putBoolean("save_capture_images", enabled).apply()
-            refreshCaptureSaveToggle()
-            statusView?.text = if (enabled) "Status: gambar SCAN akan disimpan ke Galeri"
-                else "Status: gambar SCAN tidak disimpan ke Galeri"
-        }
-        refreshCaptureSaveToggle()
-        captureSection.addView(captureSaveToggle)
-        captureSection.addView(label(
-            "OFF (default): gambar hanya dipakai sementara untuk analisis dan thumbnail. ON: gambar tangkapan asli dan bukti deteksi disimpan ke Pictures/BotStockity. Penyimpanan JSON/CSV tidak terpengaruh.",
-            11, muted
-        ))
-        settingsSections.add(captureSection)
-
+        // Migrasi preferensi lama tetap dijalankan agar nilai tersimpan tetap kompatibel
+        // dengan pengaturan umur candle/kedaluwarsa pada dialog sinyal INTERNAL dan EKSTERNAL.
         val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
-        // Migrasi satu kali: nilai pengaturan lama menjadi nilai awal M1 dan M5,
-        // setelah itu masing-masing timeframe tersimpan secara independen.
         listOf("m1", "m5").forEach { tf ->
             val ageEnabledKey = "candle_age_enabled_$tf"
             val ageSecondsKey = "candle_age_seconds_$tf"
@@ -393,143 +333,6 @@ class MainActivity : Activity() {
             if (!validityPrefs.contains(expirySecondsKey)) validityPrefs.edit()
                 .putInt(expirySecondsKey, validityPrefs.getInt("expiry_seconds", 10).coerceIn(1, 59)).apply()
         }
-        val validitySection = sectionBox("PENGATURAN UMUR CANDLE & KEDALUWARSA")
-        fun addTimeframeValidityDropdown(tf: String, title: String) {
-            val controls = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = android.view.View.GONE
-                setPadding(dp(4), dp(2), dp(4), dp(4))
-            }
-            val menu = actionButton("PENGATURAN $title  ▾") { }
-            val closedMenuColor = Color.rgb(0, 115, 145)
-            val openMenuColor = Color.rgb(48, 61, 105)
-            controls.background = GradientDrawable().apply {
-                setColor(Color.rgb(15, 27, 44))
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.rgb(48, 75, 112))
-            }
-            controls.setPadding(dp(8), dp(8), dp(8), dp(10))
-            fun setMenuAppearance(open: Boolean) {
-                menu.background = GradientDrawable().apply {
-                    setColor(if (open) openMenuColor else closedMenuColor)
-                    cornerRadius = dp(12).toFloat()
-                    if (open) setStroke(dp(2), Color.rgb(113, 139, 220))
-                }
-                menu.setTextColor(if (open) Color.rgb(224, 231, 255) else Color.WHITE)
-                menu.alpha = 1f
-            }
-            fun refresh() {
-                val ageOn = validityPrefs.getBoolean("candle_age_enabled_$tf", true)
-                val ageMax = if (tf == "m5") 299 else 59
-                val ageSeconds = validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, ageMax)
-                val expiryOn = validityPrefs.getBoolean("expiry_enabled_$tf", true)
-                val expirySeconds = validityPrefs.getInt("expiry_seconds_$tf", 10).coerceIn(1, 59)
-                controls.findViewWithTag<Button>("ageToggle_$tf")?.text =
-                    "BATAS UMUR CANDLE: " + if (ageOn) "ON" else "OFF"
-                controls.findViewWithTag<Button>("ageValue_$tf")?.text = "UMUR CANDLE: $ageSeconds DETIK"
-                controls.findViewWithTag<Button>("expiryToggle_$tf")?.text =
-                    "BATAS KEDALUWARSA: " + if (expiryOn) "ON" else "OFF"
-                controls.findViewWithTag<Button>("expiryValue_$tf")?.text = "KEDALUWARSA: $expirySeconds DETIK"
-            }
-            lateinit var scanSecondButton: Button
-            scanSecondButton = actionButton("DETIK SCAN $title") {
-                val key = if (tf == "m5") "scan_second_m5" else "scan_second"
-                val input = EditText(this@MainActivity).apply {
-                    inputType = InputType.TYPE_CLASS_NUMBER
-                    setText(autoPrefs.getInt(key, 40).coerceIn(1, 59).toString())
-                    setSelection(text.length); hint = "1–59"
-                }
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Detik Auto Scan $title")
-                    .setMessage("Atur sisa detik menuju pergantian candle $title (1–59). Nilai ini terpisah dari timeframe lainnya.")
-                    .setView(input).setNegativeButton("Batal", null)
-                    .setPositiveButton("Simpan") { _, _ ->
-                        val value = input.text.toString().toIntOrNull()
-                        if (value == null || value !in 1..59) statusView?.text = "Status: detik scan harus 1–59"
-                        else {
-                            autoPrefs.edit().putInt(key, value).apply()
-                            scanSecondButton.text = "DETIK SCAN $title: $value"
-                            statusView?.text = "Status: pemicu $title disimpan pada 00:" + "%02d".format(value)
-                        }
-                    }.show()
-            }
-            scanSecondButton.text = "DETIK SCAN $title: " + autoPrefs.getInt(if (tf == "m5") "scan_second_m5" else "scan_second", 40).coerceIn(1, 59)
-            controls.addView(scanSecondButton)
-            val ageToggle = actionButton("BATAS UMUR CANDLE: ON") {
-                val enabled = !validityPrefs.getBoolean("candle_age_enabled_$tf", true)
-                validityPrefs.edit().putBoolean("candle_age_enabled_$tf", enabled).apply()
-                refresh()
-                statusView?.text = "Status: batas umur candle $title " + if (enabled) "aktif" else "nonaktif"
-            }.apply { tag = "ageToggle_$tf" }
-            val ageValue = actionButton("UMUR CANDLE: 45 DETIK") {
-                val input = EditText(this@MainActivity).apply {
-                    inputType = InputType.TYPE_CLASS_NUMBER
-                    setText(validityPrefs.getInt("candle_age_seconds_$tf", 45).coerceIn(1, if (tf == "m5") 299 else 59).toString())
-                    setSelection(text.length); hint = if (tf == "m5") "1–299" else "1–59"
-                }
-                val ageMax = if (tf == "m5") 299 else 59
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Batas umur candle $title")
-                    .setMessage("Candle sementara dimasukkan ke analisis jika umurnya mencapai batas ini. Masukkan 1–$ageMax detik.")
-                    .setView(input).setNegativeButton("Batal", null)
-                    .setPositiveButton("Simpan") { _, _ ->
-                        val value = input.text.toString().toIntOrNull()
-                        if (value == null || value !in 1..ageMax) statusView?.text = "Status: batas umur harus 1–$ageMax detik"
-                        else {
-                            validityPrefs.edit().putInt("candle_age_seconds_$tf", value).apply()
-                            refresh()
-                            statusView?.text = "Status: umur candle $title disimpan $value detik"
-                        }
-                    }.show()
-            }.apply { tag = "ageValue_$tf" }
-            val expiryToggle = actionButton("BATAS KEDALUWARSA: ON") {
-                val enabled = !validityPrefs.getBoolean("expiry_enabled_$tf", true)
-                validityPrefs.edit().putBoolean("expiry_enabled_$tf", enabled).apply()
-                refresh()
-                statusView?.text = "Status: batas kedaluwarsa $title " + if (enabled) "aktif" else "nonaktif"
-            }.apply { tag = "expiryToggle_$tf" }
-            val expiryValue = actionButton("KEDALUWARSA: 10 DETIK") {
-                val input = EditText(this@MainActivity).apply {
-                    inputType = InputType.TYPE_CLASS_NUMBER
-                    setText(validityPrefs.getInt("expiry_seconds_$tf", 10).coerceIn(1, 59).toString())
-                    setSelection(text.length); hint = "1–59"
-                }
-                android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Batas kedaluwarsa sinyal $title")
-                    .setMessage("Sinyal BUY/SELL ditandai KEDALUWARSA saat timer EXP tersisa sebanyak atau kurang dari batas ini. Durasi EXP tetap 60 detik. Masukkan 1–59 detik.")
-                    .setView(input).setNegativeButton("Batal", null)
-                    .setPositiveButton("Simpan") { _, _ ->
-                        val value = input.text.toString().toIntOrNull()
-                        if (value == null || value !in 1..59) statusView?.text = "Status: batas kedaluwarsa harus 1–59 detik"
-                        else {
-                            validityPrefs.edit().putInt("expiry_seconds_$tf", value).apply()
-                            refresh()
-                            statusView?.text = "Status: kedaluwarsa $title disimpan $value detik"
-                        }
-                    }.show()
-            }.apply { tag = "expiryValue_$tf" }
-            controls.addView(ageToggle)
-            controls.addView(ageValue)
-            controls.addView(expiryToggle)
-            controls.addView(expiryValue)
-            refresh()
-            setMenuAppearance(false)
-            menu.setOnClickListener {
-                val show = controls.visibility != android.view.View.VISIBLE
-                controls.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
-                menu.text = if (show) "TUTUP PENGATURAN $title  ▴" else "PENGATURAN $title  ▾"
-                setMenuAppearance(show)
-            }
-            validitySection.addView(menu)
-            validitySection.addView(controls)
-        }
-        addTimeframeValidityDropdown("m1", "M1")
-        addTimeframeValidityDropdown("m5", "M5")
-        validitySection.addView(label(
-            "Pengaturan M1 dan M5 tersimpan terpisah. Default masing-masing: umur candle ON 45 detik; kedaluwarsa ON 10 detik. Durasi EXP tetap 1 menit. Perubahan berlaku pada SCAN berikutnya.",
-            11, muted
-        ))
-        settingsSections.add(validitySection)
 
         val panelSection = sectionBox("PANEL ANALISIS")
         panelSection.addView(actionButton("PANEL EKSTERNAL") {
