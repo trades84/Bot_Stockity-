@@ -2087,10 +2087,29 @@ class OverlayService : Service() {
             separator <= 0 || separator >= line.lastIndex
         }
 
-        if (entries.isNotEmpty()) {
+        // Bobot aktif hasil normalisasi pilihan 4–6 faktor EKSTERNAL.
+        val activeWeight = lastStage6Result?.factorWeights?.get(name)
+        val displayedEntries = mutableListOf<Pair<String, String>>()
+        val seenKeys = mutableSetOf<String>()
+        entries.forEach { entry ->
+            val key = entry.first.trim().lowercase(Locale.US)
+            if (key == "bobot" || key == "bobot aktif") {
+                if (activeWeight != null && "bobot" !in seenKeys) {
+                    displayedEntries.add("Bobot aktif" to String.format(Locale.US, "%.2f%%", activeWeight))
+                    seenKeys.add("bobot")
+                }
+            } else if (seenKeys.add(key)) {
+                displayedEntries.add(entry)
+            }
+        }
+        if (activeWeight != null && "bobot" !in seenKeys) {
+            displayedEntries.add("Bobot aktif" to String.format(Locale.US, "%.2f%%", activeWeight))
+        }
+
+        if (displayedEntries.isNotEmpty()) {
             val indicatorCard = detailCard()
             indicatorCard.addView(makeText("INDIKATOR", 10f, cyan, true))
-            entries.forEachIndexed { index, entry ->
+            displayedEntries.forEachIndexed { index, entry ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -2102,7 +2121,7 @@ class OverlayService : Service() {
                     maxWidth = dp(190)
                 })
                 indicatorCard.addView(row)
-                if (index < entries.lastIndex) indicatorCard.addView(View(this).apply {
+                if (index < displayedEntries.lastIndex) indicatorCard.addView(View(this).apply {
                     setBackgroundColor(Color.rgb(43, 60, 79))
                 }, LinearLayout.LayoutParams(-1, dp(1)))
             }
