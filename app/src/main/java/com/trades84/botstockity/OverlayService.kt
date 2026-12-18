@@ -706,7 +706,7 @@ class OverlayService : Service() {
                                     allStrengths, selectedFactors, lastAnalysis!!.filterPassed,
                                     parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints()
                                 )
-                                val stage6Strengths = selectedFactors.map { allStrengths[it] ?: 0.0 }
+                                val stage6Strengths = ExternalFactorSignalEngine.DEFAULT_FACTOR_NAMES.map { allStrengths[it] ?: 0.0 }
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -2516,18 +2516,23 @@ class OverlayService : Service() {
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
-            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
+            val addedCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
                 val firstLine = existingCsv.substringBefore("\n")
-                if (!firstLine.contains("candleAgePhoneSeconds")) {
-                    val migratedCsv = firstLine + addedCsvColumns + existingCsv.removePrefix(firstLine)
-                    file.writeText(migratedCsv, Charsets.UTF_8)
+                var migratedHeader = firstLine
+                var migratedRows = existingCsv.removePrefix(firstLine)
+                if (!migratedHeader.contains("candleAgePhoneSeconds")) {
+                    migratedHeader += ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
                 }
+                if (!migratedHeader.contains("rsi14")) {
+                    migratedHeader += ",rsi14,macd12269,stochastic1433,adx14,activeFactors"
+                }
+                if (migratedHeader != firstLine) file.writeText(migratedHeader + migratedRows, Charsets.UTF_8)
             }
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
@@ -2536,7 +2541,12 @@ class OverlayService : Service() {
                 val stockityAge = lastStockityTimerAgeAtScan?.toString() ?: ""
                 val ageDifference = if (phoneAge.isNotBlank() && stockityAge.isNotBlank()) kotlin.math.abs(phoneAge.toInt() - stockityAge.toInt()).toString() else ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
-                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan)
+                val optionalValues = if (values.firstOrNull() == "SCAN") {
+                    listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)")
+                        .map { lastExternalOptionalReadings[it]?.strength?.toString().orEmpty() } +
+                        selectedExternalFactorNames().joinToString("|")
+                } else listOf("", "", "", "", "")
+                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
             }
         } catch (e: Exception) {
@@ -2545,6 +2555,7 @@ class OverlayService : Service() {
     }
 
     private fun recordRejectedScan(reason: String) {
+        lastExternalOptionalReadings.clear()
         lastTemporaryAgeAtScan = null
         lastStockityTimerAgeAtScan = null
         lastPhoneClockAtScanMillis = null
