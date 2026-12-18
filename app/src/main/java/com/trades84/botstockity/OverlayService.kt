@@ -706,6 +706,7 @@ class OverlayService : Service() {
                                     allStrengths, selectedFactors, lastAnalysis!!.filterPassed,
                                     parseTimerSeconds(scanBuyTime), minimumSignalDifferencePoints()
                                 )
+                                val stage6Strengths = selectedFactors.map { allStrengths[it] ?: 0.0 }
                                 // Payout selalu mengikuti nilai terbaru yang terbaca saat SCAN.
                                 // Simpan nilai valid sebagai acuan terkini; perubahan payout normal
                                 // tidak boleh memaksa sinyal WAIT hanya karena acuan lama berbeda.
@@ -739,6 +740,10 @@ class OverlayService : Service() {
                                 listOf("Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).forEach { (name, strength) ->
                                     factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
                                     if (strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
+                                }
+                                optionalReadings.forEach { (name, reading) ->
+                                    factorScanCounts[name] = (factorScanCounts[name] ?: 0) + 1
+                                    if (reading.strength == 0.0) factorZeroCounts[name] = (factorZeroCounts[name] ?: 0) + 1
                                 }
                                 saveCumulativeStats()
                                 Log.i("BotStockityStage5C", "netralPerScan=" + listOf("Trend" to (lastAnalysis!!.trend?.strength ?: 0.0), "Momentum" to (lastAnalysis!!.momentum?.strength ?: 0.0), "Price Action" to (lastAnalysis!!.priceAction?.strength ?: 0.0), "Support / Resistance" to (lastAnalysis!!.supportResistance?.strength ?: 0.0), "Candlestick" to stage5cCandlestick.strength, "Bollinger + EMA" to stage5cBollinger.strength).joinToString(";") { it.first + ":" + if (it.second == 0.0) "100%" else "0%" } + " | kumulatif=" + factorNeutralStats())
@@ -1870,6 +1875,7 @@ class OverlayService : Service() {
         if (active) {
             updateFactorTile(name, lastAnalysis)
             lastStage5CReadings[name]?.let { updateStage5CTile(name, it) }
+            lastExternalOptionalReadings[name]?.let { updateExternalOptionalTile(name, it) }
         }
         // Entrance animation only; factor values and evaluation are untouched.
         alpha = 0f
@@ -3246,7 +3252,7 @@ class OverlayService : Service() {
 
     private fun factorNeutralStats(): String {
         if (totalFactorScans == 0) return "belum ada SCAN nyata"
-        return listOf("Trend", "Momentum", "Price Action", "Support / Resistance", "Candlestick", "Bollinger + EMA").joinToString(", ") { name ->
+        return ExternalFactorSignalEngine.ALL_FACTOR_NAMES.joinToString(", ") { name ->
             val n = factorScanCounts[name] ?: 0
             val zero = factorZeroCounts[name] ?: 0
             "$name ${if (n == 0) "—" else "%.1f".format(Locale.US, zero * 100.0 / n)}% (0 tepat; n=$n)"
