@@ -2900,11 +2900,13 @@ class InternalOverlayService : Service() {
             val file = signalLogFile()
             val ageCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
             val optionalCsvColumns = ",rsi14,macd12269,stochastic1433,adx14"
+            val activeFactorsCsvColumn = ",activeFactors"
             if (file.exists() && file.length() > 0L) {
                 val existingCsv = file.readText(Charsets.UTF_8)
                 val firstLine = existingCsv.substringBefore("\n")
                 val missingColumns = (if (firstLine.contains("candleAgePhoneSeconds")) "" else ageCsvColumns) +
-                    (if (firstLine.contains("rsi14")) "" else optionalCsvColumns)
+                    (if (firstLine.contains("rsi14")) "" else optionalCsvColumns) +
+                    (if (firstLine.contains("activeFactors")) "" else activeFactorsCsvColumn)
                 if (missingColumns.isNotEmpty()) {
                     val migratedCsv = firstLine + missingColumns + existingCsv.removePrefix(firstLine)
                     file.writeText(migratedCsv, Charsets.UTF_8)
@@ -2912,7 +2914,7 @@ class InternalOverlayService : Service() {
             }
             if (!file.exists() || file.length() == 0L) {
                 openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14")
+                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors")
                 }
             }
             openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
@@ -2922,7 +2924,10 @@ class InternalOverlayService : Service() {
                 val ageDifference = ""
                 val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
                 val optionalValues = if (values.firstOrNull() == "SCAN") listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)").map { lastOptionalFactorReadings[it]?.strength?.toString().orEmpty() } else listOf("", "", "", "")
-                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues
+                // Catat pilihan faktor yang benar-benar aktif pada saat SCAN agar statistik historis
+                // tidak menganggap semua pembacaan opsional sebagai faktor yang dipakai.
+                val activeFactors = if (values.firstOrNull() == "SCAN") selectedFactorNames().joinToString("|") else ""
+                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues + activeFactors
                 out.appendLine(Stage6Engine.csvRow(enrichedValues))
             }
         } catch (e: Exception) {
