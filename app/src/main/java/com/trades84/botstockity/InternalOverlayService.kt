@@ -115,6 +115,166 @@ class InternalOverlayService : Service() {
     private fun saveSelectedFactorNames(names: List<String>) {
         factorSelectionPrefs.edit().putString("selected_factors", JSONArray(names).toString()).apply()
     }
+
+    // Maksimal lima strategi favorit, disimpan khusus INTERNAL.
+    private data class FavoriteFactorStrategy(val name: String, val factors: List<String>)
+
+    private fun favoriteFactorStrategies(): MutableList<FavoriteFactorStrategy> {
+        val raw = factorSelectionPrefs.getString("favorite_strategies", null) ?: return mutableListOf()
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                val factorsJson = item.optJSONArray("factors") ?: JSONArray()
+                val factors = (0 until factorsJson.length()).map { factorsJson.getString(it) }
+                    .filter { it in Stage6Engine.ALL_FACTOR_NAMES }.distinct()
+                FavoriteFactorStrategy(item.optString("name").ifBlank { "Strategi ${index + 1}" }, factors)
+            }.filter { it.factors.size in 4..6 }.toMutableList()
+        } catch (_: Exception) { mutableListOf() }
+    }
+
+    private fun saveFavoriteFactorStrategies(items: List<FavoriteFactorStrategy>) {
+        val array = JSONArray()
+        items.take(5).forEach { item ->
+            array.put(JSONObject().apply {
+                put("name", item.name)
+                put("factors", JSONArray(item.factors))
+            })
+        }
+        factorSelectionPrefs.edit().putString("favorite_strategies", array.toString()).apply()
+    }
+
+    private fun showFavoriteStrategiesDialog() {
+        val favorites = favoriteFactorStrategies()
+        val labels = favorites.mapIndexed { index, item ->
+            "${index + 1}. ${item.name} (${item.factors.size} faktor)"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("STRATEGI FAVORIT")
+            .setItems(labels) { _, which ->
+                val chosen = favorites.getOrNull(which) ?: return@setItems
+                saveSelectedFactorNames(chosen.factors)
+                android.widget.Toast.makeText(this, "Strategi ${chosen.name} diterapkan.", android.widget.Toast.LENGTH_SHORT).show()
+                render()
+            }
+            .setPositiveButton("KELOLA") { _, _ -> showManageFavoriteStrategiesDialog() }
+            .setNegativeButton("TUTUP", null)
+            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+    }
+
+    private fun showManageFavoriteStrategiesDialog() {
+        val favorites = favoriteFactorStrategies()
+        val labels = arrayOf("＋ Tambah strategi") + favorites.mapIndexed { index, item ->
+            "${index + 1}. ${item.name} • ${item.factors.size} faktor"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("KELOLA STRATEGI FAVORIT")
+            .setItems(labels) { _, which ->
+                if (which == 0) {
+                    if (favorites.size >= 5) {
+                        android.widget.Toast.makeText(this, "Maksimal 5 strategi favorit.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        showFavoriteStrategyNameDialog("Strategi ${favorites.size + 1}") { name ->
+                            showFavoriteStrategyFactorDialog(selectedFactorNames()) { factors ->
+                                favorites.add(FavoriteFactorStrategy(name, factors))
+                                saveFavoriteFactorStrategies(favorites)
+                                showManageFavoriteStrategiesDialog()
+                            }
+                        }
+                    }
+                } else {
+                    val index = which - 1
+                    val item = favorites.getOrNull(index) ?: return@setItems
+                    AlertDialog.Builder(this)
+                        .setTitle(item.name)
+                        .setItems(arrayOf("GANTI NAMA", "UBAH FAKTOR", "HAPUS STRATEGI")) { _, action ->
+                            when (action) {
+                                0 -> showFavoriteStrategyNameDialog(item.name) { name ->
+                                    favorites[index] = item.copy(name = name)
+                                    saveFavoriteFactorStrategies(favorites)
+                                    showManageFavoriteStrategiesDialog()
+                                }
+                                1 -> showFavoriteStrategyFactorDialog(item.factors) { factors ->
+                                    favorites[index] = item.copy(factors = factors)
+                                    saveFavoriteFactorStrategies(favorites)
+                                    showManageFavoriteStrategiesDialog()
+                                }
+                                2 -> {
+                                    favorites.removeAt(index)
+                                    saveFavoriteFactorStrategies(favorites)
+                                    showManageFavoriteStrategiesDialog()
+                                }
+                            }
+                        }
+                        .setNegativeButton("BATAL", null)
+                        .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+                }
+            }
+            .setNegativeButton("SELESAI", null)
+            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+    }
+
+    private fun showFavoriteStrategyNameDialog(initial: String, onSave: (String) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            setText(initial)
+            hint = "Nama strategi"
+            setSingleLine(true)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("NAMA STRATEGI")
+            .setView(input)
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("LANJUT") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    android.widget.Toast.makeText(this, "Nama strategi tidak boleh kosong.", android.widget.Toast.LENGTH_SHORT).show()
+                } else onSave(name.take(28))
+            }
+            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+    }
+
+    private fun showFavoriteStrategyFactorDialog(initial: List<String>, onSave: (List<String>) -> Unit) {
+        val names = Stage6Engine.ALL_FACTOR_NAMES
+        val selected = initial.filter { it in names }.toMutableSet()
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle("FAKTOR STRATEGI (4–6)")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        dialog.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        dialog.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("SIMPAN", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showFavoriteStrategiesDialog()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.size !in 4..6) {
+                    android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                onSave(names.filter { it in selected })
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+    }
+
     private fun minimumSignalDifferencePoints(): Int = signalScorePrefs.getInt("minimum_difference_points", Stage6Engine.DEFAULT_SCORE_DIFFERENCE_POINTS).coerceIn(1, 50)
     private val buyTimePrefs by lazy { getSharedPreferences("internal_panel_buy_time_settings", MODE_PRIVATE) }
     private fun isMinimumBuyTimeEnabled(): Boolean = buyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
@@ -2178,6 +2338,7 @@ class InternalOverlayService : Service() {
                 }
             }
             .setNegativeButton("BATAL", null)
+            .setNeutralButton("STRATEGI FAVORIT", null)
             .setPositiveButton("SIMPAN", null)
             .create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
