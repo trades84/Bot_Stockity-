@@ -20,7 +20,7 @@ class ExternalFactorSignalEngineTest {
         assertEquals(old.waitReason, external.waitReason)
         assertEquals(old.buyAlignedFactors, external.buyAlignedFactors)
         assertEquals(old.sellAlignedFactors, external.sellAlignedFactors)
-        assertEquals(old.alignedFactors, external.alignedFactors)
+        assertEquals(old.nonNeutralFactors, external.nonNeutralFactors)
     }
 
     @Test fun selectedOptionalFactorsAreIncludedInWeightedScore() {
