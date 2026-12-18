@@ -56,6 +56,7 @@ class OverlayService : Service() {
     private var marketActive = false
     private var status = "Menunggu layanan pembaca"
     private var statusTextView: TextView? = null
+    private var marketRegimeTextView: TextView? = null
     private var compactInfoTextView: TextView? = null
     private var compactSignalTextView: TextView? = null
     private var compactCountdownTextView: TextView? = null
@@ -355,8 +356,16 @@ class OverlayService : Service() {
                         cornerRadius = dp(20).toFloat()
                     }
                 }
+                marketRegimeTextView = text(marketRegimeLabel(), 9, marketRegimeColor()).apply {
+                    gravity = Gravity.START
+                    maxLines = 1
+                    includeFontPadding = false
+                    letterSpacing = 0.01f
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                }
                 identity.addView(marketTextView)
                 identity.addView(statusTextView, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                identity.addView(marketRegimeTextView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
                 row.addView(identity, LinearLayout.LayoutParams(0, -1, 1f))
                 val payoutPanel = LinearLayout(this@OverlayService).apply {
                     orientation = LinearLayout.VERTICAL
@@ -1351,7 +1360,44 @@ class OverlayService : Service() {
         lastMarketReadAt > 0L -> "Data usang"
         market.contains("Stockity tidak aktif", true) -> "Stockity tidak aktif"
         else -> "Menunggu pembacaan"
+    }    
+    // Klasifikasi tampilan disamakan dengan INTERNAL; hanya membaca hasil analisis terakhir.
+    // Tidak ikut mengubah Stage 6, bobot, atau keputusan sinyal.
+    private fun marketRegimeLabel(): String {
+        val analysis = lastAnalysis ?: return "KONDISI: MENUNGGU SCAN"
+        if (analysis.candleCount < 25 || analysis.trend == null) return "KONDISI: DATA BELUM CUKUP"
+        val atrRatio = if (analysis.medianAtr > 0.0) analysis.atr / analysis.medianAtr else 1.0
+        val flatSlope = kotlin.math.abs(analysis.emaSlopeAtr) <= analysis.emaFlatSlopeAtrThreshold
+        val weakTrend = kotlin.math.abs(analysis.trend.strength) < 0.15
+        val directionConflict = (analysis.trend.strength > 0.0 && analysis.emaSlopeAtr < -analysis.emaFlatSlopeAtrThreshold) ||
+            (analysis.trend.strength < 0.0 && analysis.emaSlopeAtr > analysis.emaFlatSlopeAtrThreshold)
+        return when {
+            atrRatio >= 2.5 -> "KONDISI: VOLATILE"
+            analysis.adx != null && analysis.adx < analysis.adxSidewaysThreshold && flatSlope -> "KONDISI: SIDEWAYS"
+            directionConflict || weakTrend -> "KONDISI: TRANSISI"
+            analysis.trend.strength > 0.0 -> "KONDISI: UPTREND"
+            analysis.trend.strength < 0.0 -> "KONDISI: DOWNTREND"
+            else -> "KONDISI: TRANSISI"
+        }
     }
+
+    private fun marketRegimeColor(): Int = when {
+        marketRegimeLabel().endsWith("UPTREND") -> GREEN
+        marketRegimeLabel().endsWith("DOWNTREND") -> RED
+        marketRegimeLabel().endsWith("SIDEWAYS") -> Color.rgb(242, 201, 76)
+        marketRegimeLabel().endsWith("VOLATILE") -> Color.rgb(255, 170, 70)
+        marketRegimeLabel().endsWith("TRANSISI") -> Color.rgb(150, 170, 210)
+        else -> MUTED
+    }
+
+    private fun updateMarketRegimeView() {
+        marketRegimeTextView?.apply {
+            text = marketRegimeLabel()
+            setTextColor(marketRegimeColor())
+            visibility = View.VISIBLE
+        }
+    }
+
 
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
@@ -2149,6 +2195,7 @@ class OverlayService : Service() {
         updateFactorTile("Trend", result); updateFactorTile("Momentum", result)
         updateFactorTile("Price Action", result); updateFactorTile("Support / Resistance", result)
         lastExternalOptionalReadings.forEach { (name, reading) -> updateExternalOptionalTile(name, reading) }
+        updateMarketRegimeView()
         marketFilterViews["status"]?.text = compactFilterStatus(result, marketStatusLabel())
         val liveAge = currentTimerSeconds(buyTimerBase)?.let { Math.floorMod(30 - it, 60) }
         marketFilterViews["candle"]?.text = candleStatusText(result, liveAge, marketActive)
