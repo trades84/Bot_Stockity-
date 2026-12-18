@@ -560,22 +560,12 @@ class MainActivity : Activity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.ViewGroup.LayoutParams.MATCH_PARENT
         )
-        val performanceSection = sectionBox("ANALISIS PERFORMA")
-        performanceSection.addView(label(
-            "Evaluasi SCORE vs hasil WIN/LOSS, perbandingan BUY/SELL, enam faktor, dan riwayat sinyal. Laporan hanya membaca log lokal.",
-            11, muted
-        ))
-        performanceSection.addView(actionButton("BUKA ANALISIS PERFORMA") {
-            startActivity(Intent(this@MainActivity, PerformanceAnalysisActivity::class.java))
-        })
-        analysisSections.add(performanceSection)
-
-        val historySection = sectionBox("RIWAYAT SCAN & SINYAL")
+        val historySection = sectionBox("ANALISIS PERFORMA & RIWAYAT")
         historySection.addView(label(
-            "Lihat riwayat SCAN, hasil WIN/LOSS, SCORE, dan enam faktor melalui laporan performa.",
+            "Ringkasan hasil SCAN, WIN/LOSS, SCORE, faktor aktif, dan riwayat sinyal dari log lokal.",
             11, muted
         ))
-        historySection.addView(actionButton("BUKA RIWAYAT SINYAL") {
+        historySection.addView(actionButton("BUKA ANALISIS & RIWAYAT") {
             startActivity(Intent(this@MainActivity, PerformanceAnalysisActivity::class.java))
         })
         historySections.add(historySection)
