@@ -1860,6 +1860,10 @@ class OverlayService : Service() {
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
+            // Hilangkan padding vertikal bawaan text() agar keterangan di bawah bar
+            // tetap berada sepenuhnya di dalam kartu pada layar yang lebih pendek.
+            setPadding(0, 0, 0, 0)
+            minimumHeight = dp(14)
             if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, 10, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             visibility = if ((compact && name != "Candlestick" && name != "Bollinger + EMA") || !active) View.GONE else View.VISIBLE
         }
