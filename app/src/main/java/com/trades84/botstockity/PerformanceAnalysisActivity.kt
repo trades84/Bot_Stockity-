@@ -31,6 +31,7 @@ private data class PerformanceSignal(
     var score: Double? = null,
     var outcome: String = "",
     var outcomeMode: String = "",
+    var activeFactors: Set<String>? = null,
     val factors: MutableMap<String, Double> = mutableMapOf()
 )
 
@@ -139,7 +140,9 @@ class PerformanceAnalysisActivity : Activity() {
                         time = value(row, "time"),
                         market = value(row, "market"),
                         signal = value(row, "signal").uppercase(Locale.US),
-                        score = value(row, "score").toDoubleOrNull()
+                        score = value(row, "score").toDoubleOrNull(),
+                        activeFactors = value(row, "activeFactors").takeIf { it.isNotBlank() }
+                            ?.split("|")?.map { it.trim() }?.filter { it.isNotBlank() }?.toSet()
                     )
                     factorColumns.forEach { (name, column) ->
                         value(row, column).toDoubleOrNull()?.let { signal.factors[name] = it }
@@ -273,21 +276,42 @@ class PerformanceAnalysisActivity : Activity() {
                 listOf(label, values?.groupValues?.get(1) ?: "0", values?.groupValues?.get(2) ?: "0",
                     values?.groupValues?.get(3) ?: "—", values?.groupValues?.get(4) ?: "0")
             }, "Pengelompokan memakai nilai absolut SCORE dan hanya hasil MENANG/KALAH.")
-        val factorLines = factorColumns.keys.map { name ->
-            val w = completedSignals.filter { it.outcome == "MENANG" && isAligned(it, name) }
-            val l = completedSignals.filter { it.outcome == "KALAH" && isAligned(it, name) }
-            val winTotal = completedSignals.count { it.outcome == "MENANG" }
-            val lossTotal = completedSignals.count { it.outcome == "KALAH" }
-            val wp = if (winTotal > 0) "%.1f%%".format(Locale.US, w.size * 100.0 / winTotal) else "—"
-            val lp = if (lossTotal > 0) "%.1f%%".format(Locale.US, l.size * 100.0 / lossTotal) else "—"
+        val factorRows = factorColumns.keys.map { name ->
+            val eligible = if (selectedSourceMode == "INTERNAL") {
+                completedSignals.filter { it.activeFactors?.contains(name) == true }
+            } else completedSignals
+            val winTotal = eligible.count { it.outcome == "MENANG" }
+            val lossTotal = eligible.count { it.outcome == "KALAH" }
+            val w = eligible.count { it.outcome == "MENANG" && isAligned(it, name) }
+            val l = eligible.count { it.outcome == "KALAH" && isAligned(it, name) }
+            val unknownActivation = selectedSourceMode == "INTERNAL" &&
+                completedSignals.any { it.activeFactors == null } && eligible.isEmpty()
+            val notUsed = selectedSourceMode == "INTERNAL" &&
+                completedSignals.isNotEmpty() && eligible.isEmpty() && !unknownActivation
+            val wp = when {
+                unknownActivation -> "Data lama"
+                notUsed -> "Belum digunakan"
+                winTotal > 0 -> "%.1f%%".format(Locale.US, w * 100.0 / winTotal)
+                else -> "—"
+            }
+            val lp = when {
+                unknownActivation -> "Data lama"
+                notUsed -> "Belum digunakan"
+                lossTotal > 0 -> "%.1f%%".format(Locale.US, l * 100.0 / lossTotal)
+                else -> "—"
+            }
             "$name: searah pada WIN $wp • searah pada LOSS $lp"
-        } + listOf("Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
-        addTableSection(if (selectedSourceMode == "INTERNAL") "SEPULUH FAKTOR VS HASIL" else "FAKTOR VS HASIL", listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
-            factorLines.filter { it.contains(": searah pada WIN ") }.map { line ->
+        }
+        addTableSection(if (selectedSourceMode == "INTERNAL") "FAKTOR AKTIF VS HASIL" else "FAKTOR VS HASIL",
+            listOf("FAKTOR", "SEARAH PADA WIN", "SEARAH PADA LOSS"),
+            factorRows.map { line ->
                 val label = line.substringBefore(": ")
-                val values = Regex("""searah pada WIN ([^ ]+) • searah pada LOSS ([^ ]+)""").find(line)
+                val values = Regex("""searah pada WIN (.*?) • searah pada LOSS (.*)""").find(line)
                 listOf(label, values?.groupValues?.get(1) ?: "—", values?.groupValues?.get(2) ?: "—")
-            }, "Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
+            },
+            if (selectedSourceMode == "INTERNAL")
+                "INTERNAL hanya menghitung faktor yang tercatat aktif pada SCAN terkait. 'Belum digunakan' berarti tidak masuk faktor aktif; 'Data lama' berarti catatan aktivasi belum tersedia."
+            else "Persentase menunjukkan frekuensi faktor searah sinyal pada kelompok hasil, bukan kontribusi kausal.")
         val history = signals.asReversed().take(30).map { item ->
             val score = item.score?.let { "%+.4f".format(Locale.US, it) } ?: "—"
             val result = item.outcome.ifBlank { if (item.signal == "WAIT") "WAIT" else "MENUNGGU" }
