@@ -338,6 +338,7 @@ class MainActivity : Activity() {
         ))
         settingsSections.add(captureSection)
 
+        val autoPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
         val validityPrefs = getSharedPreferences("signal_validity_settings", MODE_PRIVATE)
         // Migrasi satu kali: nilai pengaturan lama menjadi nilai awal M1 dan M5,
         // setelah itu masing-masing timeframe tersimpan secara independen.
