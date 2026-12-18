@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.506"
-      APP_VERSION_CODE: "506"
+      APP_VERSION: "0.1.507"
+      APP_VERSION_CODE: "507"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
