@@ -586,6 +586,7 @@ class MainActivity : Activity() {
             val touchSlop = ViewConfiguration.get(this@MainActivity).scaledTouchSlop.toFloat()
             val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
             webView.setOnTouchListener { _, event ->
+                var handledSwipeBack = false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         touchDownX = event.x
@@ -594,7 +595,15 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_UP -> {
                         val dx = event.x - touchDownX
                         val dy = event.y - touchDownY
-                        if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
+                        val swipeBackThreshold = maxOf(touchSlop * 2f, dp(56).toFloat())
+                        if (dx < -swipeBackThreshold && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
+                            // Geser ke kiri menjalankan Back hanya di browser Stockity internal.
+                            lastTapAt = 0L
+                            if (webView.canGoBack()) {
+                                webView.goBack()
+                                handledSwipeBack = true
+                            }
+                        } else if (kotlin.math.abs(dx) <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
                             val now = event.eventTime
                             val closeToLastTap = kotlin.math.abs(event.x - lastTapX) <= dp(48) &&
                                 kotlin.math.abs(event.y - lastTapY) <= dp(48)
@@ -624,7 +633,7 @@ class MainActivity : Activity() {
                     }
                     MotionEvent.ACTION_CANCEL -> Unit
                 }
-                false
+                handledSwipeBack
             }
 
 
