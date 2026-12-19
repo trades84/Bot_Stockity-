@@ -310,7 +310,7 @@ class StockityWebViewReader(context: Context) {
     private fun cleanOcrText(rawText: String): String =
         rawText.replace(Regex("(?i)^\\s*P\\s*%\\s*"), " ")
             .replace(Regex("[^A-Za-z0-9%/()._:+ -]"), " ")
-            .replace(Regex("(?i)\\b(payout|akun demo|demo account|saldo)\\b"), " ")
+            .replace(Regex("(?i)\\b(akun demo|demo account|saldo)\\b"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
 
