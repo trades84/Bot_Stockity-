@@ -43,6 +43,8 @@ object MarketParser {
         // dengan nama aset "Crypto IDX". Hilangkan label kategori hanya
         // pada pola duplikat yang terlihat, bukan pada nama market lainnya.
         collapsed = collapsed.replace(Regex("(?i)^P3\\s+Crypto\\s+(?=Crypto\\b)"), "")
+        // Ikon Bitcoin pada chip dapat terbaca sebagai huruf "B" di depan nama.
+        collapsed = collapsed.replace(Regex("(?i)^B\\s+(?=Bitcoin\\b)"), "")
         val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
             Regex("(?i)(?:^|\\s)OTC$").containsMatchIn(collapsed)
         val withoutOtc = collapsed
