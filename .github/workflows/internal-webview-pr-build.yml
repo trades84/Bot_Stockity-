@@ -137,7 +137,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.541-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-${{ env.APP_VERSION }}-test.apk
       - name: Verify APK versionName and versionCode
         run: |
           set -euo pipefail
@@ -188,7 +188,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.541-test-apk
+          name: Bot-Stockity-${{ env.APP_VERSION }}-test-apk
           path: Bot-Stockity-0.1.541-test.apk
           if-no-files-found: error
           retention-days: 14
