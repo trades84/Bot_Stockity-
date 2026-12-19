@@ -3305,6 +3305,64 @@ class InternalOverlayService : Service() {
     private var activeSignalDialog: AlertDialog? = null
     private fun dialogSafeDismiss() { activeSignalDialog?.dismiss(); activeSignalDialog = null }
 
+    private data class InternalSignalSummary(
+        val totalSignals: Int, val wins: Int, val losses: Int, val cancelled: Int, val unclassified: Int
+    )
+
+    private fun readInternalSignalSummary(): InternalSignalSummary {
+        return try {
+            val file = signalLogFile()
+            if (!file.exists() || file.length() == 0L) return InternalSignalSummary(0, 0, 0, 0, 0)
+            val source = file.readText(Charsets.UTF_8)
+            val rows = mutableListOf<List<String>>()
+            val row = mutableListOf<String>()
+            val field = StringBuilder()
+            var quoted = false
+            var i = 0
+            while (i < source.length) {
+                val ch = source[i]
+                when {
+                    ch == '"' && quoted && i + 1 < source.length && source[i + 1] == '"' -> { field.append('"'); i++ }
+                    ch == '"' -> quoted = !quoted
+                    ch == ',' && !quoted -> { row.add(field.toString()); field.setLength(0) }
+                    (ch == '\n' || ch == '\r') && !quoted -> {
+                        if (ch == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++
+                        row.add(field.toString()); field.setLength(0)
+                        if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+                        row.clear()
+                    }
+                    else -> field.append(ch)
+                }
+                i++
+            }
+            if (field.isNotEmpty() || row.isNotEmpty()) { row.add(field.toString()); if (row.any { it.isNotEmpty() }) rows.add(row.toList()) }
+            val header = rows.firstOrNull()?.mapIndexed { index, name -> name.trim() to index }?.toMap().orEmpty()
+            fun value(record: List<String>, key: String) = header[key]?.let { record.getOrNull(it).orEmpty().trim() }.orEmpty()
+            val outcomes = linkedMapOf<String, String>()
+            val scans = linkedSetOf<String>()
+            rows.drop(1).forEach { record ->
+                val id = value(record, "scanId")
+                when (value(record, "eventType").uppercase(Locale.US)) {
+                    "SCAN" -> if (value(record, "signal").uppercase(Locale.US) in setOf("BUY", "SELL") && id.isNotBlank()) scans.add(id)
+                    "OUTCOME" -> {
+                        val outcome = value(record, "outcome").uppercase(Locale.US)
+                        if (id.isNotBlank() && outcome in setOf("MENANG", "KALAH", "BATAL", "WIN", "LOSS")) {
+                            outcomes[id] = when (outcome) { "WIN" -> "MENANG"; "LOSS" -> "KALAH"; else -> outcome }
+                        }
+                    }
+                }
+            }
+            val wins = scans.count { outcomes[it] == "MENANG" }
+            val losses = scans.count { outcomes[it] == "KALAH" }
+            val cancelled = scans.count { outcomes[it] == "BATAL" }
+            InternalSignalSummary(scans.size, wins, losses, cancelled,
+                (scans.size - wins - losses - cancelled).coerceAtLeast(0))
+        } catch (e: Exception) {
+            Log.e("BotStockityStats", "Gagal membaca ringkasan hasil INTERNAL", e)
+            InternalSignalSummary(0, 0, 0, 0, 0)
+        }
+    }
+
     private fun showSignalDialog() {
         val result = lastStage6Result
         val content = LinearLayout(this).apply {
@@ -3376,15 +3434,19 @@ class InternalOverlayService : Service() {
             })
         }
         statusCard.addView(signalBadge, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        run {
+            val summary = readInternalSignalSummary()
+            signalMetricRow(listOf(
+                Triple("TOTAL SINYAL", summary.totalSignals.toString(), CYAN),
+                Triple("TOTAL WIN", summary.wins.toString(), GREEN),
+                Triple("TOTAL LOSS", summary.losses.toString(), RED)
+            ))
+            signalMetricRow(listOf(
+                Triple("TOTAL BATAL", summary.cancelled.toString(), Color.rgb(255, 199, 92)),
+                Triple("BELUM TERKLASIFIKASI", summary.unclassified.toString(), Color.rgb(185, 199, 218))
+            ))
+        }
         if (result != null) {
-            signalMetricRow(listOf(
-                Triple("SCORE", "%.4f".format(Locale.US, result.score), Color.WHITE),
-                Triple("BUY", "%.1f%%".format(Locale.US, result.buy), GREEN)
-            ))
-            signalMetricRow(listOf(
-                Triple("SELISIH", "%.1f%%".format(Locale.US, result.difference), CYAN),
-                Triple("SELL", "%.1f%%".format(Locale.US, result.sell), RED)
-            ))
             val reason = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
             val reasonCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -3411,6 +3473,70 @@ class InternalOverlayService : Service() {
             })
         }
         content.addView(statusCard)
+
+        if (pendingSignal != null) {
+            val pendingCard = panel()
+            pendingCard.addView(heading("STATUS EXP"))
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val expiryStatus = when {
+                pendingManualReady -> "EXP selesai. Catat hasil manual:"
+                pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
+                pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
+                else -> "EXP selesai. Catat hasil manual:"
+            }
+            pendingCard.addView(text(expiryStatus, 12, CYAN).apply { setPadding(0, dp(8), 0, 0) })
+            if (pendingExpiryAt <= 0L && !pendingManualReady) {
+                pendingCard.addView(Button(this@InternalOverlayService).apply {
+                    text = "KONFIRMASI EXPIRY SELESAI"
+                    setOnClickListener {
+                        pendingManualReady = true
+                        persistPendingSignal()
+                        dialogSafeDismiss()
+                        showSignalDialog()
+                    }
+                })
+            }
+            if (pendingManualReady) {
+                val outcomeRow = LinearLayout(this@InternalOverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(10), 0, 0)
+                }
+                fun outcomeButton(label: String, outcome: String, color: Int, stroke: Int) =
+                    Button(this@InternalOverlayService).apply {
+                        text = label
+                        textSize = 12f
+                        isAllCaps = false
+                        minHeight = 0
+                        minimumHeight = 0
+                        minWidth = 0
+                        minimumWidth = 0
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setPadding(dp(2), 0, dp(2), 0)
+                        setTextColor(Color.WHITE)
+                        background = GradientDrawable().apply {
+                            setColor(color)
+                            cornerRadius = dp(10).toFloat()
+                            setStroke(dp(2), stroke)
+                        }
+                        setOnClickListener {
+                            recordSignalOutcome(outcome, "manual_button")
+                            dialogSafeDismiss()
+                            showSignalDialog()
+                        }
+                    }
+                val buttonHeight = dp(60)
+                outcomeRow.gravity = Gravity.CENTER_VERTICAL
+                outcomeRow.addView(outcomeButton("WIN", "MENANG", Color.rgb(19, 145, 65), Color.rgb(89, 220, 133)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
+                outcomeRow.addView(outcomeButton("LOSS", "KALAH", Color.rgb(174, 39, 43), Color.rgb(245, 111, 116)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
+                outcomeRow.addView(outcomeButton("BATAL", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f))
+                pendingCard.addView(outcomeRow)
+            }
+            content.addView(pendingCard, 0)
+        }
 
         val scoreSettingsCard = panel()
         scoreSettingsCard.addView(heading("PENGATURAN SELISIH SKOR"))
@@ -3535,69 +3661,7 @@ class InternalOverlayService : Service() {
         buyTimeSettingsCard.addView(buyTimeRow)
         content.addView(buyTimeSettingsCard)
 
-        if (pendingSignal != null) {
-            val pendingCard = panel()
-            pendingCard.addView(heading("STATUS EXP"))
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val expiryStatus = when {
-                pendingManualReady -> "EXP selesai. Catat hasil manual:"
-                pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
-                pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
-                else -> "EXP selesai. Catat hasil manual:"
-            }
-            pendingCard.addView(text(expiryStatus, 12, CYAN).apply { setPadding(0, dp(8), 0, 0) })
-            if (pendingExpiryAt <= 0L && !pendingManualReady) {
-                pendingCard.addView(Button(this@InternalOverlayService).apply {
-                    text = "KONFIRMASI EXPIRY SELESAI"
-                    setOnClickListener {
-                        pendingManualReady = true
-                        persistPendingSignal()
-                        dialogSafeDismiss()
-                        showSignalDialog()
-                    }
-                })
-            }
-            if (pendingManualReady) {
-                val outcomeRow = LinearLayout(this@InternalOverlayService).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(10), 0, 0)
-                }
-                fun outcomeButton(label: String, outcome: String, color: Int, stroke: Int) =
-                    Button(this@InternalOverlayService).apply {
-                        text = label
-                        textSize = 12f
-                        isAllCaps = false
-                        minHeight = 0
-                        minimumHeight = 0
-                        minWidth = 0
-                        minimumWidth = 0
-                        gravity = Gravity.CENTER
-                        includeFontPadding = false
-                        setPadding(dp(2), 0, dp(2), 0)
-                        setTextColor(Color.WHITE)
-                        background = GradientDrawable().apply {
-                            setColor(color)
-                            cornerRadius = dp(10).toFloat()
-                            setStroke(dp(2), stroke)
-                        }
-                        setOnClickListener {
-                            recordSignalOutcome(outcome, "manual_button")
-                            dialogSafeDismiss()
-                            showSignalDialog()
-                        }
-                    }
-                val buttonHeight = dp(60)
-                outcomeRow.gravity = Gravity.CENTER_VERTICAL
-                outcomeRow.addView(outcomeButton("WIN", "MENANG", Color.rgb(19, 145, 65), Color.rgb(89, 220, 133)),
-                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
-                outcomeRow.addView(outcomeButton("LOSS", "KALAH", Color.rgb(174, 39, 43), Color.rgb(245, 111, 116)),
-                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
-                outcomeRow.addView(outcomeButton("BATAL", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
-                    LinearLayout.LayoutParams(0, buttonHeight, 1f))
-                pendingCard.addView(outcomeRow)
-            }
-            content.addView(pendingCard)
-        }
+
 
         val autoScanCard = panel()
         autoScanCard.addView(heading("AUTO SCAN"))
