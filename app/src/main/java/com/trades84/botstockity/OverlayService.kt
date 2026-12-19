@@ -2986,6 +2986,10 @@ class OverlayService : Service() {
             "minimumDifferencePoints" to minimumSignalDifferencePoints().toString(),
             "sidewaysFilterEnabled" to isSidewaysFilterEnabled().toString(),
             "timeframe" to timeframe,
+            "rsi14" to lastExternalOptionalReadings["RSI (14)"]?.strength?.toString().orEmpty(),
+            "macd12269" to lastExternalOptionalReadings["MACD (12,26,9)"]?.strength?.toString().orEmpty(),
+            "stochastic1433" to lastExternalOptionalReadings["Stochastic (14,3,3)"]?.strength?.toString().orEmpty(),
+            "adx14" to lastExternalOptionalReadings["ADX (14)"]?.strength?.toString().orEmpty(),
             "factorReadingsJson" to if (legacy["eventType"] == "OUTCOME") "" else externalFactorReadingsJson(),
             "candleAgePhoneSeconds" to (lastTemporaryAgeAtScan?.toString() ?: ""),
             "stockityTimerAgeComparisonSeconds" to (lastStockityTimerAgeAtScan?.toString() ?: ""),
@@ -3008,10 +3012,11 @@ class OverlayService : Service() {
                     val oldHeader = existing.first()
                     val migrated = existing.drop(1).map { row ->
                         val mapped = oldHeader.mapIndexed { index, key -> key to row.getOrNull(index).orEmpty() }.toMap()
-                        val legacyValues = signalCsvLegacyHeader.map { mapped[it].orEmpty() }
-                        val converted = canonicalSignalCsvRow(legacyValues).toMutableList()
-                        signalCsvHeaderV2.forEachIndexed { index, key ->
-                            if (mapped[key].orEmpty().isNotBlank()) converted[index] = mapped[key].orEmpty()
+                        val converted = signalCsvHeaderV2.map { key ->
+                            when (key) {
+                                "schemaVersion" -> if (oldHeader.contains("schemaVersion")) mapped[key].orEmpty() else "1"
+                                else -> mapped[key].orEmpty()
+                            }
                         }
                         Stage6Engine.csvRow(converted)
                     }
