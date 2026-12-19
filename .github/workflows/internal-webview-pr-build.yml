@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533, fix/external-dialog-match-internal-v0534, fix/external-factor-dialog-match-internal-v0535, fix/external-manual-winloss-only-v0536, fix/external-csv-audit-v0537, fix/internal-csv-audit-v0538, fix/internal-market-reader-v0539 ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533, fix/external-dialog-match-internal-v0534, fix/external-factor-dialog-match-internal-v0535, fix/external-manual-winloss-only-v0536, fix/external-csv-audit-v0537, fix/internal-csv-audit-v0538, fix/internal-market-reader-v0540, fix/internal-market-reader-v0540 ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.539"
-      APP_VERSION_CODE: "539"
+      APP_VERSION: "0.1.540"
+      APP_VERSION_CODE: "540"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,7 +52,7 @@ jobs:
           BASE_SHA: ae8da149842722fee416be94dc5e4a7e7f7d6311
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == "fix/internal-csv-audit-v0538" || "${GITHUB_HEAD_REF:-}" == "fix/internal-csv-audit-v0538" || "$GITHUB_REF_NAME" == "fix/internal-market-reader-v0539" || "${GITHUB_HEAD_REF:-}" == "fix/internal-market-reader-v0539" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "fix/internal-csv-audit-v0538" || "${GITHUB_HEAD_REF:-}" == "fix/internal-csv-audit-v0538" || "$GITHUB_REF_NAME" == "fix/internal-market-reader-v0540" || "${GITHUB_HEAD_REF:-}" == "fix/internal-market-reader-v0540" ]]; then
             git diff --exit-code 8f06c02c7e9b9823562caffc2a38a10a4f8f9c6d HEAD -- app/src/main/java/com/trades84/botstockity/OverlayService.kt
           else
             git diff --exit-code "$BASE_SHA" HEAD -- app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt
@@ -137,11 +137,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.539-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.540-test.apk
       - name: Verify APK versionName and versionCode
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.539-test.apk"
+          APK="Bot-Stockity-0.1.540-test.apk"
           APKANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)"
           test -n "$APKANALYZER"
           ACTUAL_NAME="$("$APKANALYZER" manifest version-name "$APK")"
@@ -153,7 +153,7 @@ jobs:
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.539-test.apk"
+          APK="Bot-Stockity-0.1.540-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -188,7 +188,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.539-test-apk
-          path: Bot-Stockity-0.1.539-test.apk
+          name: Bot-Stockity-0.1.540-test-apk
+          path: Bot-Stockity-0.1.540-test.apk
           if-no-files-found: error
           retention-days: 14
