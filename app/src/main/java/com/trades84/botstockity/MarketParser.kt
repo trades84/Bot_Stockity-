@@ -59,8 +59,8 @@ object MarketParser {
         )
         // Tampilkan pasangan forex enam huruf dengan pemisah standar, sama seperti chip.
         collapsed = collapsed.replace(
-            Regex("(?i)^([A-Z]{3})\\s*([A-Z]{3})(?=\\s|$)"),
-            "$1/$2"
+            Regex("(?i)^([A-Z]{3})\\s*([A-Z]{3})(\\s+\\(OTC\\))?$"),
+            "$1/$2$3"
         )
         // Perbaiki huruf F yang hilang saat bendera CHF/JPY dikenali OCR.
         collapsed = collapsed.replace(Regex("(?i)^CH\\s*/?\\s*JPY$"), "CHF/JPY")
