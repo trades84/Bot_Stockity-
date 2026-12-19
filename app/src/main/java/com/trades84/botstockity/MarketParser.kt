@@ -43,17 +43,15 @@ object MarketParser {
         // dengan nama aset "Crypto IDX". Hilangkan label kategori hanya
         // pada pola duplikat yang terlihat, bukan pada nama market lainnya.
         collapsed = collapsed.replace(Regex("(?i)^P3\\s+Crypto\\s+(?=Crypto\\b)"), "")
-        // OCR kadang membaca ikon/koin di kiri chip sebagai token pendek
-        // seperti L, O, 0, 8 atau B. Buang rangkaian token itu hanya bila
-        // setelahnya langsung diikuti nama aset yang diketahui.
-        collapsed = collapsed.replace(
-            Regex("(?i)^(?:(?:L|O|0|8)\\s+)*(?:B\\s+)?(?=(?:Ethereum|Bitcoin|Crypto\\b))"),
-            ""
-        )
-        // Simbol bendera CHF/JPY kadang terbaca sebagai "o CHJPY".
-        if (Regex("(?i)^o\\s*CH\\s*/?\\s*JPY$").matches(collapsed)) {
-            collapsed = "CHF/JPY"
-        }
+        // Ikon di kiri chip kadang ikut terbaca sebagai prefiks nama:
+        // "L FC Barcelona", "L Pancake Swap", "o CHF/JPY", atau "SSolana".
+        // Buang hanya artefak pada posisi paling depan; isi nama market lain
+        // dan akhiran (OTC) tidak disentuh.
+        collapsed = collapsed.replace(Regex("(?i)^(?:L|O|0|8|B)\\s+(?=[A-Z])"), "")
+        collapsed = collapsed.replace(Regex("(?i)^S(?=Solana\\b)"), "")
+        collapsed = collapsed.replace(Regex("(?i)^o\\s+(?=[A-Z])"), "")
+        // Perbaiki huruf F yang hilang saat bendera CHF/JPY dikenali OCR.
+        collapsed = collapsed.replace(Regex("(?i)^CH\\s*/?\\s*JPY$"), "CHF/JPY")
         val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
             Regex("(?i)(?:^|\\s)OTC$").containsMatchIn(collapsed)
         val withoutOtc = collapsed
