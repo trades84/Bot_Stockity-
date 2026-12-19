@@ -173,7 +173,7 @@ class StockityAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val parsed = MarketParser.parse(lines)
+            val parsed = ExternalMarketParser.parse(lines)
             if (parsed == null) {
                 if (knownMarketPackage != null) setInactive("Market/payout tidak ditemukan pada layar Stockity")
                 else status("Market/payout belum ditemukan pada layar aktif")
