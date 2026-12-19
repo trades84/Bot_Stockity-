@@ -3230,9 +3230,11 @@ class InternalOverlayService : Service() {
     }
 
     private fun isAnalysisLocked(): Boolean {
-        // Pertahankan sinyal EXP yang belum dicatat agar tidak tertimpa scan baru.
-        // Setelah pengguna memilih WIN/LOSS/BATAL, sinyal dibersihkan dan scan lanjut.
-        return (pendingSignal == "BUY" || pendingSignal == "SELL") && !pendingOutcomeRecorded
+        // Kunci hanya selama masa sinyal aktif sampai EXP selesai.
+        // Setelah EXP, hasil tetap menunggu input manual tetapi Auto Scan boleh lanjut.
+        if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
+        if (pendingOutcomeRecorded) return false
+        return pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt
     }
 
     private fun archiveExpiredSignalBeforeReplacement() {
@@ -3242,11 +3244,12 @@ class InternalOverlayService : Service() {
             SystemClock.elapsedRealtime() < pendingExpiryAt ||
             pendingOutcomeRecorded) return
 
-        // Mode INTERNAL menggunakan pencatatan hasil sepenuhnya manual.
-        // Jangan membaca harga atau warna candle untuk menetapkan WIN/LOSS.
-        pendingManualReady = true
-        persistPendingSignal()
-        Log.i("BotStockityOutcome", "EXP selesai untuk $signal; menunggu pilihan hasil manual.")
+        // Jika SCAN baru datang setelah masa konfirmasi berakhir, biarkan baris
+        // SCAN lama tanpa OUTCOME. PerformanceAnalysis menghitungnya sebagai
+        // BELUM TERKLASIFIKASI. Hapus hanya status pending agar sinyal baru
+        // dapat mengambil tempat; data CSV lama tetap utuh.
+        Log.i("BotStockityOutcome", "Sinyal $signal scanId=$pendingScanId tidak dikonfirmasi; dipindah ke BELUM TERKLASIFIKASI.")
+        clearPendingSignal()
     }
 
     private fun calculateEntryCloseOutcome(signal: String, entry: Double, close: Double): String = when {
@@ -3266,7 +3269,7 @@ class InternalOverlayService : Service() {
             pendingManualReady = true
             pendingManualOnly = true
             persistPendingSignal()
-            Log.i("BotStockityOutcome", "EXP selesai; menunggu pencatatan hasil manual.")
+            Log.i("BotStockityOutcome", "EXP selesai; hasil menunggu manual. Auto Scan dibuka kembali.")
         }
     }
 
