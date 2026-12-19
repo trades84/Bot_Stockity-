@@ -260,6 +260,14 @@ class StockityWebViewReader(context: Context) {
     }
 
     private fun publishStatus(message: String, source: String, preview: String, rawText: String = preview, cleanText: String = "", pageAlive: Boolean = lastPageAlive) {
+        // Callback OCR/DOM yang terlambat tidak boleh menghapus hasil market
+        // yang baru saja berhasil dipublikasikan. Biarkan freshness timeout
+        // panel menentukan kapan hasil tersebut benar-benar kedaluwarsa.
+        val now = SystemClock.elapsedRealtime()
+        if (lastSuccessfulAt > 0L && now - lastSuccessfulAt <= MARKET_SUCCESS_GRACE_MS) {
+            Log.i("StockityWebViewReader", "Status gagal diabaikan; hasil market masih segar (" + source + ")")
+            return
+        }
         if (message.contains("tidak terbaca", true) || message.contains("tidak aktif", true) || message.startsWith("OCR gagal", true)) consecutiveFailures++
         lastReadWallTime = System.currentTimeMillis()
         if (source.equals("OCR", true)) lastOcrRawText = rawText.take(120)
@@ -350,6 +358,7 @@ class StockityWebViewReader(context: Context) {
     }
 
     private companion object {
+        const val MARKET_SUCCESS_GRACE_MS = 8000L
         const val OCR_RETRY_INTERVAL_MS = 4000L
         const val CHIP_CROP_LEFT_RATIO = 0.035f
         const val CHIP_CROP_RIGHT_RATIO = 0.49f
