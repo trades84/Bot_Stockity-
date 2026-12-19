@@ -93,6 +93,7 @@ class StockityWebViewReader(context: Context) {
         }
         lastOcrAttemptAt = now
         ocrInFlight = true
+        val ocrStartedAt = now
 
         InternalWebViewCapture.request { frame, failure ->
             if (frame == null) {
@@ -126,6 +127,10 @@ class StockityWebViewReader(context: Context) {
             try {
                 recognizer.process(InputImage.fromBitmap(chipBitmap, 0))
                     .addOnSuccessListener { result ->
+                        if (lastSuccessfulAt > ocrStartedAt) {
+                            Log.i("StockityWebViewReader", "OCR diabaikan karena DOM lebih baru")
+                            return@addOnSuccessListener
+                        }
                         val ocrText = result.text
                         val cleaned = cleanOcrText(ocrText)
                         val pair = parsePair(cleaned)
