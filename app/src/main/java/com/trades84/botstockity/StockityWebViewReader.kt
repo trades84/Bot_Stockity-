@@ -110,7 +110,9 @@ class StockityWebViewReader(context: Context) {
         InternalWebViewCapture.request { frame, failure ->
             if (frame == null) {
                 ocrInFlight = false
-                publishStatus("DOM/OCR gagal: ${failure ?: reason}", "gagal", domPreview.take(200))
+                lastStatusReason = "OCR capture gagal: ${failure ?: reason}"
+                publishStatus(if (lastPageAlive) "Market tidak terbaca" else "Stockity tidak aktif",
+                    "DOM/OCR", domPreview.take(120), lastDomRawChip, lastParserAfter, lastPageAlive)
                 return@request
             }
 
@@ -124,7 +126,9 @@ class StockityWebViewReader(context: Context) {
             if (cropWidth < 40 || cropHeight < 30) {
                 source.recycle()
                 ocrInFlight = false
-                publishStatus("Area chip market terlalu kecil untuk OCR", "gagal", domPreview.take(200))
+                lastStatusReason = "Area chip market terlalu kecil untuk OCR"
+                publishStatus(if (lastPageAlive) "Market tidak terbaca" else "Stockity tidak aktif",
+                    "OCR", domPreview.take(120), lastDomRawChip, lastParserAfter, lastPageAlive)
                 return@request
             }
 
@@ -132,7 +136,9 @@ class StockityWebViewReader(context: Context) {
             source.recycle()
             if (chipBitmap == null) {
                 ocrInFlight = false
-                publishStatus("Crop chip market gagal", "gagal", domPreview.take(200))
+                lastStatusReason = "Crop chip market gagal"
+                publishStatus(if (lastPageAlive) "Market tidak terbaca" else "Stockity tidak aktif",
+                    "OCR", domPreview.take(120), lastDomRawChip, lastParserAfter, lastPageAlive)
                 return@request
             }
 
@@ -143,29 +149,30 @@ class StockityWebViewReader(context: Context) {
                             Log.i("StockityWebViewReader", "OCR diabaikan karena DOM lebih baru")
                             return@addOnSuccessListener
                         }
-                        val ocrText = result.text
+                        val ocrText = result.text.take(160)
+                        lastOcrRawText = ocrText.ifBlank { "Tidak ditemukan" }
                         val cleaned = cleanOcrText(ocrText)
-                        val pair = parsePair(cleaned)
-                        if (pair != null) {
-                            publishMarket(
-                                market = pair.first,
-                                payout = pair.second,
-                                source = "OCR",
-                                preview = ocrText.take(200), rawText = ocrText, cleanText = pair.first + " " + pair.second
-                            )
+                        val parsed = MarketParser.parseChip(cleaned)
+                        if (parsed != null) {
+                            publishMarket(parsed.market, parsed.payout, "OCR", ocrText, ocrText,
+                                parsed.market + " " + parsed.payout, cleaned,
+                                parsed.market + " • " + parsed.payout,
+                                "DITERIMA: nama dan payout berasal dari hasil OCR chip yang sama")
                         } else {
-                            publishStatus(
-                                "Market/payout tidak ditemukan melalui DOM maupun OCR",
-                                "gagal",
-                                (ocrText.ifBlank { domPreview }).take(200), rawText = ocrText, cleanText = cleaned
-                            )
+                            lastParserBefore = cleaned.take(120)
+                            lastParserAfter = "Market tidak terbaca"
+                            lastParserReason = "DITOLAK: OCR tidak menemukan nama + payout pada teks chip yang sama"
+                            lastStatusReason = if (lastPageAlive) "Chart hidup; chip market tidak terbaca" else "Halaman/chart tidak terdeteksi hidup"
+                            publishStatus(if (lastPageAlive) "Market tidak terbaca" else "Stockity tidak aktif",
+                                "OCR", ocrText, ocrText, cleaned, lastPageAlive)
                         }
                     }
                     .addOnFailureListener { error ->
                         publishStatus(
                             "OCR gagal: ${error.message ?: error.javaClass.simpleName}",
                             "gagal",
-                            domPreview.take(200)
+                            domPreview.take(120),
+                            pageAlive = lastPageAlive
                         )
                     }
                     .addOnCompleteListener {
@@ -175,7 +182,9 @@ class StockityWebViewReader(context: Context) {
             } catch (error: Exception) {
                 chipBitmap.recycle()
                 ocrInFlight = false
-                publishStatus("OCR gagal: ${error.message ?: error.javaClass.simpleName}", "gagal", domPreview.take(200))
+                lastStatusReason = "OCR gagal: ${error.message ?: error.javaClass.simpleName}"
+                publishStatus(if (lastPageAlive) "Market tidak terbaca" else "Stockity tidak aktif",
+                    "OCR", domPreview.take(120), lastDomRawChip, lastParserAfter, lastPageAlive)
             }
         }
     }
