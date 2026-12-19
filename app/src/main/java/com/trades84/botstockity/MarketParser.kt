@@ -73,7 +73,7 @@ object MarketParser {
         )
         // Sisipkan slash hanya untuk pasangan enam huruf tanpa slash.
         collapsed = collapsed.replace(
-            Regex("(?i)^([A-Z]{3})([A-Z]{3})(\\s+\\(OTC\\))?$"),
+            Regex("^([A-Z]{3})([A-Z]{3})(\\s+\\(OTC\\))?$"),
             "$1/$2$3"
         )
         // Perbaiki huruf F yang hilang saat bendera CHF/JPY dikenali OCR.
