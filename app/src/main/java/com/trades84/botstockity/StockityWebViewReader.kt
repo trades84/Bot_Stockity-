@@ -53,6 +53,11 @@ class StockityWebViewReader(context: Context) {
 
     fun read(webView: WebView) {
         if (readInFlight) return
+        // Status halaman ditentukan dari WebView yang benar-benar memuat Stockity,
+        // bukan dari keberhasilan parser chip market.
+        val currentUrl = webView.url.orEmpty()
+        lastPageAlive = webView.progress >= 80 && currentUrl.contains("stockity", ignoreCase = true)
+        if (lastPageAlive) lastStatusReason = "WebView Stockity selesai/nyaris selesai dimuat"
         readInFlight = true
         webView.evaluateJavascript(DOM_READER_SCRIPT) { value ->
             readInFlight = false
@@ -401,12 +406,12 @@ class StockityWebViewReader(context: Context) {
               scan(document);
 
               function parsePair(raw) {
-                const text = String(raw || "").replace(/\\s+/g, " ").trim();
-                const match = text.match(/^(.+?)\\s+(\\d{1,3}(?:[.,]\\d+)?)\\s*%$/);
+                const text = String(raw || "").replace(/\s+/g, " ").trim();
+                const match = text.match(/^(.+?)\s+(\d{1,3}(?:[.,]\d+)?)\s*%$/);
                 if (!match) return null;
-                const market = match[1].replace(/\\s+/g, " ").trim();
+                const market = match[1].replace(/\s+/g, " ").trim();
                 const payout = Number(String(match[2]).replace(",", "."));
-                const words = market.toLowerCase().split(/\\s+/);
+                const words = market.toLowerCase().split(/\s+/);
                 const blocked = ["payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset"];
                 if (market.length < 2 || market.length > 60 || words.some(function(w) { return blocked.includes(w); }) || payout < 50 || payout > 100) return null;
                 return { market: market, payout: String(match[2]).replace(",", ".") + "%", matchedText: text };
@@ -461,7 +466,7 @@ class StockityWebViewReader(context: Context) {
                 payout: found ? found.payout : null,
                 rawChip: rawChip.slice(0, 120),
                 candidateSummary: candidates.length + " kandidat: " + candidateSummary,
-                pageAlive: document.readyState === "complete" && /stockity/i.test(location.hostname),
+                pageAlive: document.readyState !== "loading" && (canvasCount > 0 || bodyText.length > 80),
                 preview: (found ? found.matchedText : bodyText).slice(0, 120),
                 bodyText: bodyText.slice(0, 120),
                 bodyEmpty: bodyEmpty,
