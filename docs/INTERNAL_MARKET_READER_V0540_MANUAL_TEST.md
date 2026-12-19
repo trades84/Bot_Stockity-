@@ -1,5 +1,7 @@
 # Uji Manual Pembacaan Market INTERNAL — v0.1.540
 
+**Branch kerja:** `fix/internal-market-reader-v0539`
+
 ## Tujuan
 Memastikan nama market dan payout di panel selalu berasal dari chip market aktif yang sama, tidak mewarisi data market sebelumnya, dan status halaman dibedakan dari status pembacaan chip.
 
