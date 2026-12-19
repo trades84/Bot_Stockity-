@@ -38,7 +38,11 @@ object MarketParser {
     }
 
     private fun normalizeName(raw: String): String {
-        val collapsed = raw.replace(Regex("\\s+"), " ").trim()
+        var collapsed = raw.replace(Regex("\\s+"), " ").trim()
+        // Chip Stockity kadang menggabungkan label kategori "P3 Crypto"
+        // dengan nama aset "Crypto IDX". Hilangkan label kategori hanya
+        // pada pola duplikat yang terlihat, bukan pada nama market lainnya.
+        collapsed = collapsed.replace(Regex("(?i)^P3\\s+Crypto\\s+(?=Crypto\\b)"), "")
         val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
             Regex("(?i)(?:^|\\s)OTC$").containsMatchIn(collapsed)
         val withoutOtc = collapsed
