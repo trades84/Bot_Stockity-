@@ -195,12 +195,21 @@ class StockityWebViewReader(context: Context) {
         source: String,
         preview: String,
         rawText: String = preview,
-        cleanText: String = market + " " + payout
+        cleanText: String = market + " " + payout,
+        parserBefore: String = rawText,
+        parserAfter: String = market + " • " + payout,
+        parserReason: String = "DITERIMA"
     ) {
         val now = SystemClock.elapsedRealtime()
         consecutiveFailures = 0
         lastSuccessfulSource = source
         lastSuccessfulAt = now
+        lastReadWallTime = System.currentTimeMillis()
+        lastParserBefore = parserBefore.take(120)
+        lastParserAfter = parserAfter.take(120)
+        lastParserReason = parserReason.take(180)
+        lastStatusReason = "Halaman hidup; chip market berhasil dibaca"
+        lastPageAlive = true
         val summary = "$source • $market • $payout • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -228,6 +237,15 @@ class StockityWebViewReader(context: Context) {
                 .putExtra("reader_last_success_source", lastSuccessfulSource)
                 .putExtra("reader_last_success_at", lastSuccessfulAt)
                 .putExtra("reader_dom_diagnosis", lastDomDiagnosis)
+                .putExtra("reader_read_at_wall", lastReadWallTime)
+                .putExtra("reader_dom_raw", lastDomRawChip.take(120))
+                .putExtra("reader_ocr_raw", lastOcrRawText.take(120))
+                .putExtra("reader_candidates", lastDomCandidates.take(420))
+                .putExtra("reader_parser_before", lastParserBefore.take(120))
+                .putExtra("reader_parser_after", lastParserAfter.take(120))
+                .putExtra("reader_parser_reason", lastParserReason.take(180))
+                .putExtra("reader_status_reason", lastStatusReason.take(180))
+                .putExtra("reader_page_alive", lastPageAlive)
                 .putExtra("chart_left_ratio", lastChartLeft)
                 .putExtra("chart_top_ratio", lastChartTop)
                 .putExtra("chart_right_ratio", lastChartRight)
@@ -235,8 +253,18 @@ class StockityWebViewReader(context: Context) {
         )
     }
 
-    private fun publishStatus(message: String, source: String, preview: String, rawText: String = preview, cleanText: String = "") {
-        if (message.startsWith("OCR gagal", true) || message.startsWith("DOM/OCR gagal", true) || message.contains("tidak ditemukan", true)) consecutiveFailures++
+    private fun publishStatus(message: String, source: String, preview: String, rawText: String = preview, cleanText: String = "", pageAlive: Boolean = lastPageAlive) {
+        if (message.contains("tidak terbaca", true) || message.contains("tidak aktif", true) || message.startsWith("OCR gagal", true)) consecutiveFailures++
+        lastReadWallTime = System.currentTimeMillis()
+        if (source.equals("OCR", true)) lastOcrRawText = rawText.take(120)
+        lastPageAlive = pageAlive
+        if (pageAlive && message.contains("tidak terbaca", true)) {
+            lastStatusReason = "Halaman/chart hidup; chip market tidak berhasil dibaca"
+        } else if (!pageAlive) {
+            lastStatusReason = "Dokumen tidak siap atau chart tidak terdeteksi pada WebView"
+        } else {
+            lastStatusReason = message.take(180)
+        }
         val summary = "$source • $message • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -254,6 +282,15 @@ class StockityWebViewReader(context: Context) {
                 .putExtra("reader_last_success_source", lastSuccessfulSource)
                 .putExtra("reader_last_success_at", lastSuccessfulAt)
                 .putExtra("reader_dom_diagnosis", lastDomDiagnosis)
+                .putExtra("reader_read_at_wall", lastReadWallTime)
+                .putExtra("reader_dom_raw", lastDomRawChip.take(120))
+                .putExtra("reader_ocr_raw", lastOcrRawText.take(120))
+                .putExtra("reader_candidates", lastDomCandidates.take(420))
+                .putExtra("reader_parser_before", lastParserBefore.take(120))
+                .putExtra("reader_parser_after", lastParserAfter.take(120))
+                .putExtra("reader_parser_reason", lastParserReason.take(180))
+                .putExtra("reader_status_reason", lastStatusReason.take(180))
+                .putExtra("reader_page_alive", lastPageAlive)
         )
     }
 
