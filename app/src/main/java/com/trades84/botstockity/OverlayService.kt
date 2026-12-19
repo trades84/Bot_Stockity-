@@ -3077,23 +3077,13 @@ class OverlayService : Service() {
         if (pendingSignal == null || pendingOutcomeRecorded) return
         if (pendingExpiryAt <= 0L) return
         if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
-        pendingManualReady = true
-        val elapsedAfterExpiry = SystemClock.elapsedRealtime() - pendingExpiryAt
-        if (elapsedAfterExpiry > 5000L || pendingEntryPrice == null) pendingManualOnly = true
-        persistPendingSignal()
-        if (pendingManualOnly) return
-        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
-        val entry = pendingEntryPrice
-        if (entry != null && exitPrice != null) {
-            val signal = pendingSignal
-            val outcome = when {
-                exitPrice == entry -> "BATAL"
-                signal == "BUY" && exitPrice > entry -> "MENANG"
-                signal == "SELL" && exitPrice < entry -> "MENANG"
-                else -> "KALAH"
-            }
-            recordSignalOutcome(outcome, "otomatis", exitPrice)
+        if (!pendingManualReady) {
+            // EKSTERNAL mengikuti pencatatan manual INTERNAL: tidak membaca harga
+            // expiry untuk menentukan WIN/LOSS/BATAL secara otomatis.
+            pendingManualReady = true
+            pendingManualOnly = true
+            persistPendingSignal()
+            Log.i("BotStockityOutcome", "EXP selesai; hasil EKSTERNAL menunggu konfirmasi manual.")
         }
     }
 
