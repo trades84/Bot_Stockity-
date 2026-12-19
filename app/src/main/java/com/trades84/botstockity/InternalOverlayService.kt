@@ -671,6 +671,7 @@ class InternalOverlayService : Service() {
                 addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
                 minimumHeight = dp(if (compact) 76 else 82)
             }
+            marketCard.setOnClickListener { showMarketCardMenuDialog() }
             addWeightedCard(body, marketCard, 1.15f, gap)
             val signalCard = card("SINYAL").apply {
                 fun cell(label: String, value: String, color: Int = Color.WHITE) = miniValueCard(label, value, color, compact)
@@ -2239,6 +2240,76 @@ class InternalOverlayService : Service() {
             addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(2) })
         }
     }
+    private fun showMarketCardMenuDialog() {
+        val options = arrayOf("Diagnostik Market", "Tutup")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("MARKET")
+            .setMessage("$market • PAYOUT $payout • ${marketStatusLabel()}")
+            .setItems(options) { opened, which ->
+                if (which == 0) showMarketDiagnosticsDialog()
+                opened.dismiss()
+            }
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        }
+        dialog.show()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+    }
+
+    private fun showMarketDiagnosticsDialog() {
+        val readTime = if (readerReadAtWall > 0L) {
+            SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date(readerReadAtWall))
+        } else "Belum ada pembacaan"
+        val lines = listOf(
+            "WAKTU PEMBACAAN: $readTime",
+            "SUMBER: $readerSource",
+            "HALAMAN STOCKITY HIDUP: ${if (readerPageAlive) "YA" else "TIDAK"}",
+            "STATUS: ${marketStatusLabel()}",
+            "ALASAN STATUS: ${readerStatusReason.take(180)}",
+            "TEKS CHIP DOM: ${readerDomRaw.take(120)}",
+            "TEKS OCR: ${readerOcrRaw.take(120)}",
+            "KANDIDAT DOM: ${readerCandidates.take(420)}",
+            "SEBELUM NORMALISASI: ${readerParserBefore.take(120)}",
+            "SESUDAH NORMALISASI: ${readerParserAfter.take(120)}",
+            "HASIL PARSER: ${readerParserReason.take(180)}",
+            "DIAGNOSTIK DOM: ${readerDomDiagnosis.take(120)}"
+        )
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            lines.forEach { line ->
+                addView(TextView(this@InternalOverlayService).apply {
+                    text = line
+                    textSize = 11f
+                    setTextColor(Color.rgb(205, 218, 232))
+                    includeFontPadding = false
+                    maxLines = 5
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(6), 0, dp(6))
+                })
+            }
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(body)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("DIAGNOSTIK MARKET")
+            .setView(scroll)
+            .setPositiveButton("TUTUP", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(),
+                (resources.displayMetrics.heightPixels * 0.72f).toInt())
+        }
+        dialog.show()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.72f).toInt())
+    }
+
     private fun showMarketFilterDetailDialog(rawMessage: String) {
         val primary = Color.rgb(238, 244, 250)
         val muted = Color.rgb(155, 174, 195)
@@ -3738,33 +3809,6 @@ class InternalOverlayService : Service() {
             })
         }
         content.addView(statusCard)
-
-        val marketDiagnosticCard = panel()
-        marketDiagnosticCard.addView(heading("DIAGNOSTIK MARKET"))
-        val readTimeLabel = if (readerReadAtWall > 0L) {
-            SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date(readerReadAtWall))
-        } else "Belum ada pembacaan"
-        val diagnosticLines = listOf(
-            "Waktu terakhir: $readTimeLabel",
-            "Sumber: $readerSource • Halaman hidup: ${if (readerPageAlive) "YA" else "TIDAK"}",
-            "DOM chip mentah: ${readerDomRaw.take(120)}",
-            "OCR mentah: ${readerOcrRaw.take(120)}",
-            "Kandidat DOM: ${readerCandidates.take(420)}",
-            "Nama/payout sebelum normalisasi: ${readerParserBefore.take(120)}",
-            "Nama/payout sesudah normalisasi: ${readerParserAfter.take(120)}",
-            "Parser: ${readerParserReason.take(180)}",
-            "Status: ${readerStatusReason.take(180)}",
-            "DOM: ${readerDomDiagnosis.take(120)}"
-        )
-        diagnosticLines.forEach { line ->
-            marketDiagnosticCard.addView(text(line, 10, MUTED).apply {
-                maxLines = 4
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setLineSpacing(dp(1).toFloat(), 1f)
-                setPadding(0, dp(4), 0, dp(4))
-            })
-        }
-        content.addView(marketDiagnosticCard)
 
         if (pendingSignal != null) {
             val pendingCard = panel()
