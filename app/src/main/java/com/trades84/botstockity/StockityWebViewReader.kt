@@ -360,13 +360,12 @@ class StockityWebViewReader(context: Context) {
     private companion object {
         const val MARKET_SUCCESS_GRACE_MS = 8000L
         const val OCR_RETRY_INTERVAL_MS = 4000L
-        const val CHIP_CROP_LEFT_RATIO = 0.025f
-        const val CHIP_CROP_RIGHT_RATIO = 0.68f
-        // Chip market berada tepat di bawah header WebView. Crop lama dimulai
-        // terlalu rendah sehingga hanya menangkap area chart, bukan chip.
-        // Pita ini mencakup nama dan payout termasuk label OTC yang panjang.
-        const val CHIP_CROP_TOP_RATIO = 0.01f
-        const val CHIP_CROP_BOTTOM_RATIO = 0.105f
+        const val CHIP_CROP_LEFT_RATIO = 0.035f
+        const val CHIP_CROP_RIGHT_RATIO = 0.49f
+        // Posisi chip yang terlihat pada tangkapan layar berada di pita ini.
+        // Jangan geser ke area header paling atas: itu justru melewatkan chip.
+        const val CHIP_CROP_TOP_RATIO = 0.082f
+        const val CHIP_CROP_BOTTOM_RATIO = 0.155f
 
         val DOM_READER_SCRIPT = """
             (function() {
