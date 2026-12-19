@@ -3363,8 +3363,8 @@ class InternalOverlayService : Service() {
     private fun recordRejectedScan(reason: String) {
         lastTemporaryAgeAtScan = null
         lastPhoneClockAtScanMillis = null
-        val logMarket = if (marketActive) market else "tidak aktif"
-        val logPayout = if (marketActive) payout else "tidak terbaca"
+        val logMarket = if (marketActive) market else "UNKNOWN"
+        val logPayout = if (marketActive) payout else "--"
         val waitReason = "SCAN gagal: $reason"
         lastStage6Result = Stage6Result(0.0, 50.0, 50.0, 0.0, "WAIT", waitReason, 0, 0, 0)
         updateSignalViews()
