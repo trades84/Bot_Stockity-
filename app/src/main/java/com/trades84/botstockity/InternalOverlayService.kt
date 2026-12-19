@@ -3747,6 +3747,27 @@ class InternalOverlayService : Service() {
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
+
+        // Ripple feedback untuk seluruh tombol di dialog Sinyal dan hasil,
+        // tanpa mengganti warna, bentuk, ukuran, atau aksi tombol.
+        fun applyRippleToButtons(view: android.view.View) {
+            if (view is Button) {
+                val baseBackground = view.background?.constantState?.newDrawable()?.mutate()
+                    ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                view.background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Color.argb(72, 255, 255, 255)),
+                    baseBackground,
+                    null
+                )
+            } else if (view is android.view.ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    applyRippleToButtons(view.getChildAt(index))
+                }
+            }
+        }
+        applyRippleToButtons(signalScroll)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.let(::applyRippleToButtons)
+
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.92f).toInt(),
             (resources.displayMetrics.heightPixels * 0.82f).toInt()
