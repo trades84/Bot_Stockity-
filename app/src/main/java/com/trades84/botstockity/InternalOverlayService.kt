@@ -3230,10 +3230,9 @@ class InternalOverlayService : Service() {
     }
 
     private fun isAnalysisLocked(): Boolean {
-        if (pendingSignal != "BUY" && pendingSignal != "SELL") return false
-        // Kunci hasil hanya selama EXP 60 detik. Setelah EXP, Auto Scan boleh
-        // berjalan lagi sesuai detik pemicu yang dipilih pengguna.
-        return pendingExpiryAt > 0L && SystemClock.elapsedRealtime() < pendingExpiryAt
+        // Pertahankan sinyal EXP yang belum dicatat agar tidak tertimpa scan baru.
+        // Setelah pengguna memilih WIN/LOSS/BATAL, sinyal dibersihkan dan scan lanjut.
+        return (pendingSignal == "BUY" || pendingSignal == "SELL") && !pendingOutcomeRecorded
     }
 
     private fun archiveExpiredSignalBeforeReplacement() {
@@ -3243,27 +3242,11 @@ class InternalOverlayService : Service() {
             SystemClock.elapsedRealtime() < pendingExpiryAt ||
             pendingOutcomeRecorded) return
 
-        // Hasil ditentukan dari harga CLOSE saat EXP, bukan warna candle.
-        val freshClose = latestPriceReadAt > 0L &&
-            SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val closePrice = if (freshClose) parsePriceValue(latestPriceText) else null
-        val entryPrice = pendingEntryPrice
-        if (entryPrice != null && closePrice != null) {
-            val outcome = calculateEntryCloseOutcome(signal, entryPrice, closePrice)
-            recordSignalOutcome(outcome, "close_otomatis", closePrice)
-            return
-        }
-
-        // Jika harga CLOSE tidak tersedia, jangan menebak dari warna candle.
-        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
-        appendSignalCsv(listOf(
-            "OUTCOME", pendingScanId, SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
-            version, pendingMarket, pendingPayout, "", "", "", "", "", "", "", signal,
-            "EXP selesai; harga CLOSE tidak tersedia untuk dibandingkan dengan ENTRY", "", "",
-            entryPrice?.toString() ?: "", "", "BELUM_DIKONFIRMASI", "close_price_unavailable", ""
-        ))
-        Log.w("BotStockityOutcome", "Sinyal $signal belum dikonfirmasi: harga CLOSE tidak tersedia.")
-        clearPendingSignal()
+        // Mode INTERNAL menggunakan pencatatan hasil sepenuhnya manual.
+        // Jangan membaca harga atau warna candle untuk menetapkan WIN/LOSS.
+        pendingManualReady = true
+        persistPendingSignal()
+        Log.i("BotStockityOutcome", "EXP selesai untuk $signal; menunggu pilihan hasil manual.")
     }
 
     private fun calculateEntryCloseOutcome(signal: String, entry: Double, close: Double): String = when {
@@ -3279,23 +3262,11 @@ class InternalOverlayService : Service() {
         if (pendingSignal == null || pendingOutcomeRecorded) return
         if (pendingExpiryAt <= 0L) return
         if (SystemClock.elapsedRealtime() < pendingExpiryAt) return
-        pendingManualReady = true
-        val elapsedAfterExpiry = SystemClock.elapsedRealtime() - pendingExpiryAt
-        if (elapsedAfterExpiry > 5000L || pendingEntryPrice == null) pendingManualOnly = true
-        persistPendingSignal()
-        if (pendingManualOnly) return
-        val fresh = latestPriceReadAt > 0L && SystemClock.elapsedRealtime() - latestPriceReadAt <= 3000L
-        val exitPrice = if (fresh) parsePriceValue(latestPriceText) else null
-        val entry = pendingEntryPrice
-        if (entry != null && exitPrice != null) {
-            val signal = pendingSignal
-            val outcome = when {
-                exitPrice == entry -> "BATAL"
-                signal == "BUY" && exitPrice > entry -> "MENANG"
-                signal == "SELL" && exitPrice < entry -> "MENANG"
-                else -> "KALAH"
-            }
-            recordSignalOutcome(outcome, "otomatis", exitPrice)
+        if (!pendingManualReady) {
+            pendingManualReady = true
+            pendingManualOnly = true
+            persistPendingSignal()
+            Log.i("BotStockityOutcome", "EXP selesai; menunggu pencatatan hasil manual.")
         }
     }
 
@@ -3584,42 +3555,34 @@ class InternalOverlayService : Service() {
                 })
             }
             if (pendingManualReady) {
-                pendingCard.addView(text(
-                    "ENTRY: ${pendingEntryPrice?.toString() ?: "tidak tersedia"}. Masukkan harga CLOSE saat EXP selesai; hasil dihitung otomatis dari ENTRY dan CLOSE.",
-                    11, MUTED
-                ).apply { setPadding(0, dp(8), 0, dp(5)) })
-                val closeInput = android.widget.EditText(this@InternalOverlayService).apply {
-                    hint = "Harga CLOSE"
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    setSingleLine(true)
-                    setTextColor(Color.WHITE)
-                    setHintTextColor(MUTED)
-                    textSize = 14f
-                    background = GradientDrawable().apply {
-                        setColor(Color.rgb(13, 25, 40))
-                        cornerRadius = dp(9).toFloat()
-                        setStroke(dp(1), Color.rgb(54, 91, 119))
-                    }
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                val outcomeRow = LinearLayout(this@InternalOverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(10), 0, 0)
                 }
-                pendingCard.addView(closeInput, LinearLayout.LayoutParams(-1, dp(48)))
-                pendingCard.addView(Button(this@InternalOverlayService).apply {
-                    text = "HITUNG WIN / LOSS"
-                    setOnClickListener {
-                        val entry = pendingEntryPrice
-                        val close = parsePriceValue(closeInput.text?.toString().orEmpty())
-                        val signal = pendingSignal
-                        if (entry == null || close == null || signal == null) {
-                            android.widget.Toast.makeText(this@InternalOverlayService,
-                                "ENTRY atau CLOSE tidak valid.", android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                            val outcome = calculateEntryCloseOutcome(signal, entry, close)
-                            recordSignalOutcome(outcome, "close_manual", close)
+                fun outcomeButton(label: String, outcome: String, color: Int, stroke: Int) =
+                    Button(this@InternalOverlayService).apply {
+                        text = label
+                        textSize = 11f
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        background = GradientDrawable().apply {
+                            setColor(color)
+                            cornerRadius = dp(10).toFloat()
+                            setStroke(dp(2), stroke)
+                        }
+                        setOnClickListener {
+                            recordSignalOutcome(outcome, "manual_button")
                             dialogSafeDismiss()
                             showSignalDialog()
                         }
                     }
-                }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(7) })
+                outcomeRow.addView(outcomeButton("WIN", "MENANG", Color.rgb(19, 145, 65), Color.rgb(89, 220, 133)),
+                    LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+                outcomeRow.addView(outcomeButton("LOSS", "KALAH", Color.rgb(174, 39, 43), Color.rgb(245, 111, 116)),
+                    LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+                outcomeRow.addView(outcomeButton("BATAL / DRAW", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
+                    LinearLayout.LayoutParams(0, dp(64), 1f))
+                pendingCard.addView(outcomeRow)
             }
             content.addView(pendingCard)
         }
