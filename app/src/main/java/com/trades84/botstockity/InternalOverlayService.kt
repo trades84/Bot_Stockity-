@@ -2320,29 +2320,92 @@ class InternalOverlayService : Service() {
     private fun showFactorSelectionDialog() {
         val names = Stage6Engine.ALL_FACTOR_NAMES
         val selected = selectedFactorNames().toMutableSet()
-        val checked = BooleanArray(names.size) { names[it] in selected }
-        lateinit var dialog: AlertDialog
-        dialog = AlertDialog.Builder(this)
-            .setTitle("PILIH 4–6 FAKTOR")
-            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
-                if (isChecked) {
-                    if (selected.size >= 6) {
-                        dialog.listView.setItemChecked(which, false)
-                        android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else selected.add(names[which])
-                } else {
-                    if (selected.size <= 4) {
-                        dialog.listView.setItemChecked(which, true)
-                        android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else selected.remove(names[which])
+        val favorites = favoriteFactorStrategies()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        root.addView(text("Pilih 4–6 faktor dari 10 faktor untuk analisis sinyal.", 12, MUTED)
+            .apply { setPadding(0, 0, 0, dp(12)) })
+
+        root.addView(text("STRATEGI FAVORIT", 12, CYAN).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        val favoriteNames = (listOf("Pilih strategi tersimpan") + favorites.map { "${it.name} (${it.factors.size} faktor)" }).toTypedArray()
+        val favoriteSpinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@InternalOverlayService,
+                android.R.layout.simple_spinner_dropdown_item, favoriteNames)
+        }
+        root.addView(favoriteSpinner, LinearLayout.LayoutParams(-1, dp(46)))
+        favoriteSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position > 0) {
+                    val chosen = favorites.getOrNull(position - 1) ?: return
+                    selected.clear()
+                    selected.addAll(chosen.factors)
+                    updateFactorSummary()
+                    android.widget.Toast.makeText(this@InternalOverlayService,
+                        "Strategi ${chosen.name} dipilih.", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+        val favoriteActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun favoriteAction(label: String, action: () -> Unit) {
+            favoriteActions.addView(Button(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(4) })
+        }
+        favoriteAction("BARU") { showManageFavoriteStrategiesDialog() }
+        favoriteAction("UBAH") { showManageFavoriteStrategiesDialog() }
+        favoriteAction("HAPUS") { showManageFavoriteStrategiesDialog() }
+        root.addView(favoriteActions)
+
+        val factorTitle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(5))
+            addView(text("PILIH FAKTOR (10)", 12, CYAN), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text("Terpilih: ${selected.size}/6", 11, GREEN).apply { tag = "factor_count" })
+        }
+        root.addView(factorTitle)
+        val factorDropdown = Button(this).apply {
+            text = "Pilih faktor strategi  ▼"
+            isAllCaps = false
+            setOnClickListener { showFactorChecklistDialog(names, selected) { updateFactorSummary() } }
+        }
+        root.addView(factorDropdown, LinearLayout.LayoutParams(-1, dp(48)))
+        val summary = text("", 11, Color.WHITE).apply {
+            tag = "factor_summary"
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 43, 62))
+                cornerRadius = dp(9).toFloat()
+            }
+        }
+        root.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        fun updateFactorSummary() {
+            (factorTitle.findViewWithTag<View>("factor_count") as? android.widget.TextView)
+                ?.text = "Terpilih: ${selected.size}/6"
+            summary.text = if (selected.isEmpty()) "Belum ada faktor dipilih" else
+                "Faktor terpilih:\\n" + names.filter { it in selected }.joinToString("\\n") { "✓ $it" }
+        }
+        updateFactorSummary()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("PILIH FAKTOR STRATEGI")
+            .setView(root)
             .setNegativeButton("BATAL", null)
             .setNeutralButton("STRATEGI FAVORIT", null)
             .setPositiveButton("SIMPAN", null)
             .create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showFavoriteStrategiesDialog()
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (selected.size !in 4..6) {
                     android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
@@ -2354,6 +2417,37 @@ class InternalOverlayService : Service() {
             }
         }
         dialog.show()
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+    }
+
+    private fun showFactorChecklistDialog(
+        names: List<String>,
+        selected: MutableSet<String>,
+        onChanged: () -> Unit
+    ) {
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        lateinit var picker: AlertDialog
+        picker = AlertDialog.Builder(this)
+            .setTitle("PILIH 4–6 FAKTOR")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        picker.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        picker.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setPositiveButton("SELESAI") { _, _ -> onChanged() }
+            .setNegativeButton("BATAL", null)
+            .create()
+        picker.show()
+        picker.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
     }
 
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
