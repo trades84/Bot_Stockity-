@@ -71,7 +71,7 @@ jobs:
               'BELUM TERKLASIFIKASI', 'KONFIRMASI EXPIRY SELESAI',
               'WIN', 'LOSS', 'BATAL', 'Sinyal dan hasil',
               'Color.rgb(22, 36, 54)', 'Color.rgb(47, 70, 94)',
-              'Color.rgb(8, 126, 151)', 'dp(0.92f)',
+              'Color.rgb(8, 126, 151)', 'widthPixels * 0.92f',
           ]
           dialogs = {}
           for mode, path in paths.items():
