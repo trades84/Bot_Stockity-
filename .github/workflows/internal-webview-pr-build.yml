@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533 ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533, fix/external-dialog-match-internal-v0534 ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.533"
-      APP_VERSION_CODE: "533"
+      APP_VERSION: "0.1.534"
+      APP_VERSION_CODE: "534"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,6 +45,53 @@ jobs:
         run: |
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
           test -s "$RUNNER_TEMP/release-key.jks"
+      - name: Verify external signal dialog matches internal layout contract
+        env:
+          BASE_SHA: ae8da149842722fee416be94dc5e4a7e7f7d6311
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BASE_SHA" HEAD -- app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          paths = {
+              "internal": Path("app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt"),
+              "external": Path("app/src/main/java/com/trades84/botstockity/OverlayService.kt"),
+          }
+          expected = [
+              'heading("STATUS HASIL SCAN")',
+              'heading("STATUS EXP")',
+              'heading("PENGATURAN SELISIH SKOR")',
+              'heading("BATAS MINIMUM WAKTU BELI")',
+              'heading("AUTO SCAN")',
+              'text = "STATISTIK SINYAL"',
+          ]
+          required = [
+              'TOTAL SINYAL', 'TOTAL WIN', 'TOTAL LOSS', 'TOTAL BATAL',
+              'BELUM TERKLASIFIKASI', 'KONFIRMASI EXPIRY SELESAI',
+              'WIN', 'LOSS', 'BATAL', 'Sinyal dan hasil',
+              'Color.rgb(22, 36, 54)', 'Color.rgb(47, 70, 94)',
+              'Color.rgb(8, 126, 151)', 'dp(0.92f)',
+          ]
+          dialogs = {}
+          for mode, path in paths.items():
+              source = path.read_text()
+              match = re.search(r'    private fun showSignalDialog\(\) \{.*?(?=\n    private fun |\Z)', source, re.S)
+              assert match, f"{mode}: showSignalDialog() missing"
+              dialogs[mode] = match.group(0)
+              pos = -1
+              for token in expected:
+                  next_pos = dialogs[mode].find(token, pos + 1)
+                  assert next_pos > pos, f"{mode}: missing/out-of-order block {token}"
+                  pos = next_pos
+          for token in required:
+              assert token in dialogs["internal"], f"internal baseline missing {token}"
+              assert token in dialogs["external"], f"external dialog missing {token}"
+          assert 'getSharedPreferences("stockity_signal_stats"' in dialogs["external"]
+          assert 'getSharedPreferences("external_panel_buy_time_settings"' in dialogs["external"]
+          assert 'getSharedPreferences("auto_scan_settings"' in dialogs["external"]
+          print("PASS: external dialog contains the internal block order, style tokens, action controls and external-only data sources.")
+          PY
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Build signed release APK
@@ -55,11 +102,23 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.533-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.534-test.apk
+      - name: Verify APK versionName and versionCode
+        run: |
+          set -euo pipefail
+          APK="Bot-Stockity-0.1.534-test.apk"
+          APKANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)"
+          test -n "$APKANALYZER"
+          ACTUAL_NAME="$("$APKANALYZER" manifest version-name "$APK")"
+          ACTUAL_CODE="$("$APKANALYZER" manifest version-code "$APK")"
+          echo "APK_VERSION_NAME=$ACTUAL_NAME"
+          echo "APK_VERSION_CODE=$ACTUAL_CODE"
+          test "$ACTUAL_NAME" = "$APP_VERSION"
+          test "$ACTUAL_CODE" = "$APP_VERSION_CODE"
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.533-test.apk"
+          APK="Bot-Stockity-0.1.534-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -94,7 +153,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.533-test-apk
-          path: Bot-Stockity-0.1.533-test.apk
+          name: Bot-Stockity-0.1.534-test-apk
+          path: Bot-Stockity-0.1.534-test.apk
           if-no-files-found: error
           retention-days: 14
