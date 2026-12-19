@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533, fix/external-dialog-match-internal-v0534 ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526, fix/internal-outcome-buttons-v0527, fix/internal-autoscan-unclassified-v0528, fix/internal-dialog-button-ripple-v0529, feature/internal-signal-summary-layout-v0530, feature/internal-factor-dropdown-v0531, fix/internal-factor-dropdown-v0532, fix/internal-factor-dialog-window-v0533, fix/external-dialog-match-internal-v0534, fix/external-factor-dialog-match-internal-v0535 ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.534"
-      APP_VERSION_CODE: "534"
+      APP_VERSION: "0.1.535"
+      APP_VERSION_CODE: "535"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,6 +93,32 @@ jobs:
           assert 'getSharedPreferences("external_panel_buy_time_settings"' in dialogs["external"]
           assert 'getSharedPreferences("auto_scan_settings"' in dialogs["external"]
           print("PASS: external dialog contains the internal block order, style tokens, action controls and external-only data sources.")
+          factor_methods = {
+              "internal": "private fun showFactorSelectionDialog()",
+              "external": "private fun showExternalFactorSelectionDialog()",
+          }
+          factor_dialogs = {}
+          for mode, method_name in factor_methods.items():
+              start = (Path("app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt")
+                       if mode == "internal" else
+                       Path("app/src/main/java/com/trades84/botstockity/OverlayService.kt"))
+              source = start.read_text()
+              begin = source.find(method_name)
+              assert begin >= 0, f"{mode}: factor selection dialog missing"
+              end = source.find("\\n    private fun ", begin + len(method_name))
+              factor_dialogs[mode] = source[begin:end if end >= 0 else len(source)]
+          factor_tokens = [
+              'PILIH FAKTOR STRATEGI', 'Pilih 4–6 faktor dari 10 faktor untuk analisis sinyal.',
+              'STRATEGI FAVORIT', 'Pilih strategi tersimpan', 'BARU', 'UBAH', 'HAPUS',
+              'PILIH FAKTOR (10)', 'Terpilih:', 'Pilih faktor strategi',
+              'Faktor terpilih:', 'BATAL', 'SIMPAN'
+          ]
+          for token in factor_tokens:
+              assert token in factor_dialogs["internal"], f"internal factor dialog baseline missing {token}"
+              assert token in factor_dialogs["external"], f"external factor dialog missing {token}"
+          assert 'selectedExternalFactorNames()' in factor_dialogs["external"]
+          assert 'saveSelectedExternalFactorNames(' in factor_dialogs["external"]
+          print("PASS: external factor dialog matches internal structure while retaining external factor storage.")
           PY
       - name: Run unit tests
         run: gradle testDebugUnitTest
@@ -104,11 +130,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.534-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.535-test.apk
       - name: Verify APK versionName and versionCode
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.534-test.apk"
+          APK="Bot-Stockity-0.1.535-test.apk"
           APKANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)"
           test -n "$APKANALYZER"
           ACTUAL_NAME="$("$APKANALYZER" manifest version-name "$APK")"
@@ -120,7 +146,7 @@ jobs:
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.534-test.apk"
+          APK="Bot-Stockity-0.1.535-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -155,7 +181,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.534-test-apk
-          path: Bot-Stockity-0.1.534-test.apk
+          name: Bot-Stockity-0.1.535-test-apk
+          path: Bot-Stockity-0.1.535-test.apk
           if-no-files-found: error
           retention-days: 14
