@@ -443,6 +443,7 @@ class InternalOverlayService : Service() {
                 }
                 InternalMarketActions.ACTION_STATUS -> {
                     val nextStatus = intent.getStringExtra("status") ?: "Pembacaan belum berhasil"
+                    readerSource = intent.getStringExtra("reader_source") ?: readerSource
                     readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
                     readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
                     readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100)
