@@ -100,10 +100,11 @@ class StockityWebViewReader(context: Context) {
     private fun startOcrFallback(reason: String, domPreview: String) {
         val now = SystemClock.elapsedRealtime()
         if (ocrInFlight || now - lastOcrAttemptAt < OCR_RETRY_INTERVAL_MS) {
-            publishStatus("DOM gagal • OCR menunggu jeda", "gagal", domPreview.ifBlank { reason }.take(200))
+            publishStatus("DOM gagal • OCR menunggu jeda", "DOM", domPreview.ifBlank { reason }.take(120))
             return
         }
         lastOcrAttemptAt = now
+        lastOcrRawText = "Sedang membaca OCR"
         ocrInFlight = true
         val ocrStartedAt = now
 
@@ -170,7 +171,7 @@ class StockityWebViewReader(context: Context) {
                     .addOnFailureListener { error ->
                         publishStatus(
                             "OCR gagal: ${error.message ?: error.javaClass.simpleName}",
-                            "gagal",
+                            "OCR",
                             domPreview.take(120),
                             pageAlive = lastPageAlive
                         )
