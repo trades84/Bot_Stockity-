@@ -2909,7 +2909,7 @@ class OverlayService : Service() {
         "schemaVersion", "eventType", "scanId", "time", "apkVersion", "market", "payout",
         "strategyName", "configId", "activeFactors", "marketRegime", "marketFilterEnabled",
         "marketFilterStatus", "marketFilterReason", "minimumDifferencePoints", "sidewaysFilterEnabled",
-        "timeframe", "trend", "priceAction", "supportResistance", "momentum", "candlestick", "bollingerEma",
+        "minimumBuyTimeEnabled", "minimumBuyTimeSeconds", "timeframe", "trend", "priceAction", "supportResistance", "momentum", "candlestick", "bollingerEma",
         "rsi14", "macd12269", "stochastic1433", "adx14", "factorReadingsJson",
         "score", "signal", "waitReason", "buyTime", "expiryTime", "entryPrice", "entryPriceReason",
         "payoutReference", "payoutLatest", "outcome", "outcomeMode", "expiryPrice",
@@ -2972,8 +2972,12 @@ class OverlayService : Service() {
         val active = selectedExternalFactorNames()
         val timeframe = if (lastScanCandlePeriodSeconds == 300) "M5" else "M1"
         val filterReason = lastAnalysis?.filterReason.orEmpty()
+        val buyTimePrefs = getSharedPreferences("external_panel_buy_time_settings", MODE_PRIVATE)
+        val minimumBuyTimeEnabled = buyTimePrefs.getBoolean("minimum_buy_time_enabled", true)
+        val minimumBuyTimeSeconds = buyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59)
         val configSnapshot = listOf(active.joinToString("|"), minimumSignalDifferencePoints().toString(),
-            isSidewaysFilterEnabled().toString(), timeframe).joinToString(";")
+            isSidewaysFilterEnabled().toString(), minimumBuyTimeEnabled.toString(), minimumBuyTimeSeconds.toString(),
+            timeframe).joinToString(";")
         val extras = mapOf(
             "schemaVersion" to "2",
             "strategyName" to if (legacy["eventType"] == "OUTCOME") "" else externalStrategyName(active),
@@ -2985,6 +2989,8 @@ class OverlayService : Service() {
             "marketFilterReason" to filterReason,
             "minimumDifferencePoints" to minimumSignalDifferencePoints().toString(),
             "sidewaysFilterEnabled" to isSidewaysFilterEnabled().toString(),
+            "minimumBuyTimeEnabled" to minimumBuyTimeEnabled.toString(),
+            "minimumBuyTimeSeconds" to minimumBuyTimeSeconds.toString(),
             "timeframe" to timeframe,
             "rsi14" to lastExternalOptionalReadings["RSI (14)"]?.strength?.toString().orEmpty(),
             "macd12269" to lastExternalOptionalReadings["MACD (12,26,9)"]?.strength?.toString().orEmpty(),
