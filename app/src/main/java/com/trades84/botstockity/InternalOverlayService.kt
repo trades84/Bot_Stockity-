@@ -3738,6 +3738,33 @@ class InternalOverlayService : Service() {
         }
         content.addView(statusCard)
 
+        val marketDiagnosticCard = panel()
+        marketDiagnosticCard.addView(heading("DIAGNOSTIK MARKET"))
+        val readTimeLabel = if (readerReadAtWall > 0L) {
+            SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date(readerReadAtWall))
+        } else "Belum ada pembacaan"
+        val diagnosticLines = listOf(
+            "Waktu terakhir: $readTimeLabel",
+            "Sumber: $readerSource • Halaman hidup: ${if (readerPageAlive) "YA" else "TIDAK"}",
+            "DOM chip mentah: ${readerDomRaw.take(120)}",
+            "OCR mentah: ${readerOcrRaw.take(120)}",
+            "Kandidat DOM: ${readerCandidates.take(420)}",
+            "Nama/payout sebelum normalisasi: ${readerParserBefore.take(120)}",
+            "Nama/payout sesudah normalisasi: ${readerParserAfter.take(120)}",
+            "Parser: ${readerParserReason.take(180)}",
+            "Status: ${readerStatusReason.take(180)}",
+            "DOM: ${readerDomDiagnosis.take(120)}"
+        )
+        diagnosticLines.forEach { line ->
+            marketDiagnosticCard.addView(text(line, 10, MUTED).apply {
+                maxLines = 4
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setLineSpacing(dp(1).toFloat(), 1f)
+                setPadding(0, dp(4), 0, dp(4))
+            })
+        }
+        content.addView(marketDiagnosticCard)
+
         if (pendingSignal != null) {
             val pendingCard = panel()
             pendingCard.addView(heading("STATUS EXP"))
