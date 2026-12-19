@@ -18,6 +18,19 @@ class MarketParserTest {
         }
     }
 
+    @Test fun removesLeadingIconOcrArtifactsFromDifferentMarketNames() {
+        val fixtures = listOf(
+            "L FC Barcelona T... 80%" to MarketInfo("FC Barcelona T...", "80%"),
+            "L Pancake Swap (... 80%" to MarketInfo("Pancake Swap (...", "80%"),
+            "SSolana (OTC) 80%" to MarketInfo("Solana (OTC)", "80%"),
+            "o CHF/JPY (OTC) 80%" to MarketInfo("CHF/JPY (OTC)", "80%"),
+            "L B Bitcoin (OTC) 80%" to MarketInfo("Bitcoin (OTC)", "80%")
+        )
+        fixtures.forEach { (raw, expected) ->
+            assertEquals(raw, expected, MarketParser.parseChip(raw))
+        }
+    }
+
     @Test fun parsesOneChipSplitAcrossMultipleLines() {
         assertEquals(
             MarketInfo("GBP/CHF (OTC)", "80%"),
