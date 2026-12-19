@@ -247,9 +247,10 @@ class StockityWebViewReader(context: Context) {
 
     private fun parsePair(rawText: String): Pair<String, String>? {
         val normalized = cleanOcrText(rawText)
-        val known = Regex("(?i)\\b(Crypto\\s*IDX|[A-Z]{3}\\s*/\\s*[A-Z]{3}(?:\\s*\\(OTC\\))?)\\s*(\\d{2,3})\\s*%")
+        val known = Regex("(?i)\\b(Crypto\\s*IDX|[A-Z]{3}\\s*/\\s*[A-Z]{3}(?:\\s*\\(\\s*OTC\\s*\\))?|Bitcoin|Ethereum|Solana|Dogecoin|Litecoin|Ripple|XRP|BNB|Cardano|ADA|Polkadot|DOT|Avalanche|AVAX|Chainlink|LINK)(?:\\s*\\(\\s*OTC\\s*\\)|\\s+OTC)?\\s*(\\d{2,3})\\s*%")
         for (match in known.findAll(normalized)) {
-            val name = match.groupValues[1].replace(Regex("\\s*/\\s*"), "/").replace(Regex("\\s+"), " ").trim()
+            val name = match.groupValues[1].replace(Regex("\\s*/\\s*"), "/").replace(Regex("\\s+"), " ").trim() +
+                if (Regex("(?i)\\(\\s*OTC\\s*\\)|\\bOTC\\b").containsMatchIn(match.value)) " (OTC)" else ""
             val payout = normalizePayout(match.groupValues[2]) ?: continue
             if (name.length >= 3) return name to payout
         }
