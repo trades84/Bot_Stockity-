@@ -314,18 +314,21 @@ class StockityWebViewReader(context: Context) {
                   if (root.body && root.body.innerText) {
                     const body = root.body.innerText.trim();
                     if (body) {
-                      candidates.push(body);
                       allText.push(body);
                     }
                   }
                   const nodes = root.querySelectorAll ? root.querySelectorAll("*") : [];
                   nodes.forEach(function(el) {
                     try {
-                      const visible = !el.getClientRects || el.getClientRects().length > 0;
+                      const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                      const visible = !!rect && rect.width > 0 && rect.height > 0 &&
+                        rect.top >= 0 && rect.top <= (window.innerHeight || 1) * 0.28 &&
+                        rect.left >= 0 && rect.left <= (window.innerWidth || 1) * 0.68 &&
+                        rect.bottom <= (window.innerHeight || 1) * 0.32;
                       const text = visible
                         ? String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim()
                         : "";
-                      if (text.length >= 3 && text.length <= 180) candidates.push(text);
+                      if (text.length >= 3 && text.length <= 100) candidates.push(text);
                       if (text) allText.push(text);
                       if (el.shadowRoot) scan(el.shadowRoot);
                       if (el.tagName === "IFRAME") {
