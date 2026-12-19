@@ -3048,7 +3048,7 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "SCAN", lastScanId, scanStartedAtIso, version, logMarket, logPayout,
             "", "", "", "", "", "", "", "WAIT", waitReason, scanBuyTime, scanExpiryTime,
-            "", lastScanPriceReason, "", "", ""
+            "", lastScanPriceReason, "", "", "", payoutReference(logMarket), logPayout
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -3191,7 +3191,8 @@ class OverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
-            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
+            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: "",
+            payoutReference(pendingMarket), pendingPayout
         ))
         val prefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
