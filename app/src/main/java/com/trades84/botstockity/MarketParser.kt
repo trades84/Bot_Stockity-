@@ -47,7 +47,7 @@ object MarketParser {
         // "L FC Barcelona", "L Pancake Swap", "o CHF/JPY", atau "SSolana".
         // Buang hanya artefak pada posisi paling depan; isi nama market lain
         // dan akhiran (OTC) tidak disentuh.
-        collapsed = collapsed.replace(Regex("(?i)^(?:L|O|0|8|B)\\s+(?=[A-Z])"), "")
+        collapsed = collapsed.replace(Regex("(?i)^(?:(?:L|O|0|8|B)\\s+)+(?=[A-Z])"), "")
         collapsed = collapsed.replace(Regex("(?i)^S(?=Solana\\b)"), "")
         collapsed = collapsed.replace(Regex("(?i)^o\\s+(?=[A-Z])"), "")
         // Perbaiki huruf F yang hilang saat bendera CHF/JPY dikenali OCR.
