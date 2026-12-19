@@ -54,6 +54,12 @@ class StockityWebViewReader(context: Context) {
     fun read(webView: WebView) {
         if (readInFlight) return
         readInFlight = true
+        lastOcrRawText = "Belum digunakan pada pembacaan ini"
+        lastDomRawChip = "Menunggu hasil DOM"
+        lastDomCandidates = "Belum ada kandidat pada pembacaan ini"
+        lastParserBefore = "Menunggu hasil pembacaan"
+        lastParserAfter = "Belum dinormalisasi"
+        lastParserReason = "Menunggu hasil DOM/OCR"
         webView.evaluateJavascript(DOM_READER_SCRIPT) { value ->
             readInFlight = false
             try {
