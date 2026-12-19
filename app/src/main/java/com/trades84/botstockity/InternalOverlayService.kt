@@ -2251,11 +2251,10 @@ class InternalOverlayService : Service() {
                 opened.dismiss()
             }
             .create()
-        dialog.setOnShowListener {
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        }
-        dialog.show()
+        // Set overlay type before show(); setting it in onShow is too late:
+        // WindowManager.addView() already ran and can throw BadTokenException.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
     }
 
     private fun showMarketDiagnosticsDialog() {
@@ -2300,15 +2299,12 @@ class InternalOverlayService : Service() {
             .setView(scroll)
             .setPositiveButton("TUTUP", null)
             .create()
-        dialog.setOnShowListener {
-            dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-            dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(),
-                (resources.displayMetrics.heightPixels * 0.72f).toInt())
-        }
-        dialog.show()
+        // Configure the application-overlay window before show() to avoid a null
+        // activity token being submitted to WindowManager.
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(),
             (resources.displayMetrics.heightPixels * 0.72f).toInt())
+        dialog.show()
     }
 
     private fun showMarketFilterDetailDialog(rawMessage: String) {
