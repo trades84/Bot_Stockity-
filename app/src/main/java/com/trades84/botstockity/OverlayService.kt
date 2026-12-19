@@ -1990,31 +1990,134 @@ class OverlayService : Service() {
         }
     }
 
+    private data class ExternalFavoriteFactorStrategy(val name: String, val factors: List<String>)
+
+    private fun externalFavoriteFactorStrategies(): MutableList<ExternalFavoriteFactorStrategy> {
+        val raw = externalFactorSelectionPrefs.getString("favorite_strategies", null) ?: return mutableListOf()
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { index ->
+                val item = array.getJSONObject(index)
+                val factorJson = item.optJSONArray("factors") ?: JSONArray()
+                val factors = (0 until factorJson.length()).map { factorJson.getString(it) }
+                    .filter { it in ExternalFactorSignalEngine.ALL_FACTOR_NAMES }.distinct()
+                ExternalFavoriteFactorStrategy(
+                    item.optString("name").ifBlank { "Strategi ${index + 1}" }, factors
+                )
+            }.filter { it.factors.size in 4..6 }.toMutableList()
+        } catch (_: Exception) { mutableListOf() }
+    }
+
+    private fun saveExternalFavoriteFactorStrategies(items: List<ExternalFavoriteFactorStrategy>) {
+        val array = JSONArray()
+        items.take(5).forEach { item ->
+            array.put(JSONObject().apply {
+                put("name", item.name)
+                put("factors", JSONArray(item.factors))
+            })
+        }
+        externalFactorSelectionPrefs.edit().putString("favorite_strategies", array.toString()).apply()
+    }
+
+    private fun showExternalOverlayDialog(dialog: AlertDialog) {
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+    }
+
     private fun showExternalFactorSelectionDialog() {
         val names = ExternalFactorSignalEngine.ALL_FACTOR_NAMES
         val selected = selectedExternalFactorNames().toMutableSet()
-        val checked = BooleanArray(names.size) { names[it] in selected }
-        lateinit var dialog: AlertDialog
-        dialog = AlertDialog.Builder(this)
-            .setTitle("PILIH 4–6 FAKTOR")
-            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
-                if (isChecked) {
-                    if (selected.size >= 6) {
-                        dialog.listView.setItemChecked(which, false)
-                        android.widget.Toast.makeText(this, "Maksimal 6 faktor aktif.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else selected.add(names[which])
-                } else {
-                    if (selected.size <= 4) {
-                        dialog.listView.setItemChecked(which, true)
-                        android.widget.Toast.makeText(this, "Minimal 4 faktor harus aktif.", android.widget.Toast.LENGTH_SHORT).show()
-                    } else selected.remove(names[which])
+        val favorites = externalFavoriteFactorStrategies()
+        lateinit var updateFactorSummary: () -> Unit
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        root.addView(text("Pilih 4–6 faktor dari 10 faktor untuk analisis sinyal.", 12, MUTED)
+            .apply { setPadding(0, 0, 0, dp(12)) })
+
+        root.addView(text("STRATEGI FAVORIT", 12, CYAN).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        val favoriteNames = (listOf("Pilih strategi tersimpan") +
+            favorites.map { "${it.name} (${it.factors.size} faktor)" }).toTypedArray()
+        val favoriteSpinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@OverlayService,
+                android.R.layout.simple_spinner_dropdown_item, favoriteNames)
+        }
+        root.addView(favoriteSpinner, LinearLayout.LayoutParams(-1, dp(46)))
+        favoriteSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position > 0) {
+                    val chosen = favorites.getOrNull(position - 1) ?: return
+                    selected.clear()
+                    selected.addAll(chosen.factors)
+                    updateFactorSummary()
+                    android.widget.Toast.makeText(this@OverlayService,
+                        "Strategi ${chosen.name} dipilih.", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+        val favoriteActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun favoriteAction(label: String, action: () -> Unit) {
+            favoriteActions.addView(Button(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(4) })
+        }
+        favoriteAction("BARU") { showExternalManageFavoriteStrategiesDialog() }
+        favoriteAction("UBAH") { showExternalManageFavoriteStrategiesDialog() }
+        favoriteAction("HAPUS") { showExternalManageFavoriteStrategiesDialog() }
+        root.addView(favoriteActions)
+
+        val factorTitle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(5))
+            addView(text("PILIH FAKTOR (10)", 12, CYAN), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text("Terpilih: ${selected.size}/6", 11, GREEN).apply { tag = "external_factor_count" })
+        }
+        root.addView(factorTitle)
+        val factorDropdown = Button(this).apply {
+            text = "Pilih faktor strategi  ▼"
+            isAllCaps = false
+            setOnClickListener {
+                showExternalFactorChecklistDialog(names, selected) { updateFactorSummary() }
+            }
+        }
+        root.addView(factorDropdown, LinearLayout.LayoutParams(-1, dp(48)))
+        val summary = text("", 11, Color.WHITE).apply {
+            tag = "external_factor_summary"
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 43, 62))
+                cornerRadius = dp(9).toFloat()
+            }
+        }
+        root.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        updateFactorSummary = {
+            (factorTitle.findViewWithTag<View>("external_factor_count") as? TextView)
+                ?.text = "Terpilih: ${selected.size}/6"
+            summary.text = if (selected.isEmpty()) "Belum ada faktor dipilih" else
+                "Faktor terpilih:\\n" + names.filter { it in selected }.joinToString("\\n") { "✓ $it" }
+        }
+        updateFactorSummary()
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("PILIH FAKTOR STRATEGI")
+            .setView(root)
             .setNegativeButton("BATAL", null)
+            .setNeutralButton("STRATEGI FAVORIT", null)
             .setPositiveButton("SIMPAN", null)
             .create()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showExternalFavoriteStrategiesDialog()
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (selected.size !in 4..6) {
                     android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
@@ -2025,7 +2128,163 @@ class OverlayService : Service() {
                 render()
             }
         }
-        dialog.show()
+        showExternalOverlayDialog(dialog)
+    }
+
+    private fun showExternalFactorChecklistDialog(
+        names: List<String>, selected: MutableSet<String>, onChanged: () -> Unit
+    ) {
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        lateinit var picker: AlertDialog
+        picker = AlertDialog.Builder(this)
+            .setTitle("PILIH 4–6 FAKTOR")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        picker.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        picker.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setPositiveButton("SELESAI") { _, _ -> onChanged() }
+            .setNegativeButton("BATAL", null)
+            .create()
+        showExternalOverlayDialog(picker)
+    }
+
+    private fun showExternalManageFavoriteStrategiesDialog() {
+        val favorites = externalFavoriteFactorStrategies()
+        val labels = arrayOf("＋ Tambah strategi") + favorites.mapIndexed { index, item ->
+            "${index + 1}. ${item.name} • ${item.factors.size} faktor"
+        }.toTypedArray()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("KELOLA STRATEGI FAVORIT")
+            .setItems(labels) { _, which ->
+                if (which == 0) {
+                    if (favorites.size >= 5) {
+                        android.widget.Toast.makeText(this, "Maksimal 5 strategi favorit.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        showExternalFavoriteStrategyNameDialog("Strategi ${favorites.size + 1}") { name ->
+                            showExternalFavoriteStrategyFactorDialog(selectedExternalFactorNames()) { factors ->
+                                favorites.add(ExternalFavoriteFactorStrategy(name, factors))
+                                saveExternalFavoriteFactorStrategies(favorites)
+                                showExternalManageFavoriteStrategiesDialog()
+                            }
+                        }
+                    }
+                } else {
+                    val index = which - 1
+                    val item = favorites.getOrNull(index) ?: return@setItems
+                    val actionDialog = AlertDialog.Builder(this)
+                        .setTitle(item.name)
+                        .setItems(arrayOf("GANTI NAMA", "UBAH FAKTOR", "HAPUS STRATEGI")) { _, action ->
+                            when (action) {
+                                0 -> showExternalFavoriteStrategyNameDialog(item.name) { name ->
+                                    favorites[index] = item.copy(name = name)
+                                    saveExternalFavoriteFactorStrategies(favorites)
+                                    showExternalManageFavoriteStrategiesDialog()
+                                }
+                                1 -> showExternalFavoriteStrategyFactorDialog(item.factors) { factors ->
+                                    favorites[index] = item.copy(factors = factors)
+                                    saveExternalFavoriteFactorStrategies(favorites)
+                                    showExternalManageFavoriteStrategiesDialog()
+                                }
+                                2 -> {
+                                    favorites.removeAt(index)
+                                    saveExternalFavoriteFactorStrategies(favorites)
+                                    showExternalManageFavoriteStrategiesDialog()
+                                }
+                            }
+                        }
+                        .setNegativeButton("BATAL", null)
+                        .create()
+                    showExternalOverlayDialog(actionDialog)
+                }
+            }
+            .setNegativeButton("SELESAI", null)
+            .create()
+        showExternalOverlayDialog(dialog)
+    }
+
+    private fun showExternalFavoriteStrategyNameDialog(initial: String, onSave: (String) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            setText(initial)
+            hint = "Nama strategi"
+            setSingleLine(true)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("NAMA STRATEGI")
+            .setView(input)
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("LANJUT") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    android.widget.Toast.makeText(this, "Nama strategi tidak boleh kosong.", android.widget.Toast.LENGTH_SHORT).show()
+                } else onSave(name.take(28))
+            }
+            .create()
+        showExternalOverlayDialog(dialog)
+    }
+
+    private fun showExternalFavoriteStrategyFactorDialog(initial: List<String>, onSave: (List<String>) -> Unit) {
+        val names = ExternalFactorSignalEngine.ALL_FACTOR_NAMES
+        val selected = initial.filter { it in names }.toMutableSet()
+        val checked = BooleanArray(names.size) { names[it] in selected }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setTitle("FAKTOR STRATEGI (4–6)")
+            .setMultiChoiceItems(names.toTypedArray(), checked) { _, which, isChecked ->
+                if (isChecked) {
+                    if (selected.size >= 6) {
+                        dialog.listView.setItemChecked(which, false)
+                        android.widget.Toast.makeText(this, "Maksimal 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.add(names[which])
+                } else {
+                    if (selected.size <= 4) {
+                        dialog.listView.setItemChecked(which, true)
+                        android.widget.Toast.makeText(this, "Minimal 4 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else selected.remove(names[which])
+                }
+            }
+            .setNegativeButton("BATAL", null)
+            .setPositiveButton("SIMPAN", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (selected.size !in 4..6) {
+                    android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                onSave(names.filter { it in selected })
+                dialog.dismiss()
+            }
+        }
+        showExternalOverlayDialog(dialog)
+    }
+
+    private fun showExternalFavoriteStrategiesDialog() {
+        val favorites = externalFavoriteFactorStrategies()
+        val labels = favorites.mapIndexed { index, item ->
+            "${index + 1}. ${item.name} (${item.factors.size} faktor)"
+        }.toTypedArray()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("STRATEGI FAVORIT")
+            .setItems(labels) { _, which ->
+                val chosen = favorites.getOrNull(which) ?: return@setItems
+                saveSelectedExternalFactorNames(chosen.factors)
+                android.widget.Toast.makeText(this, "Strategi ${chosen.name} diterapkan.", android.widget.Toast.LENGTH_SHORT).show()
+                render()
+            }
+            .setPositiveButton("KELOLA") { _, _ -> showExternalManageFavoriteStrategiesDialog() }
+            .setNegativeButton("TUTUP", null)
+            .create()
+        showExternalOverlayDialog(dialog)
     }
 
     private fun updateExternalOptionalTile(name: String, reading: FactorReading) {
