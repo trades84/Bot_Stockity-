@@ -144,6 +144,16 @@ class InternalOverlayService : Service() {
         factorSelectionPrefs.edit().putString("favorite_strategies", array.toString()).apply()
     }
 
+    private fun showInternalOverlayDialog(dialog: AlertDialog, width: Int? = null, height: Int? = null) {
+        // Set overlay type before show; otherwise AlertDialog may attach with a null Activity token.
+        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        if (width != null || height != null) dialog.window?.setLayout(width ?: -2, height ?: -2)
+        try { dialog.show() } catch (error: WindowManager.BadTokenException) {
+            Log.e("BotStockityDialog", "Gagal menampilkan dialog overlay", error)
+            android.widget.Toast.makeText(this, "Dialog tidak dapat dibuka. Coba lagi.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showFavoriteStrategiesDialog() {
         val favorites = favoriteFactorStrategies()
         val labels = favorites.mapIndexed { index, item ->
@@ -159,7 +169,7 @@ class InternalOverlayService : Service() {
             }
             .setPositiveButton("KELOLA") { _, _ -> showManageFavoriteStrategiesDialog() }
             .setNegativeButton("TUTUP", null)
-            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+            .create().also { showInternalOverlayDialog(it) }
     }
 
     private fun showManageFavoriteStrategiesDialog() {
@@ -207,11 +217,11 @@ class InternalOverlayService : Service() {
                             }
                         }
                         .setNegativeButton("BATAL", null)
-                        .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+                        .create().also { showInternalOverlayDialog(it) }
                 }
             }
             .setNegativeButton("SELESAI", null)
-            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+            .create().also { showInternalOverlayDialog(it) }
     }
 
     private fun showFavoriteStrategyNameDialog(initial: String, onSave: (String) -> Unit) {
@@ -231,7 +241,7 @@ class InternalOverlayService : Service() {
                     android.widget.Toast.makeText(this, "Nama strategi tidak boleh kosong.", android.widget.Toast.LENGTH_SHORT).show()
                 } else onSave(name.take(28))
             }
-            .show().also { it.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) }
+            .create().also { showInternalOverlayDialog(it) }
     }
 
     private fun showFavoriteStrategyFactorDialog(initial: List<String>, onSave: (List<String>) -> Unit) {
@@ -258,10 +268,6 @@ class InternalOverlayService : Service() {
             .setPositiveButton("SIMPAN", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                dialog.dismiss()
-                showFavoriteStrategiesDialog()
-            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (selected.size !in 4..6) {
                     android.widget.Toast.makeText(this, "Pilih 4 sampai 6 faktor.", android.widget.Toast.LENGTH_SHORT).show()
@@ -271,8 +277,7 @@ class InternalOverlayService : Service() {
                 dialog.dismiss()
             }
         }
-        dialog.show()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        showInternalOverlayDialog(dialog)
     }
 
     private fun minimumSignalDifferencePoints(): Int = signalScorePrefs.getInt("minimum_difference_points", Stage6Engine.DEFAULT_SCORE_DIFFERENCE_POINTS).coerceIn(1, 50)
@@ -2417,9 +2422,7 @@ class InternalOverlayService : Service() {
                 render()
             }
         }
-        dialog.show()
-        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
+        showInternalOverlayDialog(dialog, (resources.displayMetrics.widthPixels * 0.92f).toInt(), -2)
     }
 
     private fun showFactorChecklistDialog(
@@ -2447,8 +2450,7 @@ class InternalOverlayService : Service() {
             .setPositiveButton("SELESAI") { _, _ -> onChanged() }
             .setNegativeButton("BATAL", null)
             .create()
-        picker.show()
-        picker.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        showInternalOverlayDialog(picker)
     }
 
     private fun factorTile(name: String, compact: Boolean, active: Boolean) = LinearLayout(this).apply {
