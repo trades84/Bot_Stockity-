@@ -3535,7 +3535,7 @@ class InternalOverlayService : Service() {
                     LinearLayout.LayoutParams(0, buttonHeight, 1f))
                 pendingCard.addView(outcomeRow)
             }
-            content.addView(pendingCard, 0)
+            content.addView(pendingCard)
         }
 
         val scoreSettingsCard = panel()
