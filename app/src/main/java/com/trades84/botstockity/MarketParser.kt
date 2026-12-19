@@ -24,9 +24,15 @@ object MarketParser {
         val payoutNumber = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
         if (payoutNumber !in 50.0..100.0) return null
 
+        // Tolak label payout pada teks sumber sebelum normalisasi agar tidak
+        // pernah dianggap sebagai nama market, termasuk bila OCR menyisipkan spasi.
+        val rawTokens = rawName.lowercase().split(Regex("[^a-z]+")).filter { it.isNotBlank() }
+        if (rawTokens.any { it in forbiddenLabels }) return null
+
         val name = normalizeName(rawName)
         if (name.length !in 2..60) return null
-        if (name.split(Regex("\\s+")).any { it.lowercase() in forbiddenLabels }) return null
+        val normalizedTokens = name.lowercase().split(Regex("[^a-z]+")).filter { it.isNotBlank() }
+        if (normalizedTokens.any { it in forbiddenLabels }) return null
         if (!name.any { it.isLetter() }) return null
 
         val payout = if (payoutNumber % 1.0 == 0.0) {
@@ -47,9 +53,18 @@ object MarketParser {
         // "L FC Barcelona", "L Pancake Swap", "o CHF/JPY", atau "SSolana".
         // Buang hanya artefak pada posisi paling depan; isi nama market lain
         // dan akhiran (OTC) tidak disentuh.
-        collapsed = collapsed.replace(Regex("(?i)^(?:(?:L|O|0|8|B|E)\\s+|\\+\\s*)+(?=[A-Z])"), "")
+        // Hapus artefak ikon satu per satu, hanya pada awal teks dan hanya
+        // jika masih tersisa nama setelahnya (contoh: "L B Bitcoin", "E NZD/USD").
+        var prefixPass = true
+        while (prefixPass) {
+            val cleaned = collapsed.replace(
+                Regex("(?i)^(?:L|O|0|8|B|E|N|SE|X:?\\.|X:|S)\\s+"),
+                ""
+            )
+            prefixPass = cleaned != collapsed
+            collapsed = cleaned
+        }
         collapsed = collapsed.replace(Regex("(?i)^S(?=Solana\\b)"), "")
-        collapsed = collapsed.replace(Regex("(?i)^o\\s+(?=[A-Z])"), "")
         // Pasangan forex sering mendapat noise dari dua bendera di kiri chip:
         // "N GBPJPY", "Se EUR/GBP", "X:. AUD/CAD", "N + GBP/CHF".
         // Bersihkan awalan hanya jika sesudahnya benar-benar ada pasangan 3+3 huruf.
