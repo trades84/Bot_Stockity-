@@ -41,6 +41,15 @@ class StockityWebViewReader(context: Context) {
     private var lastChartTop = -1f
     private var lastChartRight = -1f
     private var lastChartBottom = -1f
+    private var lastReadWallTime = 0L
+    private var lastDomRawChip = "—"
+    private var lastOcrRawText = "—"
+    private var lastDomCandidates = "0 kandidat"
+    private var lastParserBefore = "—"
+    private var lastParserAfter = "—"
+    private var lastParserReason = "Belum ada hasil parser"
+    private var lastStatusReason = "Halaman belum diperiksa"
+    private var lastPageAlive = false
 
     fun read(webView: WebView) {
         if (readInFlight) return
@@ -66,17 +75,20 @@ class StockityWebViewReader(context: Context) {
                     lastChartBottom = chart.optDouble("bottom", -1.0).toFloat()
                 }
 
-                val market = payload.optString("market", "").trim()
-                val payout = normalizePayout(payload.optString("payout", ""))
-                if (market.isNotBlank() && payout != null) {
-                    publishMarket(
-                        market = market,
-                        payout = payout,
-                        source = "DOM",
-                        preview = preview.ifBlank { "$market $payout" }, rawText = preview, cleanText = "$market $payout"
-                    )
+                lastPageAlive = payload.optBoolean("pageAlive", false)
+                lastDomRawChip = payload.optString("rawChip", "").take(120).ifBlank { "Tidak ditemukan" }
+                lastDomCandidates = payload.optString("candidateSummary", "0 kandidat").take(420)
+                val parsed = MarketParser.parseChip(lastDomRawChip)
+                if (parsed != null) {
+                    publishMarket(parsed.market, parsed.payout, "DOM", lastDomRawChip,
+                        lastDomRawChip, parsed.market + " " + parsed.payout,
+                        lastDomRawChip, parsed.market + " • " + parsed.payout,
+                        "DITERIMA: nama dan payout berasal dari chip DOM yang sama")
                 } else {
-                    startOcrFallback("DOM tidak menemukan pasangan market dan payout valid", preview.ifBlank { bodyText.take(200) })
+                    lastParserBefore = lastDomRawChip
+                    lastParserAfter = "Market tidak terbaca"
+                    lastParserReason = "DITOLAK: nama + payout tidak ditemukan pada elemen chip yang sama"
+                    startOcrFallback("Market tidak terbaca dari DOM", lastDomRawChip)
                 }
             } catch (error: Exception) {
                 readInFlight = false
