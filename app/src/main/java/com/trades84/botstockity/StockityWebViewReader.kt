@@ -391,7 +391,11 @@ class StockityWebViewReader(context: Context) {
                       const text = visible
                         ? String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim()
                         : "";
-                      if (text.length >= 3 && text.length <= 100) candidates.push(text);
+                      if (text.length >= 3 && text.length <= 120) candidates.push({
+                        text: text,
+                        x: Math.round(rect.left), y: Math.round(rect.top),
+                        w: Math.round(rect.width), h: Math.round(rect.height)
+                      });
                       if (text) allText.push(text);
                       if (el.shadowRoot) scan(el.shadowRoot);
                       if (el.tagName === "IFRAME") {
@@ -423,12 +427,16 @@ class StockityWebViewReader(context: Context) {
                 return null;
               }
 
-              candidates.sort(function(a, b) { return a.length - b.length; });
+              candidates.sort(function(a, b) { return a.text.length - b.text.length; });
               let found = null;
+              let rawChip = "";
               for (const candidate of candidates) {
-                found = parsePair(candidate);
-                if (found) break;
+                found = parsePair(candidate.text);
+                if (found) { rawChip = candidate.text; break; }
               }
+              const candidateSummary = candidates.slice(0, 8).map(function(c) {
+                return c.text.slice(0, 48) + " @x" + c.x + ",y" + c.y + " " + c.w + "x" + c.h;
+              }).join(" | ");
 
               const bodyText = allText.join(" ").replace(/\s+/g, " ").trim();
               const iframeCount = document.querySelectorAll("iframe").length;
@@ -465,8 +473,11 @@ class StockityWebViewReader(context: Context) {
               return JSON.stringify({
                 market: found ? found.market : null,
                 payout: found ? found.payout : null,
-                preview: (found ? found.matchedText : bodyText).slice(0, 200),
-                bodyText: bodyText.slice(0, 200),
+                rawChip: rawChip.slice(0, 120),
+                candidateSummary: candidates.length + " kandidat: " + candidateSummary,
+                pageAlive: document.readyState !== "loading" && canvasCount > 0,
+                preview: (found ? found.matchedText : bodyText).slice(0, 120),
+                bodyText: bodyText.slice(0, 120),
                 bodyEmpty: bodyEmpty,
                 iframeCount: iframeCount,
                 canvasCount: canvasCount,
