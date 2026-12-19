@@ -50,6 +50,18 @@ object MarketParser {
         collapsed = collapsed.replace(Regex("(?i)^(?:(?:L|O|0|8|B|E)\\s+|\\+\\s*)+(?=[A-Z])"), "")
         collapsed = collapsed.replace(Regex("(?i)^S(?=Solana\\b)"), "")
         collapsed = collapsed.replace(Regex("(?i)^o\\s+(?=[A-Z])"), "")
+        // Pasangan forex sering mendapat noise dari dua bendera di kiri chip:
+        // "N GBPJPY", "Se EUR/GBP", "X:. AUD/CAD", "N + GBP/CHF".
+        // Bersihkan awalan hanya jika sesudahnya benar-benar ada pasangan 3+3 huruf.
+        collapsed = collapsed.replace(
+            Regex("(?i)^(?:(?:N|SE|X:?\\.|X:|\\+|E|L|O|0|8|B)\\s*)+(?=[A-Z]{3}\\s*/?\\s*[A-Z]{3}(?:\\s|$))"),
+            ""
+        )
+        // Tampilkan pasangan forex enam huruf dengan pemisah standar, sama seperti chip.
+        collapsed = collapsed.replace(
+            Regex("(?i)^([A-Z]{3})\\s*([A-Z]{3})(?=\\s|$)"),
+            "$1/$2"
+        )
         // Perbaiki huruf F yang hilang saat bendera CHF/JPY dikenali OCR.
         collapsed = collapsed.replace(Regex("(?i)^CH\\s*/?\\s*JPY$"), "CHF/JPY")
         val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
