@@ -43,8 +43,16 @@ object MarketParser {
         // dengan nama aset "Crypto IDX". Hilangkan label kategori hanya
         // pada pola duplikat yang terlihat, bukan pada nama market lainnya.
         collapsed = collapsed.replace(Regex("(?i)^P3\\s+Crypto\\s+(?=Crypto\\b)"), "")
-        // Ikon Bitcoin pada chip dapat terbaca sebagai huruf "B" di depan nama.
+        // OCR kadang membaca ikon/koin di kiri chip sebagai satu karakter atau
+        // token pendek sebelum nama market. Buang hanya token noise di depan
+        // nama yang dikenali, bukan karakter di tengah nama market.
+        collapsed = collapsed.replace(Regex("(?i)^(?:[LO0]|8)\\s+(?=(?:Ethereum|Bitcoin|Crypto\\b))"), "")
         collapsed = collapsed.replace(Regex("(?i)^B\\s+(?=Bitcoin\\b)"), "")
+        collapsed = collapsed.replace(Regex("(?i)^L\\s+(?=B\\s+Bitcoin\\b)"), "")
+        // Simbol bendera CHF/JPY kadang terbaca sebagai "o CHJPY".
+        if (Regex("(?i)^o\\s*CH\\s*/?\\s*JPY$").matches(collapsed)) {
+            collapsed = "CHF/JPY"
+        }
         val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
             Regex("(?i)(?:^|\\s)OTC$").containsMatchIn(collapsed)
         val withoutOtc = collapsed
