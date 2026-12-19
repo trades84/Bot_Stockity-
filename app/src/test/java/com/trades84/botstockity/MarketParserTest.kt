@@ -27,7 +27,11 @@ class MarketParserTest {
             "L B Bitcoin (OTC) 80%" to MarketInfo("Bitcoin (OTC)", "80%"),
             "E NZD/USD (OTC) 80%" to MarketInfo("NZD/USD (OTC)", "80%"),
             "+ GBP/CHF (OTC) 80%" to MarketInfo("GBP/CHF (OTC)", "80%"),
-            "E Solana (OTC) 80%" to MarketInfo("Solana (OTC)", "80%")
+            "E Solana (OTC) 80%" to MarketInfo("Solana (OTC)", "80%"),
+            "N GBPJPY (OTC) 80%" to MarketInfo("GBP/JPY (OTC)", "80%"),
+            "Se EUR/GBP (OTC) 80%" to MarketInfo("EUR/GBP (OTC)", "80%"),
+            "X:. AUD/CAD (OTC) 80%" to MarketInfo("AUD/CAD (OTC)", "80%"),
+            "N + GBP/CHF (OTC) 80%" to MarketInfo("GBP/CHF (OTC)", "80%")
         )
         fixtures.forEach { (raw, expected) ->
             assertEquals(raw, expected, MarketParser.parseChip(raw))
