@@ -361,9 +361,9 @@ class StockityWebViewReader(context: Context) {
         const val MARKET_SUCCESS_GRACE_MS = 8000L
         const val OCR_RETRY_INTERVAL_MS = 4000L
         const val CHIP_CROP_LEFT_RATIO = 0.035f
-        const val CHIP_CROP_RIGHT_RATIO = 0.49f
-        // Posisi chip yang terlihat pada tangkapan layar berada di pita ini.
-        // Jangan geser ke area header paling atas: itu justru melewatkan chip.
+        // Chip Ethereum/FX OTC lebih panjang dari chip Aave/Crypto/Bitcoin.
+        // Perlebar hanya sisi kanan; posisi vertikal yang sudah terbukti tetap.
+        const val CHIP_CROP_RIGHT_RATIO = 0.70f
         const val CHIP_CROP_TOP_RATIO = 0.082f
         const val CHIP_CROP_BOTTOM_RATIO = 0.155f
 
