@@ -133,11 +133,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.536-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.537-test.apk
       - name: Verify APK versionName and versionCode
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.536-test.apk"
+          APK="Bot-Stockity-0.1.537-test.apk"
           APKANALYZER="$(find "$ANDROID_HOME" -type f -name apkanalyzer | head -n 1)"
           test -n "$APKANALYZER"
           ACTUAL_NAME="$("$APKANALYZER" manifest version-name "$APK")"
@@ -149,7 +149,7 @@ jobs:
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.536-test.apk"
+          APK="Bot-Stockity-0.1.537-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -184,7 +184,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.536-test-apk
-          path: Bot-Stockity-0.1.536-test.apk
+          name: Bot-Stockity-0.1.537-test-apk
+          path: Bot-Stockity-0.1.537-test.apk
           if-no-files-found: error
           retention-days: 14
