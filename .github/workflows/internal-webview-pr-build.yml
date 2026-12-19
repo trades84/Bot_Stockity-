@@ -153,7 +153,7 @@ jobs:
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.541-test.apk"
+          APK="Bot-Stockity-${{ env.APP_VERSION }}-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -189,6 +189,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Bot-Stockity-${{ env.APP_VERSION }}-test-apk
-          path: Bot-Stockity-0.1.541-test.apk
+          path: Bot-Stockity-${{ env.APP_VERSION }}-test.apk
           if-no-files-found: error
           retention-days: 14
