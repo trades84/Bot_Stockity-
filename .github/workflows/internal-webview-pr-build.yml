@@ -3,7 +3,7 @@ name: Internal WebView PR Test APK
 on:
   workflow_dispatch:
   push:
-    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525 ]
+    branches: [ fix/v0464-from-v01460-timer-only, restore/v0498-as-v0505, feature/v0506-independent-mode-statistics, feature/v0507-active-factor-statistics, feature/v0508-clean-dashboard-header, feature/v0509-performance-navigation, feature/v0510-panel-labels-strategi, feature/v0511-internal-browser-swipe-back, feature/v0514-external-factors-from-v0511, fix/internal-entry-close-winloss-v0524, feature/internal-favorite-strategies-v0525, feature/internal-manual-outcome-v0526 ]
   pull_request:
     branches: [ main ]
     paths:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-      APP_VERSION: "0.1.525"
-      APP_VERSION_CODE: "525"
+      APP_VERSION: "0.1.526"
+      APP_VERSION_CODE: "526"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,11 +55,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.525-test.apk
+          cp app/build/outputs/apk/release/app-release.apk Bot-Stockity-0.1.526-test.apk
       - name: Verify size, package inventory, signature and baseline certificate
         run: |
           set -euo pipefail
-          APK="Bot-Stockity-0.1.525-test.apk"
+          APK="Bot-Stockity-0.1.526-test.apk"
           BASELINE="Bot-Stockity-0.1.460-baseline.apk"
           BASELINE_BYTES=45831819
           MIN_BYTES=$((BASELINE_BYTES * 80 / 100))
@@ -94,7 +94,7 @@ jobs:
       - name: Upload signed test APK
         uses: actions/upload-artifact@v4
         with:
-          name: Bot-Stockity-0.1.525-test-apk
-          path: Bot-Stockity-0.1.525-test.apk
+          name: Bot-Stockity-0.1.526-test-apk
+          path: Bot-Stockity-0.1.526-test.apk
           if-no-files-found: error
           retention-days: 14
