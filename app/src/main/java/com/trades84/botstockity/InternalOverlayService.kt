@@ -73,6 +73,15 @@ class InternalOverlayService : Service() {
     private var readerRawText = "—"
     private var readerCleanText = "—"
     private var readerDomDiagnosis = "DOM belum diperiksa"
+    private var readerReadAtWall = 0L
+    private var readerDomRaw = "—"
+    private var readerOcrRaw = "—"
+    private var readerCandidates = "0 kandidat"
+    private var readerParserBefore = "—"
+    private var readerParserAfter = "—"
+    private var readerParserReason = "Belum ada hasil parser"
+    private var readerStatusReason = "Halaman belum diperiksa"
+    private var readerPageAlive = false
     private var readerConsecutiveFailures = 0
     private var chartLeftRatio = -1f
     private var chartTopRatio = -1f
@@ -387,13 +396,22 @@ class InternalOverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 InternalMarketActions.ACTION_MARKET -> {
-                    val nextMarket = intent.getStringExtra("market") ?: "Belum terbaca"
+                    val nextMarket = intent.getStringExtra("market") ?: "UNKNOWN"
                     val nextPayout = intent.getStringExtra("payout") ?: "--"
                     readerSource = intent.getStringExtra("reader_source") ?: "DOM"
                     readerPreview = intent.getStringExtra("reader_preview").orEmpty().take(200)
                     readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
                     readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100).ifBlank { nextMarket + " " + nextPayout }
                     readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerReadAtWall = intent.getLongExtra("reader_read_at_wall", readerReadAtWall)
+                    readerDomRaw = intent.getStringExtra("reader_dom_raw") ?: readerDomRaw
+                    readerOcrRaw = intent.getStringExtra("reader_ocr_raw") ?: readerOcrRaw
+                    readerCandidates = intent.getStringExtra("reader_candidates") ?: readerCandidates
+                    readerParserBefore = intent.getStringExtra("reader_parser_before") ?: readerParserBefore
+                    readerParserAfter = intent.getStringExtra("reader_parser_after") ?: readerParserAfter
+                    readerParserReason = intent.getStringExtra("reader_parser_reason") ?: readerParserReason
+                    readerStatusReason = intent.getStringExtra("reader_status_reason") ?: readerStatusReason
+                    readerPageAlive = intent.getBooleanExtra("reader_page_alive", true)
                     readerConsecutiveFailures = intent.getIntExtra("reader_failures", 0)
                     chartLeftRatio = intent.getFloatExtra("chart_left_ratio", chartLeftRatio)
                     chartTopRatio = intent.getFloatExtra("chart_top_ratio", chartTopRatio)
@@ -429,12 +447,23 @@ class InternalOverlayService : Service() {
                     readerRawText = intent.getStringExtra("reader_raw").orEmpty().take(100).ifBlank { readerPreview.take(100) }
                     readerCleanText = intent.getStringExtra("reader_clean").orEmpty().take(100)
                     readerDomDiagnosis = intent.getStringExtra("reader_dom_diagnosis") ?: readerDomDiagnosis
+                    readerReadAtWall = intent.getLongExtra("reader_read_at_wall", readerReadAtWall)
+                    readerDomRaw = intent.getStringExtra("reader_dom_raw") ?: readerDomRaw
+                    readerOcrRaw = intent.getStringExtra("reader_ocr_raw") ?: readerOcrRaw
+                    readerCandidates = intent.getStringExtra("reader_candidates") ?: readerCandidates
+                    readerParserBefore = intent.getStringExtra("reader_parser_before") ?: readerParserBefore
+                    readerParserAfter = intent.getStringExtra("reader_parser_after") ?: readerParserAfter
+                    readerParserReason = intent.getStringExtra("reader_parser_reason") ?: readerParserReason
+                    readerStatusReason = intent.getStringExtra("reader_status_reason") ?: readerStatusReason
+                    readerPageAlive = intent.getBooleanExtra("reader_page_alive", false)
                     readerConsecutiveFailures = intent.getIntExtra("reader_failures", readerConsecutiveFailures)
+                    // Jangan pernah mempertahankan nama/payout lama ketika chip aktif gagal dibaca.
+                    market = "Market tidak terbaca"
+                    payout = "--"
+                    marketActive = false
+                    lastMarketReadAt = 0L
+                    status = if (readerPageAlive) "Market tidak terbaca" else "Stockity tidak aktif"
                     refreshReaderDiagnostic()
-                    // Gagal hanya memperbarui diagnostik. Data market terakhir tetap dipakai
-                    // sampai umur melewati batas segar atau tiga percobaan gagal beruntun.
-                    marketActive = hasFreshMarketRead()
-                    if (!marketActive && readerConsecutiveFailures >= 3) status = nextStatus
                     if (expanded) refreshExpandedPanel() else refreshCompactBar()
                 }
             }
@@ -1741,10 +1770,13 @@ class InternalOverlayService : Service() {
 
     private fun marketStatusLabel(): String = when {
         hasFreshMarketRead() -> "Market terbaca"
-        lastMarketReadAt > 0L -> "Data usang"
-        market.contains("Stockity tidak aktif", true) -> "Stockity tidak aktif"
+        !readerPageAlive && status == "Stockity tidak aktif" -> "Stockity tidak aktif"
+        status == "Market tidak terbaca" -> "Market tidak terbaca"
         else -> "Menunggu pembacaan"
     }
+
+    private fun csvMarketName(): String =
+        if (!marketActive || market == "Market tidak terbaca" || market == "Belum terbaca") "UNKNOWN" else market
 
     private fun updateMarketFreshness() {
         val fresh = hasFreshMarketRead()
@@ -3356,7 +3388,7 @@ class InternalOverlayService : Service() {
     private fun recordSignalScan(strengths: List<Double>, result: Stage6Result) {
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "tidak diketahui"
         appendSignalCsv(listOf(
-            "SCAN", lastScanId, scanStartedAtIso, version, market, payout,
+            "SCAN", lastScanId, scanStartedAtIso, version, csvMarketName(), payout,
             *strengths.map { it.toString() }.toTypedArray(),
             result.score.toString(), result.signal, result.waitReason, scanBuyTime, scanExpiryTime,
             lastScanPrice?.toString() ?: "", lastScanPriceReason, "", "", "", payoutReference(), payout
