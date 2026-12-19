@@ -5,60 +5,56 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MarketParserTest {
-    @Test fun firstVisibleForexMarketWinsOverStaleCryptoText() {
-        val parsed = MarketParser.parse(listOf(
-            "EUR/USD 80%",
-            "Crypto IDX 83%"
-        ))
-        assertEquals("EUR/USD", parsed?.market)
-        assertEquals("80%", parsed?.payout)
+    @Test fun parsesRequiredMarketChipFixturesExactly() {
+        val fixtures = listOf(
+            "Crypto IDX 82%" to MarketInfo("Crypto IDX", "82%"),
+            "Bitcoin (OTC) 80%" to MarketInfo("Bitcoin (OTC)", "80%"),
+            "Ethereum (OTC) 80%" to MarketInfo("Ethereum (OTC)", "80%"),
+            "GBP/CHF (OTC) 80%" to MarketInfo("GBP/CHF (OTC)", "80%"),
+            "EUR/CHF 80%" to MarketInfo("EUR/CHF", "80%")
+        )
+        fixtures.forEach { (raw, expected) ->
+            assertEquals(raw, expected, MarketParser.parseChip(raw))
+        }
     }
 
-    @Test fun firstVisibleCryptoMarketWinsOverStaleForexText() {
-        val parsed = MarketParser.parse(listOf(
-            "Crypto IDX 83%",
-            "EUR/USD (OTC) 80%"
-        ))
-        assertEquals("Crypto IDX", parsed?.market)
-        assertEquals("83%", parsed?.payout)
+    @Test fun parsesOneChipSplitAcrossMultipleLines() {
+        assertEquals(
+            MarketInfo("GBP/CHF (OTC)", "80%"),
+            MarketParser.parseChip("GBP/CHF\n(OTC)\n80%")
+        )
     }
 
-    @Test fun marketAndPayoutCanBeOnAdjacentLines() {
-        val parsed = MarketParser.parse(listOf("EUR/USD", "80%", "Crypto IDX", "83%"))
-        assertEquals("EUR/USD", parsed?.market)
-        assertEquals("80%", parsed?.payout)
+    @Test fun collapsesRepeatedWhitespaceWithoutChangingMarketName() {
+        assertEquals(
+            MarketInfo("GBP/CHF (OTC)", "80%"),
+            MarketParser.parseChip("  GBP/CHF   ( OTC )    80 % ")
+        )
     }
 
-    @Test fun payoutIsNotBorrowedFromPreviousMarket() {
-        val parsed = MarketParser.parse(listOf("80%", "Crypto IDX"))
-        assertNull(parsed)
+    @Test fun rejectsMissingPayoutInsteadOfBorrowingAnotherValue() {
+        assertNull(MarketParser.parseChip("Ethereum (OTC)"))
+        assertNull(MarketParser.parseChip("Ethereum (OTC)\nPayout 80%"))
+        assertNull(MarketParser.parseChip("GBP/CHF (OTC)"))
     }
 
-    @Test fun currentForexOtcMarketIsRecognized() {
-        val parsed = MarketParser.parse(listOf("GBP/JPY (OTC) 81%"))
-        assertEquals("GBP/JPY (OTC)", parsed?.market)
-        assertEquals("81%", parsed?.payout)
+    @Test fun rejectsPayoutOnlyOrUnrelatedPayoutLabel() {
+        assertNull(MarketParser.parseChip("80%"))
+        assertNull(MarketParser.parseChip("Payout 80%"))
+        assertNull(MarketParser.parseChip("Ethereum Payout 80%"))
     }
 
-    @Test fun differentIdxMarketIsRecognizedWithoutCryptoPriority() {
-        val parsed = MarketParser.parse(listOf("Volatility IDX 86%"))
-        assertEquals("Volatility IDX", parsed?.market)
-        assertEquals("86%", parsed?.payout)
-    }
-    @Test fun bitcoinOtcIsRecognized() {
-        val parsed = MarketParser.parse(listOf("Bitcoin (OTC) 87%"))
-        assertEquals("Bitcoin (OTC)", parsed?.market)
-        assertEquals("87%", parsed?.payout)
+    @Test fun acceptsUnlistedStructuredMarketName() {
+        assertEquals(
+            MarketInfo("Silver Spot 2026", "84%"),
+            MarketParser.parseChip("Silver Spot 2026 84%")
+        )
     }
 
-    @Test fun ethereumOtcIsRecognized() {
-        val parsed = MarketParser.parse(listOf("Ethereum OTC 85%"))
-        assertEquals("Ethereum OTC", parsed?.market)
-        assertEquals("85%", parsed?.payout)
-    }
-
-    @Test fun unrelatedPayoutLabelIsNotBorrowed() {
-        val parsed = MarketParser.parse(listOf("Ethereum", "Payout 85%"))
-        assertNull(parsed)
+    @Test fun normalizesOtcSpacingAndCase() {
+        assertEquals(
+            MarketInfo("Ethereum (OTC)", "80%"),
+            MarketParser.parseChip("Ethereum ( otc ) 80%")
+        )
     }
 }
