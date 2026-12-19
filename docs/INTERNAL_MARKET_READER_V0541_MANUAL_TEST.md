@@ -34,6 +34,9 @@ Memastikan nama market dan payout di panel selalu berasal dari chip market aktif
 - Jika chip tidak terbaca sementara halaman/chart hidup, status harus Market tidak terbaca, bukan Stockity tidak aktif.
 - Jika halaman memang tidak hidup, status boleh Stockity tidak aktif.
 
+## Pemeriksaan penolakan payout berlabel
+- [ ] Jika OCR menampilkan teks seperti `Ethereum (OTC) Payout 80%`, parser harus menolak kandidat tersebut; angka dari label payout terpisah tidak boleh dipasangkan ke nama market.
+
 ## Kriteria lulus
 Semua lima market harus terbaca persis dan seluruh pergantian market harus membersihkan data lama. Saat chip tidak terbaca, CSV harus menyimpan market UNKNOWN, bukan nama sebelumnya. Formula, bobot, deteksi candle, dan keputusan BUY/SELL/WAIT harus tetap sama.
 
