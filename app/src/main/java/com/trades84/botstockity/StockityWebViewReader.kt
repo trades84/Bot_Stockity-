@@ -36,7 +36,6 @@ class StockityWebViewReader(context: Context) {
     private var consecutiveFailures = 0
     private var lastSuccessfulSource = "menunggu"
     private var lastSuccessfulAt = 0L
-    private var lastKnownMarket = ""
     private var lastDomDiagnosis = "DOM belum diperiksa"
     private var lastChartLeft = -1f
     private var lastChartTop = -1f
@@ -129,7 +128,7 @@ class StockityWebViewReader(context: Context) {
                     .addOnSuccessListener { result ->
                         val ocrText = result.text
                         val cleaned = cleanOcrText(ocrText)
-                        val pair = parsePair(cleaned, lastKnownMarket)
+                        val pair = parsePair(cleaned)
                         if (pair != null) {
                             publishMarket(
                                 market = pair.first,
@@ -176,7 +175,6 @@ class StockityWebViewReader(context: Context) {
         consecutiveFailures = 0
         lastSuccessfulSource = source
         lastSuccessfulAt = now
-        lastKnownMarket = market
         val summary = "$source • $market • $payout • ${preview.take(200)}"
         if (summary != lastLoggedSummary) {
             Log.i("StockityWebViewReader", summary)
@@ -247,7 +245,7 @@ class StockityWebViewReader(context: Context) {
             .replace(Regex("\\s+"), " ")
             .trim()
 
-    private fun parsePair(rawText: String, previousMarket: String = ""): Pair<String, String>? {
+    private fun parsePair(rawText: String): Pair<String, String>? {
         val normalized = cleanOcrText(rawText)
         val known = Regex("(?i)\\b(Crypto\\s*IDX|[A-Z]{3}\\s*/\\s*[A-Z]{3}(?:\\s*\\(OTC\\))?)\\s*(\\d{2,3})\\s*%")
         for (match in known.findAll(normalized)) {
@@ -261,9 +259,6 @@ class StockityWebViewReader(context: Context) {
             val payout = normalizePayout(match.groupValues[2]) ?: continue
             if (name.length >= 3 && name.lowercase() !in setOf("payout", "account", "demo", "market", "asset")) return name to payout
         }
-        val payoutOnly = Regex("\\b(\\d{2,3})\\s*%").find(normalized)
-        val fallbackPayout = payoutOnly?.groupValues?.get(1)?.let(::normalizePayout)
-        if (previousMarket.isNotBlank() && fallbackPayout != null) return previousMarket to fallbackPayout
         return null
     }
 
