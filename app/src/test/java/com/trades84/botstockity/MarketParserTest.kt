@@ -24,7 +24,10 @@ class MarketParserTest {
             "L Pancake Swap (... 80%" to MarketInfo("Pancake Swap (...", "80%"),
             "SSolana (OTC) 80%" to MarketInfo("Solana (OTC)", "80%"),
             "o CHF/JPY (OTC) 80%" to MarketInfo("CHF/JPY (OTC)", "80%"),
-            "L B Bitcoin (OTC) 80%" to MarketInfo("Bitcoin (OTC)", "80%")
+            "L B Bitcoin (OTC) 80%" to MarketInfo("Bitcoin (OTC)", "80%"),
+            "E NZD/USD (OTC) 80%" to MarketInfo("NZD/USD (OTC)", "80%"),
+            "+ GBP/CHF (OTC) 80%" to MarketInfo("GBP/CHF (OTC)", "80%"),
+            "E Solana (OTC) 80%" to MarketInfo("Solana (OTC)", "80%")
         )
         fixtures.forEach { (raw, expected) ->
             assertEquals(raw, expected, MarketParser.parseChip(raw))
