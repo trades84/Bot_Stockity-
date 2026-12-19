@@ -418,6 +418,7 @@ class StockityWebViewReader(context: Context) {
                 found = parsePair(candidate.text);
                 if (found) { rawChip = candidate.text; break; }
               }
+              if (!rawChip && candidates.length) rawChip = candidates[0].text;
               const candidateSummary = candidates.slice(0, 8).map(function(c) {
                 return c.text.slice(0, 48) + " @x" + c.x + ",y" + c.y + " " + c.w + "x" + c.h;
               }).join(" | ");
