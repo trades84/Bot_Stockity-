@@ -461,7 +461,7 @@ class StockityWebViewReader(context: Context) {
                 payout: found ? found.payout : null,
                 rawChip: rawChip.slice(0, 120),
                 candidateSummary: candidates.length + " kandidat: " + candidateSummary,
-                pageAlive: document.readyState !== "loading" && /stockity/i.test(location.hostname) && (canvasCount > 0 || bodyText.length > 80),
+                pageAlive: document.readyState === "complete" && /stockity/i.test(location.hostname),
                 preview: (found ? found.matchedText : bodyText).slice(0, 120),
                 bodyText: bodyText.slice(0, 120),
                 bodyEmpty: bodyEmpty,
