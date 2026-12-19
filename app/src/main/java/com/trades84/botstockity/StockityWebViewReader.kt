@@ -80,7 +80,7 @@ class StockityWebViewReader(context: Context) {
                     lastChartBottom = chart.optDouble("bottom", -1.0).toFloat()
                 }
 
-                lastPageAlive = payload.optBoolean("pageAlive", false)
+                lastPageAlive = lastPageAlive || payload.optBoolean("pageAlive", false)
                 lastDomRawChip = payload.optString("rawChip", "").take(120).ifBlank { "Tidak ditemukan" }
                 lastDomCandidates = payload.optString("candidateSummary", "0 kandidat").take(420)
                 val parsed = MarketParser.parseChip(lastDomRawChip)
