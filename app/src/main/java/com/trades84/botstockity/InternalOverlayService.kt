@@ -3562,8 +3562,15 @@ class InternalOverlayService : Service() {
                 fun outcomeButton(label: String, outcome: String, color: Int, stroke: Int) =
                     Button(this@InternalOverlayService).apply {
                         text = label
-                        textSize = 11f
+                        textSize = 12f
                         isAllCaps = false
+                        minHeight = 0
+                        minimumHeight = 0
+                        minWidth = 0
+                        minimumWidth = 0
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setPadding(dp(2), 0, dp(2), 0)
                         setTextColor(Color.WHITE)
                         background = GradientDrawable().apply {
                             setColor(color)
@@ -3576,12 +3583,14 @@ class InternalOverlayService : Service() {
                             showSignalDialog()
                         }
                     }
+                val buttonHeight = dp(60)
+                outcomeRow.gravity = Gravity.CENTER_VERTICAL
                 outcomeRow.addView(outcomeButton("WIN", "MENANG", Color.rgb(19, 145, 65), Color.rgb(89, 220, 133)),
-                    LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
                 outcomeRow.addView(outcomeButton("LOSS", "KALAH", Color.rgb(174, 39, 43), Color.rgb(245, 111, 116)),
-                    LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(5) })
-                outcomeRow.addView(outcomeButton("BATAL / DRAW", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
-                    LinearLayout.LayoutParams(0, dp(64), 1f))
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
+                outcomeRow.addView(outcomeButton("BATAL", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f))
                 pendingCard.addView(outcomeRow)
             }
             content.addView(pendingCard)
