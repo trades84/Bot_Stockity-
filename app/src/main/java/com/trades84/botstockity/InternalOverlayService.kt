@@ -3273,7 +3273,23 @@ class InternalOverlayService : Service() {
                 if (existing.isNotEmpty() && existing.first() != signalCsvHeaderV2) {
                     val oldHeader = existing.first()
                     val migrated = existing.drop(1).map { row ->
-                        val mapped = oldHeader.mapIndexed { index, key -> key to row.getOrNull(index).orEmpty() }.toMap()
+                        val mapped = oldHeader.mapIndexed { index, key -> key to row.getOrNull(index).orEmpty() }.toMutableMap()
+                        // CSV lama INTERNAL: SCAN gagal/OUTCOME pernah kehilangan dua kolom payout,
+                        // sehingga kolom umur candle dan seterusnya bergeser dua posisi ke kiri.
+                        if (oldHeader == signalCsvLegacyHeader && row.size == 32) {
+                            mapped["payoutReference"] = ""
+                            mapped["payoutLatest"] = ""
+                            mapped["candleAgePhoneSeconds"] = row.getOrNull(22).orEmpty()
+                            mapped["stockityTimerAgeComparisonSeconds"] = row.getOrNull(23).orEmpty()
+                            mapped["candleAgeDifferenceSeconds"] = row.getOrNull(24).orEmpty()
+                            mapped["candleAgeTimeframe"] = row.getOrNull(25).orEmpty()
+                            mapped["phoneClockAtScan"] = row.getOrNull(26).orEmpty()
+                            mapped["rsi14"] = row.getOrNull(27).orEmpty()
+                            mapped["macd12269"] = row.getOrNull(28).orEmpty()
+                            mapped["stochastic1433"] = row.getOrNull(29).orEmpty()
+                            mapped["adx14"] = row.getOrNull(30).orEmpty()
+                            mapped["activeFactors"] = row.getOrNull(31).orEmpty()
+                        }
                         val converted = signalCsvHeaderV2.map { key ->
                             when (key) {
                                 "schemaVersion" -> if (oldHeader.contains("schemaVersion")) mapped[key].orEmpty() else "1"
