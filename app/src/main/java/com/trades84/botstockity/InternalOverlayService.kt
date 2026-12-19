@@ -3153,40 +3153,156 @@ class InternalOverlayService : Service() {
 
     private fun signalLogFile() = File(filesDir, "internal_stockity_signal_log.csv")
 
+    // CSV INTERNAL memakai skema kanonis yang sama persis dengan EKSTERNAL v2.
+    private val signalCsvLegacyHeader = listOf(
+        "eventType", "scanId", "time", "apkVersion", "market", "payout",
+        "trend", "priceAction", "supportResistance", "momentum", "candlestick", "bollingerEma",
+        "score", "signal", "waitReason", "buyTime", "expiryTime", "entryPrice", "entryPriceReason",
+        "outcome", "outcomeMode", "expiryPrice", "payoutReference", "payoutLatest",
+        "candleAgePhoneSeconds", "stockityTimerAgeComparisonSeconds", "candleAgeDifferenceSeconds",
+        "candleAgeTimeframe", "phoneClockAtScan", "rsi14", "macd12269", "stochastic1433", "adx14", "activeFactors"
+    )
+    private val signalCsvHeaderV2 = listOf(
+        "schemaVersion", "eventType", "scanId", "time", "apkVersion", "market", "payout",
+        "strategyName", "configId", "activeFactors", "marketRegime", "marketFilterEnabled",
+        "marketFilterStatus", "marketFilterReason", "minimumDifferencePoints", "sidewaysFilterEnabled",
+        "minimumBuyTimeEnabled", "minimumBuyTimeSeconds", "timeframe", "trend", "priceAction", "supportResistance", "momentum", "candlestick", "bollingerEma",
+        "rsi14", "macd12269", "stochastic1433", "adx14", "factorReadingsJson",
+        "score", "signal", "waitReason", "buyTime", "expiryTime", "entryPrice", "entryPriceReason",
+        "payoutReference", "payoutLatest", "outcome", "outcomeMode", "expiryPrice",
+        "candleAgePhoneSeconds", "stockityTimerAgeComparisonSeconds", "candleAgeDifferenceSeconds",
+        "candleAgeTimeframe", "phoneClockAtScan"
+    )
+
+    private fun parseSignalCsvRows(source: String): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        var row = mutableListOf<String>()
+        val field = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < source.length) {
+            val ch = source[i]
+            when {
+                ch == '"' && quoted && i + 1 < source.length && source[i + 1] == '"' -> { field.append('"'); i++ }
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> { row.add(field.toString()); field.setLength(0) }
+                (ch == '\n' || ch == '\r') && !quoted -> {
+                    if (ch == '\r' && i + 1 < source.length && source[i + 1] == '\n') i++
+                    row.add(field.toString()); field.setLength(0)
+                    if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+                    row.clear()
+                }
+                else -> field.append(ch)
+            }
+            i++
+        }
+        if (field.isNotEmpty() || row.isNotEmpty()) {
+            row.add(field.toString())
+            if (row.any { it.isNotEmpty() }) rows.add(row.toList())
+        }
+        return rows
+    }
+
+    private fun internalStrategyName(active: List<String>): String =
+        favoriteFactorStrategies().firstOrNull { it.factors == active }?.name ?: "Custom"
+
+    private fun internalFactorReadingsJson(): String {
+        val root = JSONObject()
+        lastStage5CReadings.forEach { (name, reading) ->
+            root.put(name, JSONObject().apply {
+                put("strength", reading.strength); put("buy", reading.buy); put("sell", reading.sell)
+                put("weight", reading.weight); put("detail", reading.detail)
+                put("diagnostics", JSONObject(reading.diagnostics))
+            })
+        }
+        lastOptionalFactorReadings.forEach { (name, reading) ->
+            root.put(name, JSONObject().apply {
+                put("strength", reading.strength); put("buy", reading.buy); put("sell", reading.sell)
+                put("weight", reading.weight); put("detail", reading.detail)
+            })
+        }
+        return root.toString()
+    }
+
+    private fun canonicalSignalCsvRow(values: List<String>): List<String> {
+        val legacy = signalCsvLegacyHeader.mapIndexed { index, key -> key to values.getOrNull(index).orEmpty() }.toMap()
+        val active = selectedFactorNames()
+        val timeframe = if (lastScanCandlePeriodSeconds == 300) "M5" else "M1"
+        val filterReason = lastAnalysis?.filterReason.orEmpty()
+        val minimumBuyTimeEnabled = isMinimumBuyTimeEnabled()
+        val minimumBuyTimeSeconds = minimumBuyTimeSeconds()
+        val configSnapshot = listOf(active.joinToString("|"), minimumSignalDifferencePoints().toString(),
+            isSidewaysFilterEnabled().toString(), minimumBuyTimeEnabled.toString(), minimumBuyTimeSeconds.toString(),
+            timeframe).joinToString(";")
+        val extras = mapOf(
+            "schemaVersion" to "2",
+            "strategyName" to if (legacy["eventType"] == "OUTCOME") "" else internalStrategyName(active),
+            "configId" to "cfg-" + Integer.toHexString(configSnapshot.hashCode()),
+            "activeFactors" to active.joinToString("|"),
+            "marketRegime" to marketRegimeLabel().removePrefix("KONDISI: ").trim(),
+            "marketFilterEnabled" to isSidewaysFilterEnabled().toString(),
+            "marketFilterStatus" to filterReason,
+            "marketFilterReason" to filterReason,
+            "minimumDifferencePoints" to minimumSignalDifferencePoints().toString(),
+            "sidewaysFilterEnabled" to isSidewaysFilterEnabled().toString(),
+            "minimumBuyTimeEnabled" to minimumBuyTimeEnabled.toString(),
+            "minimumBuyTimeSeconds" to minimumBuyTimeSeconds.toString(),
+            "timeframe" to timeframe,
+            "rsi14" to lastOptionalFactorReadings["RSI (14)"]?.strength?.toString().orEmpty(),
+            "macd12269" to lastOptionalFactorReadings["MACD (12,26,9)"]?.strength?.toString().orEmpty(),
+            "stochastic1433" to lastOptionalFactorReadings["Stochastic (14,3,3)"]?.strength?.toString().orEmpty(),
+            "adx14" to lastOptionalFactorReadings["ADX (14)"]?.strength?.toString().orEmpty(),
+            "factorReadingsJson" to if (legacy["eventType"] == "OUTCOME") "" else internalFactorReadingsJson(),
+            "candleAgePhoneSeconds" to (lastTemporaryAgeAtScan?.toString() ?: ""),
+            // INTERNAL memakai jam HP; tidak ada pembacaan timer Stockity untuk dibandingkan.
+            "stockityTimerAgeComparisonSeconds" to "",
+            "candleAgeDifferenceSeconds" to "",
+            "candleAgeTimeframe" to timeframe,
+            "phoneClockAtScan" to (lastPhoneClockAtScanMillis?.let {
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it))
+            } ?: "")
+        )
+        return signalCsvHeaderV2.map { key -> extras[key] ?: legacy[key].orEmpty() }
+    }
+
     private fun appendSignalCsv(values: List<String>) {
         try {
             val file = signalLogFile()
-            val ageCsvColumns = ",candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan"
-            val optionalCsvColumns = ",rsi14,macd12269,stochastic1433,adx14"
-            val activeFactorsCsvColumn = ",activeFactors"
             if (file.exists() && file.length() > 0L) {
-                val existingCsv = file.readText(Charsets.UTF_8)
-                val firstLine = existingCsv.substringBefore("\n")
-                val missingColumns = (if (firstLine.contains("candleAgePhoneSeconds")) "" else ageCsvColumns) +
-                    (if (firstLine.contains("rsi14")) "" else optionalCsvColumns) +
-                    (if (firstLine.contains("activeFactors")) "" else activeFactorsCsvColumn)
-                if (missingColumns.isNotEmpty()) {
-                    val migratedCsv = firstLine + missingColumns + existingCsv.removePrefix(firstLine)
-                    file.writeText(migratedCsv, Charsets.UTF_8)
+                val existing = parseSignalCsvRows(file.readText(Charsets.UTF_8))
+                if (existing.isNotEmpty() && existing.first() != signalCsvHeaderV2) {
+                    val oldHeader = existing.first()
+                    val migrated = existing.drop(1).map { row ->
+                        val mapped = oldHeader.mapIndexed { index, key -> key to row.getOrNull(index).orEmpty() }.toMap()
+                        val converted = signalCsvHeaderV2.map { key ->
+                            when (key) {
+                                "schemaVersion" -> if (oldHeader.contains("schemaVersion")) mapped[key].orEmpty() else "1"
+                                else -> mapped[key].orEmpty()
+                            }
+                        }
+                        Stage6Engine.csvRow(converted)
+                    }
+                    file.writeText(Stage6Engine.csvRow(signalCsvHeaderV2) + "\n" +
+                        if (migrated.isEmpty()) "" else migrated.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
                 }
             }
             if (!file.exists() || file.length() == 0L) {
-                openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
-                    it.appendLine("eventType,scanId,time,apkVersion,market,payout,trend,priceAction,supportResistance,momentum,candlestick,bollingerEma,score,signal,waitReason,buyTime,expiryTime,entryPrice,entryPriceReason,outcome,outcomeMode,expiryPrice,payoutReference,payoutLatest,candleAgePhoneSeconds,stockityTimerAgeComparisonSeconds,candleAgeDifferenceSeconds,candleAgeTimeframe,phoneClockAtScan,rsi14,macd12269,stochastic1433,adx14,activeFactors")
-                }
+                file.writeText(Stage6Engine.csvRow(signalCsvHeaderV2) + "\n", Charsets.UTF_8)
             }
-            openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use { out ->
-                val period = lastScanCandlePeriodSeconds
-                val phoneAge = lastTemporaryAgeAtScan?.toString() ?: ""
-                val stockityAge = "" // Kolom lama dipertahankan untuk kompatibilitas CSV; tidak ada timer Stockity.
-                val ageDifference = ""
-                val clockAtScan = lastPhoneClockAtScanMillis?.let { SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it)) } ?: ""
-                val optionalValues = if (values.firstOrNull() == "SCAN") listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)").map { lastOptionalFactorReadings[it]?.strength?.toString().orEmpty() } else listOf("", "", "", "")
-                // Catat pilihan faktor yang benar-benar aktif pada saat SCAN agar statistik historis
-                // tidak menganggap semua pembacaan opsional sebagai faktor yang dipakai.
-                val activeFactors = if (values.firstOrNull() == "SCAN") selectedFactorNames().joinToString("|") else ""
-                val enrichedValues = values + listOf(phoneAge, stockityAge, ageDifference, if (period == 300) "M5" else "M1", clockAtScan) + optionalValues + activeFactors
-                out.appendLine(Stage6Engine.csvRow(enrichedValues))
+            val period = lastScanCandlePeriodSeconds
+            val phoneAge = lastTemporaryAgeAtScan?.toString() ?: ""
+            val clockAtScan = lastPhoneClockAtScanMillis?.let {
+                SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date(it))
+            } ?: ""
+            val optionalValues = if (values.firstOrNull() == "SCAN") {
+                listOf("RSI (14)", "MACD (12,26,9)", "Stochastic (14,3,3)", "ADX (14)")
+                    .map { lastOptionalFactorReadings[it]?.strength?.toString().orEmpty() }
+            } else listOf("", "", "", "")
+            val activeFactors = if (values.firstOrNull() == "SCAN") selectedFactorNames().joinToString("|") else ""
+            val legacyValues = values + listOf(phoneAge, "", "", if (period == 300) "M5" else "M1", clockAtScan) +
+                optionalValues + activeFactors
+            openFileOutput(file.name, MODE_APPEND).bufferedWriter(Charsets.UTF_8).use {
+                it.appendLine(Stage6Engine.csvRow(canonicalSignalCsvRow(legacyValues)))
             }
         } catch (e: Exception) {
             Log.e("BotStockitySignalLog", "Gagal menulis CSV sinyal", e)
@@ -3205,7 +3321,7 @@ class InternalOverlayService : Service() {
         appendSignalCsv(listOf(
             "SCAN", lastScanId, scanStartedAtIso, version, logMarket, logPayout,
             "", "", "", "", "", "", "", "WAIT", waitReason, scanBuyTime, scanExpiryTime,
-            "", lastScanPriceReason, "", "", ""
+            "", lastScanPriceReason, "", "", "", payoutReference(logMarket), logPayout
         ))
         val prefs = getSharedPreferences("internal_panel_stockity_signal_stats", MODE_PRIVATE)
         val markets = prefs.getStringSet("markets", emptySet())?.toMutableSet() ?: mutableSetOf()
@@ -3377,7 +3493,8 @@ class InternalOverlayService : Service() {
         appendSignalCsv(listOf(
             "OUTCOME", pendingScanId, time, version, pendingMarket, pendingPayout,
             "", "", "", "", "", "", "", pendingSignal ?: "", "", "", "",
-            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: ""
+            pendingEntryPrice?.toString() ?: "", "", outcome, mode, expiryPrice?.toString() ?: "",
+            payoutReference(pendingMarket), pendingPayout
         ))
         val prefs = getSharedPreferences("internal_panel_stockity_signal_stats", MODE_PRIVATE)
         val key = when (outcome) { "MENANG" -> "win"; "KALAH" -> "loss"; else -> "cancel" }
