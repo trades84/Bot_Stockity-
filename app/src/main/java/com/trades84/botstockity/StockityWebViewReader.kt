@@ -56,10 +56,7 @@ class StockityWebViewReader(context: Context) {
         // Status halaman ditentukan dari WebView yang benar-benar memuat Stockity,
         // bukan dari keberhasilan parser chip market.
         val currentUrl = webView.url.orEmpty()
-        // URL Stockity yang sedang dimuat sudah cukup membuktikan host aktif.
-        // Jangan jadikan progress >= 80 syarat, karena pergantian market/chart
-        // dapat menurunkan progress sementara walau halaman tetap terbuka.
-        lastPageAlive = currentUrl.contains("stockity", ignoreCase = true)
+        lastPageAlive = webView.progress >= 80 && currentUrl.contains("stockity", ignoreCase = true)
         if (lastPageAlive) lastStatusReason = "WebView Stockity selesai/nyaris selesai dimuat"
         readInFlight = true
         webView.evaluateJavascript(DOM_READER_SCRIPT) { value ->
@@ -363,12 +360,11 @@ class StockityWebViewReader(context: Context) {
     private companion object {
         const val MARKET_SUCCESS_GRACE_MS = 8000L
         const val OCR_RETRY_INTERVAL_MS = 4000L
-        const val CHIP_CROP_LEFT_RATIO = 0.015f
-        const val CHIP_CROP_RIGHT_RATIO = 0.70f
-        // Area chip diperlebar agar nama panjang (Ethereum/CHF-JPY OTC)
-        // dan variasi posisi header tetap masuk; parser tetap mensyaratkan payout %.
-        const val CHIP_CROP_TOP_RATIO = 0.045f
-        const val CHIP_CROP_BOTTOM_RATIO = 0.20f
+        const val CHIP_CROP_LEFT_RATIO = 0.035f
+        const val CHIP_CROP_RIGHT_RATIO = 0.49f
+        // Crop hanya pita chip market di bawah header akun; hindari saldo dan timer grafik.
+        const val CHIP_CROP_TOP_RATIO = 0.082f
+        const val CHIP_CROP_BOTTOM_RATIO = 0.155f
 
         val DOM_READER_SCRIPT = """
             (function() {
