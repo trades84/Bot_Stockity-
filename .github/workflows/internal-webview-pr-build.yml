@@ -52,7 +52,7 @@ jobs:
           BASE_SHA: ae8da149842722fee416be94dc5e4a7e7f7d6311
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == "fix/internal-csv-audit-v0538" || "${GITHUB_HEAD_REF:-}" == "fix/internal-csv-audit-v0538" || "$GITHUB_REF_NAME" == "fix/internal-market-reader-v0540" || "${GITHUB_HEAD_REF:-}" == "fix/internal-market-reader-v0540" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "fix/internal-csv-audit-v0538" || "${GITHUB_HEAD_REF:-}" == "fix/internal-csv-audit-v0538" || "$GITHUB_REF_NAME" == "fix/internal-market-reader-v0539" || "${GITHUB_HEAD_REF:-}" == "fix/internal-market-reader-v0539" || "$GITHUB_REF_NAME" == "fix/internal-market-reader-v0540" || "${GITHUB_HEAD_REF:-}" == "fix/internal-market-reader-v0540" ]]; then
             git diff --exit-code 8f06c02c7e9b9823562caffc2a38a10a4f8f9c6d HEAD -- app/src/main/java/com/trades84/botstockity/OverlayService.kt
           else
             git diff --exit-code "$BASE_SHA" HEAD -- app/src/main/java/com/trades84/botstockity/InternalOverlayService.kt
