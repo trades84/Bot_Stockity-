@@ -400,18 +400,15 @@ class StockityWebViewReader(context: Context) {
               scan(document);
 
               function parsePair(raw) {
-                const text = String(raw || "").replace(/\s+/g, " ").trim();
-                const regex = /([A-Za-z][A-Za-z0-9]*(?:[ ._\/-]+[A-Za-z0-9]+){0,5}(?:\s*\(OTC\))?)\s+(\d{1,3}(?:[.,]\d+)?)\s*%/ig;
-                let match;
-                while ((match = regex.exec(text)) !== null) {
-                  const market = match[1].replace(/^(market|asset|instrument)\s*[:\-]?\s*/i, "").trim();
-                  const payout = Number(String(match[2]).replace(",", "."));
-                  const blocked = ["payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset"];
-                  if (market.length >= 3 && market.length <= 60 && !blocked.includes(market.toLowerCase()) && payout >= 50 && payout <= 100) {
-                    return { market: market, payout: String(match[2]).replace(",", ".") + "%", matchedText: text };
-                  }
-                }
-                return null;
+                const text = String(raw || "").replace(/\\s+/g, " ").trim();
+                const match = text.match(/^(.+?)\\s+(\\d{1,3}(?:[.,]\\d+)?)\\s*%$/);
+                if (!match) return null;
+                const market = match[1].replace(/\\s+/g, " ").trim();
+                const payout = Number(String(match[2]).replace(",", "."));
+                const words = market.toLowerCase().split(/\\s+/);
+                const blocked = ["payout", "return", "profit", "bonus", "yield", "rate", "percentage", "market", "asset"];
+                if (market.length < 2 || market.length > 60 || words.some(function(w) { return blocked.includes(w); }) || payout < 50 || payout > 100) return null;
+                return { market: market, payout: String(match[2]).replace(",", ".") + "%", matchedText: text };
               }
 
               candidates.sort(function(a, b) { return a.text.length - b.text.length; });
