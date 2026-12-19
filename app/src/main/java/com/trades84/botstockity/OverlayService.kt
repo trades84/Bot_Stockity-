@@ -2887,73 +2887,162 @@ class OverlayService : Service() {
         }
         val statusCard = panel()
         statusCard.addView(heading("STATUS HASIL SCAN"))
-        val reasonText = result?.waitReason?.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
-            ?: "Belum ada hasil SCAN."
-        fun metricCard(caption: String, value: String, valueColor: Int): LinearLayout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(11), dp(10), dp(8), dp(9))
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(29, 48, 72))
-                    cornerRadius = dp(11).toFloat()
-                }
-                addView(text(value, 17, valueColor).apply {
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-                })
-                addView(text(caption, 9, MUTED).apply { setPadding(0, dp(7), 0, 0) })
+        fun signalMetricRow(items: List<Triple<String, String, Int>>) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(9), 0, 0)
             }
-        val signalValue = result?.signal ?: "WAIT"
-        val signalColor = when (signalValue) { "BUY" -> GREEN; "SELL" -> Color.rgb(255, 112, 112); else -> Color.rgb(255, 198, 86) }
-        statusCard.addView(LinearLayout(this).apply {
+            items.forEachIndexed { index, item ->
+                val tile = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(10), dp(10), dp(7), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(30, 49, 70))
+                        cornerRadius = dp(10).toFloat()
+                    }
+                    addView(text(item.second, 18, item.third).apply {
+                        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    })
+                    addView(text(item.first, 9, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+                }
+                row.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index < items.lastIndex) marginEnd = dp(6)
+                })
+            }
+            statusCard.addView(row)
+        }
+        val signalName = result?.signal ?: "WAIT"
+        val signalColor = when (signalName.uppercase(Locale.US)) {
+            "BUY" -> GREEN
+            "SELL" -> RED
+            else -> Color.rgb(255, 199, 92)
+        }
+        val signalBadge = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(11), dp(10), dp(11), dp(10))
+            setPadding(dp(11), dp(9), dp(11), dp(9))
             background = GradientDrawable().apply {
-                setColor(Color.rgb(29, 48, 72))
-                cornerRadius = dp(11).toFloat()
-            }
-            addView(text("SIGNAL", 10, MUTED), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(text(signalValue, 17, signalColor).apply {
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-            })
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9); bottomMargin = dp(8) })
-        val metrics = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val metricTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val metricBottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val metricGap = dp(6)
-        metricTop.addView(metricCard("SCORE", result?.let { "%.4f".format(Locale.US, it.score) } ?: "—", Color.WHITE),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
-        metricTop.addView(metricCard("BUY", result?.let { "%.1f%%".format(Locale.US, it.buy) } ?: "—", GREEN),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        metricBottom.addView(metricCard("SELISIH", result?.let { "%.1f%%".format(Locale.US, it.difference) } ?: "—", CYAN),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = metricGap })
-        metricBottom.addView(metricCard("SELL", result?.let { "%.1f%%".format(Locale.US, it.sell) } ?: "—", Color.rgb(255, 112, 112)),
-            LinearLayout.LayoutParams(0, -2, 1f))
-        metrics.addView(metricTop, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = metricGap })
-        metrics.addView(metricBottom, LinearLayout.LayoutParams(-1, -2))
-        statusCard.addView(metrics)
-        val reasonCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(17, 30, 47))
+                setColor(Color.rgb(29, 46, 68))
                 cornerRadius = dp(10).toFloat()
             }
-            addView(heading("ALASAN KEPUTUSAN"))
-            addView(text(reasonText, 11, Color.WHITE).apply {
-                setPadding(0, dp(8), 0, 0)
-                setLineSpacing(dp(2).toFloat(), 1f)
+            addView(text("SIGNAL", 10, MUTED).apply { letterSpacing = 0.08f },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(signalName, 17, signalColor).apply {
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             })
         }
-        statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        statusCard.addView(signalBadge, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        run {
+            // Statistik ditarik dari penyimpanan EKSTERNAL; tidak mengubah pencatatan.
+            val statsPrefs = getSharedPreferences("stockity_signal_stats", MODE_PRIVATE)
+            val statsMarkets = statsPrefs.getStringSet("markets", emptySet()).orEmpty()
+            val csvCounts = readCsvSignalCounts()
+            val totalBuy = maxOf(csvCounts.first, statsPrefs.getInt("global:BUY", 0))
+            val totalSell = maxOf(csvCounts.second, statsPrefs.getInt("global:SELL", 0))
+            val totalWins = statsMarkets.sumOf { statsPrefs.getInt("market:$it:win", 0) }
+            val totalLosses = statsMarkets.sumOf { statsPrefs.getInt("market:$it:loss", 0) }
+            val totalCancelled = statsMarkets.sumOf { statsPrefs.getInt("market:$it:cancel", 0) }
+            signalMetricRow(listOf(
+                Triple("TOTAL SINYAL", (totalBuy + totalSell).toString(), CYAN),
+                Triple("TOTAL WIN", totalWins.toString(), GREEN),
+                Triple("TOTAL LOSS", totalLosses.toString(), RED)
+            ))
+            signalMetricRow(listOf(
+                Triple("TOTAL BATAL", totalCancelled.toString(), Color.rgb(255, 199, 92)),
+                Triple("BELUM TERKLASIFIKASI", "--", Color.rgb(185, 199, 218))
+            ))
+        }
+        if (result != null) {
+            val reason = result.waitReason.ifBlank { "Ambang dan seluruh syarat sinyal terpenuhi." }
+            val reasonCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(17, 29, 45))
+                    cornerRadius = dp(9).toFloat()
+                }
+                addView(text("ALASAN KEPUTUSAN", 9, CYAN).apply {
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                })
+                addView(text(reason, 11, Color.WHITE).apply {
+                    setPadding(0, dp(5), 0, 0)
+                    setLineSpacing(dp(2).toFloat(), 1f)
+                })
+            }
+            statusCard.addView(reasonCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        } else {
+            statusCard.addView(text("Belum ada hasil SCAN.", 11, MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        }
         if (lastOutcomeDisplay.isNotBlank()) {
-            statusCard.addView(text("Hasil terakhir: $lastOutcomeDisplay", 11, GREEN).apply {
-                setPadding(0, dp(8), 0, 0)
+            statusCard.addView(text("HASIL TERAKHIR  •  $lastOutcomeDisplay", 10, GREEN).apply {
+                setPadding(0, dp(9), 0, 0)
             })
         }
         content.addView(statusCard)
+
+        if (pendingSignal != null) {
+            val pendingCard = panel()
+            pendingCard.addView(heading("STATUS EXP"))
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val expiryStatus = when {
+                pendingManualReady -> "EXP selesai. Catat hasil manual:"
+                pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
+                pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
+                else -> "EXP selesai. Catat hasil manual:"
+            }
+            pendingCard.addView(text(expiryStatus, 12, CYAN).apply { setPadding(0, dp(8), 0, 0) })
+            if (pendingExpiryAt <= 0L && !pendingManualReady) {
+                pendingCard.addView(Button(this@OverlayService).apply {
+                    text = "KONFIRMASI EXPIRY SELESAI"
+                    setOnClickListener {
+                        pendingManualReady = true
+                        persistPendingSignal()
+                        dialogSafeDismiss()
+                        showSignalDialog()
+                    }
+                })
+            }
+            if (pendingManualReady) {
+                val outcomeRow = LinearLayout(this@OverlayService).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, dp(10), 0, 0)
+                }
+                fun outcomeButton(label: String, outcome: String, color: Int, stroke: Int) =
+                    Button(this@OverlayService).apply {
+                        text = label
+                        textSize = 12f
+                        isAllCaps = false
+                        minHeight = 0
+                        minimumHeight = 0
+                        minWidth = 0
+                        minimumWidth = 0
+                        gravity = Gravity.CENTER
+                        includeFontPadding = false
+                        setPadding(dp(2), 0, dp(2), 0)
+                        setTextColor(Color.WHITE)
+                        background = GradientDrawable().apply {
+                            setColor(color)
+                            cornerRadius = dp(10).toFloat()
+                            setStroke(dp(2), stroke)
+                        }
+                        setOnClickListener {
+                            recordSignalOutcome(outcome, "manual_button")
+                            dialogSafeDismiss()
+                            showSignalDialog()
+                        }
+                    }
+                val buttonHeight = dp(60)
+                outcomeRow.gravity = Gravity.CENTER_VERTICAL
+                outcomeRow.addView(outcomeButton("WIN", "MENANG", Color.rgb(19, 145, 65), Color.rgb(89, 220, 133)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
+                outcomeRow.addView(outcomeButton("LOSS", "KALAH", Color.rgb(174, 39, 43), Color.rgb(245, 111, 116)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { marginEnd = dp(6) })
+                outcomeRow.addView(outcomeButton("BATAL", "BATAL", Color.rgb(69, 91, 115), Color.rgb(164, 184, 205)),
+                    LinearLayout.LayoutParams(0, buttonHeight, 1f))
+                pendingCard.addView(outcomeRow)
+            }
+            content.addView(pendingCard)
+        }
 
         val scoreSettingsCard = panel()
         scoreSettingsCard.addView(heading("PENGATURAN SELISIH SKOR"))
@@ -3032,7 +3121,7 @@ class OverlayService : Service() {
         }
         val buyTimeInput = android.widget.EditText(this).apply {
             setText(buyTimePrefs.getInt("minimum_buy_time_seconds", 1).coerceIn(1, 59).toString())
-            hint = "1"
+            hint = "10"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             textSize = 16f
             setTextColor(Color.WHITE)
@@ -3079,49 +3168,6 @@ class OverlayService : Service() {
         buyTimeSettingsCard.addView(buyTimeRow)
         content.addView(buyTimeSettingsCard)
 
-        if (pendingSignal != null) {
-            val pendingCard = panel()
-            pendingCard.addView(heading("STATUS EXP"))
-            val nowElapsed = SystemClock.elapsedRealtime()
-            val expiryStatus = when {
-                pendingManualReady -> "EXP selesai. Catat hasil manual:"
-                pendingEntryStartAt > nowElapsed -> "Sinyal $pendingSignal terkunci. Menunggu candle entry dibuka."
-                pendingExpiryAt > nowElapsed -> "EXP berjalan: ${formatTimer(((pendingExpiryAt - nowElapsed + 999L) / 1000L).toInt())}."
-                else -> "EXP selesai. Catat hasil manual:"
-            }
-            pendingCard.addView(text(expiryStatus, 12, CYAN).apply { setPadding(0, dp(8), 0, 0) })
-            if (pendingExpiryAt <= 0L && !pendingManualReady) {
-                pendingCard.addView(Button(this@OverlayService).apply {
-                    text = "KONFIRMASI EXPIRY SELESAI"
-                    setOnClickListener {
-                        pendingManualReady = true
-                        persistPendingSignal()
-                        dialogSafeDismiss()
-                        showSignalDialog()
-                    }
-                })
-            }
-            if (pendingManualReady) {
-                val row = LinearLayout(this@OverlayService).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(8), 0, 0)
-                }
-                listOf("MENANG", "KALAH", "BATAL").forEach { outcome ->
-                    val b = Button(this@OverlayService).apply {
-                        text = outcome
-                        textSize = 10f
-                        setOnClickListener {
-                            recordSignalOutcome(outcome, "manual")
-                            dialogSafeDismiss()
-                            showSignalDialog()
-                        }
-                    }
-                    row.addView(b, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) })
-                }
-                pendingCard.addView(row)
-            }
-            content.addView(pendingCard)
-        }
 
 
         val autoScanCard = panel()
@@ -3131,7 +3177,11 @@ class OverlayService : Service() {
             11, MUTED
         ).apply { setPadding(0, dp(7), 0, dp(9)) })
         val autoScanPrefs = getSharedPreferences("auto_scan_settings", MODE_PRIVATE)
-        val autoScanStatus = text("", 12, CYAN).apply { setPadding(0, 0, 0, dp(8)) }
+        val autoScanStatus = text("", 12, CYAN).apply {
+            setPadding(0, 0, 0, dp(8))
+        }
+        // Detik pemicu disimpan terpisah untuk M1 dan M5.
+        // Nilainya adalah sisa detik menuju batas candle menurut jam HP.
         fun autoScanSecondSettingRow(timeframe: String, preferenceKey: String): LinearLayout {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3155,8 +3205,10 @@ class OverlayService : Service() {
                 }
             }
             row.addView(secondInput, LinearLayout.LayoutParams(dp(58), dp(40)))
-            row.addView(text("detik", 10, MUTED).apply { setPadding(dp(6), 0, dp(6), 0) })
-            row.addView(Button(this).apply {
+            row.addView(text("detik", 10, MUTED).apply {
+                setPadding(dp(6), 0, dp(6), 0)
+            })
+            val saveButton = Button(this).apply {
                 text = "SIMPAN"
                 textSize = 10f
                 isAllCaps = false
@@ -3168,18 +3220,28 @@ class OverlayService : Service() {
                 setOnClickListener {
                     val seconds = secondInput.text?.toString()?.toIntOrNull()
                     if (seconds == null || seconds !in 1..59) {
-                        android.widget.Toast.makeText(this@OverlayService, "Masukkan detik 1 sampai 59.", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            this@OverlayService,
+                            "Masukkan detik 1 sampai 59.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     } else {
                         autoScanPrefs.edit().putInt(preferenceKey, seconds).apply()
                         lastAutoScanAttemptAt = 0L
-                        android.widget.Toast.makeText(this@OverlayService, "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(
+                            this@OverlayService,
+                            "$timeframe mulai SCAN saat sisa $seconds detik. Pengaturan disimpan.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
-            }, LinearLayout.LayoutParams(dp(82), dp(40)))
+            }
+            row.addView(saveButton, LinearLayout.LayoutParams(dp(82), dp(40)))
             return row
         }
         autoScanCard.addView(autoScanSecondSettingRow("M1", "scan_second"))
         autoScanCard.addView(autoScanSecondSettingRow("M5", "scan_second_m5"))
+
         val autoScanButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3196,7 +3258,7 @@ class OverlayService : Service() {
             listOf("M1", "M5").forEach { timeframe ->
                 val isM1 = timeframe == "M1"
                 val enabled = if (isM1) m1Enabled else m5Enabled
-                autoScanButtons.addView(Button(this@OverlayService).apply {
+                val button = Button(this@OverlayService).apply {
                     text = "AUTO SCAN $timeframe: " + if (enabled) "ON" else "OFF"
                     textSize = 11f
                     isAllCaps = false
@@ -3215,11 +3277,14 @@ class OverlayService : Service() {
                         lastAutoScanAttemptAt = 0L
                         refreshAutoScanControls()
                         refreshCompactBar()
-                        android.widget.Toast.makeText(this@OverlayService,
+                        android.widget.Toast.makeText(
+                            this@OverlayService,
                             if (turnOn) "Auto Scan $timeframe diaktifkan." else "Auto Scan $timeframe dimatikan.",
-                            android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     }
-                }, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                }
+                autoScanButtons.addView(button, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
                     if (isM1) marginEnd = dp(6) else marginStart = dp(6)
                 })
             }
@@ -3241,15 +3306,39 @@ class OverlayService : Service() {
             setOnClickListener { showSignalStatsDialog() }
         }
         content.addView(statsButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val scroll = android.widget.ScrollView(this).apply {
+        // Konten dibuat scroll agar kartu status, EXP, dan Auto Scan tetap rapi
+        // pada layar pendek; tombol Tutup tetap berada di footer dialog.
+        val signalScroll = android.widget.ScrollView(this).apply {
             isFillViewport = false
+            clipToPadding = false
             addView(content)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(scroll)
+        val dialog = AlertDialog.Builder(this).setTitle("Sinyal dan hasil").setView(signalScroll)
             .setPositiveButton("Tutup", null).create()
         dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         activeSignalDialog = dialog
         dialog.show()
+
+        // Ripple feedback untuk seluruh tombol di dialog Sinyal dan hasil,
+        // tanpa mengganti warna, bentuk, ukuran, atau aksi tombol.
+        fun applyRippleToButtons(view: android.view.View) {
+            if (view is Button) {
+                val baseBackground = view.background?.constantState?.newDrawable()?.mutate()
+                    ?: android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                view.background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Color.argb(72, 255, 255, 255)),
+                    baseBackground,
+                    null
+                )
+            } else if (view is android.view.ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    applyRippleToButtons(view.getChildAt(index))
+                }
+            }
+        }
+        applyRippleToButtons(signalScroll)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.let(::applyRippleToButtons)
+
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.92f).toInt(),
             (resources.displayMetrics.heightPixels * 0.82f).toInt()
