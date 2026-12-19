@@ -45,4 +45,20 @@ class MarketParserTest {
         assertEquals("Volatility IDX", parsed?.market)
         assertEquals("86%", parsed?.payout)
     }
+    @Test fun bitcoinOtcIsRecognized() {
+        val parsed = MarketParser.parse(listOf("Bitcoin (OTC) 87%"))
+        assertEquals("Bitcoin (OTC)", parsed?.market)
+        assertEquals("87%", parsed?.payout)
+    }
+
+    @Test fun ethereumOtcIsRecognized() {
+        val parsed = MarketParser.parse(listOf("Ethereum OTC 85%"))
+        assertEquals("Ethereum OTC", parsed?.market)
+        assertEquals("85%", parsed?.payout)
+    }
+
+    @Test fun unrelatedPayoutLabelIsNotBorrowed() {
+        val parsed = MarketParser.parse(listOf("Ethereum", "Payout 85%"))
+        assertNull(parsed)
+    }
 }
