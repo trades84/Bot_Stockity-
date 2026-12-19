@@ -2,30 +2,49 @@ package com.trades84.botstockity
 
 data class MarketInfo(val market: String, val payout: String)
 
+/**
+ * Parser struktural chip market: seluruh teks sebelum angka persen terakhir
+ * adalah nama market. Tidak ada allow-list nama market.
+ */
 object MarketParser {
-    private val payoutRegex = Regex("(?:^|\\s)(\\d{1,3})\\s*%")
-    private val pairRegex = Regex("(?i)\\b([A-Z]{3}\\s*/\\s*[A-Z]{3})(?:\\s*\\(\\s*OTC\\s*\\)|\\s+OTC)?")
-    private val marketRegex = Regex("(?i)\\b(Crypto\\s*IDX|Bitcoin|Ethereum|Solana|Dogecoin|Litecoin|Ripple|XRP|BNB|Cardano|ADA|Polkadot|DOT|Avalanche|AVAX|Chainlink|LINK)(?:\\s*\\(\\s*OTC\\s*\\)|\\s+OTC)?|\\b([A-Z][A-Z0-9_-]*(?:\\s+[A-Z][A-Z0-9_-]*)*\\s+IDX)\\b")
+    private val trailingPayout = Regex("(?s)^\\s*(.+?)\\s+(\\d{1,3}(?:[.,]\\d+)?)\\s*%\\s*$")
+    private val forbiddenLabels = setOf("payout", "return", "profit", "bonus", "yield", "percentage")
 
-    fun parse(lines: List<String>): MarketInfo? {
-        val clean = lines.map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotBlank() }
-        for (i in clean.indices) {
-            val line = clean[i]
-            val payout = payoutRegex.find(line)?.groupValues?.get(1)?.plus("%")
-                ?: clean.getOrNull(i + 1)?.takeIf { it.matches(Regex("\\d{1,3}\\s*%")) }
-                    ?.let { payoutRegex.find(it)?.groupValues?.get(1)?.plus("%") }
-                ?: continue
-            val pair = pairRegex.find(line)
-            if (pair != null) {
-                val normalized = pair.groupValues[1].replace(Regex("\\s*/\\s*"), "/").uppercase()
-                val otc = Regex("(?i)\\(\\s*OTC\\s*\\)|\\bOTC\\b").containsMatchIn(pair.value)
-                return MarketInfo(if (otc) "$normalized (OTC)" else normalized, payout)
-            }
-            val match = marketRegex.find(line) ?: continue
-            val name = match.value.trim().replace(Regex("\\s+"), " ")
-                .replace(Regex("(?i)\\s*\\(\\s*OTC\\s*\\)"), " (OTC)")
-            if (name.length in 3..60) return MarketInfo(name, payout)
+    fun parse(lines: List<String>): MarketInfo? = parseChip(lines.joinToString(" "))
+
+    fun parseChip(rawText: String): MarketInfo? {
+        val flattened = rawText
+            .replace(Regex("[\\r\\n\\t]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (flattened.isBlank()) return null
+
+        val match = trailingPayout.matchEntire(flattened) ?: return null
+        val rawName = match.groupValues[1].trim()
+        val payoutNumber = match.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+        if (payoutNumber !in 50.0..100.0) return null
+
+        val name = normalizeName(rawName)
+        if (name.length !in 2..60) return null
+        if (name.split(Regex("\\s+")).any { it.lowercase() in forbiddenLabels }) return null
+        if (!name.any { it.isLetter() }) return null
+
+        val payout = if (payoutNumber % 1.0 == 0.0) {
+            "${payoutNumber.toInt()}%"
+        } else {
+            "${payoutNumber}%"
         }
-        return null
+        return MarketInfo(name, payout)
+    }
+
+    private fun normalizeName(raw: String): String {
+        val collapsed = raw.replace(Regex("\\s+"), " ").trim()
+        val otc = Regex("(?i)\\(\\s*OTC\\s*\\)").containsMatchIn(collapsed) ||
+            Regex("(?i)(?:^|\\s)OTC$").containsMatchIn(collapsed)
+        val withoutOtc = collapsed
+            .replace(Regex("(?i)\\s*\\(\\s*OTC\\s*\\)"), "")
+            .replace(Regex("(?i)\\s+OTC$"), "")
+            .trim()
+        return if (otc) "$withoutOtc (OTC)" else withoutOtc
     }
 }
