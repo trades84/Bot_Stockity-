@@ -2321,6 +2321,7 @@ class InternalOverlayService : Service() {
         val names = Stage6Engine.ALL_FACTOR_NAMES
         val selected = selectedFactorNames().toMutableSet()
         val favorites = favoriteFactorStrategies()
+        lateinit var updateFactorSummary: () -> Unit
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(8))
@@ -2386,11 +2387,11 @@ class InternalOverlayService : Service() {
             }
         }
         root.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        fun updateFactorSummary() {
+        updateFactorSummary = {
             (factorTitle.findViewWithTag<View>("factor_count") as? android.widget.TextView)
                 ?.text = "Terpilih: ${selected.size}/6"
             summary.text = if (selected.isEmpty()) "Belum ada faktor dipilih" else
-                "Faktor terpilih:\\n" + names.filter { it in selected }.joinToString("\\n") { "✓ $it" }
+                "Faktor terpilih:\n" + names.filter { it in selected }.joinToString("\n") { "✓ $it" }
         }
         updateFactorSummary()
 
